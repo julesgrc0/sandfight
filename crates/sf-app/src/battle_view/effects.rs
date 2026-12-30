@@ -133,6 +133,30 @@ impl BattleView {
         }
     }
 
+    pub(super) fn draw_air_trails(
+        &self,
+        d: &mut impl RaylibDraw,
+        effects: &Effects,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let edge = (zoom * AIR_EDGE_CELLS).max(1.0);
+        for trail in effects.air_trails() {
+            let [from, to] = [trail.from, trail.to].map(|at| screen_point(at, zoom, to_screen));
+            let haze = color(faded(theme().text, trail.alpha));
+            draw_segment(d, from, to, trail.width * zoom, haze);
+            let (dx, dy) = (to.x - from.x, to.y - from.y);
+            let length = dx.hypot(dy).max(1.0);
+            let reach = trail.width * zoom / 2.0;
+            let (side_x, side_y) = (-dy / length * reach, dx / length * reach);
+            let rim = color(faded(theme().text, trail.alpha * AIR_EDGE_GAIN));
+            for sign in [-1.0, 1.0] {
+                let shift = |at: Vector2| Vector2::new(at.x + side_x * sign, at.y + side_y * sign);
+                draw_segment(d, shift(from), shift(to), edge, rim);
+            }
+        }
+    }
+
     pub(super) fn draw_warps(
         &self,
         d: &mut impl RaylibDraw,

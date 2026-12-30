@@ -163,7 +163,7 @@ impl Particles {
         level: ParticleLevel,
     ) {
         let room = level.cap().saturating_sub(self.grains.len());
-        let count = level.per_explosion().min(room);
+        let count = level.for_blast(radius).min(room);
         let fallback = [FALLBACK_COLOR];
         let palette = if palette.is_empty() {
             &fallback
@@ -329,9 +329,21 @@ mod tests {
     #[test]
     fn counts_follow_the_level() {
         assert_eq!(burst(ParticleLevel::None).len(), 0);
-        assert_eq!(burst(ParticleLevel::Reduced).len(), 12);
-        assert_eq!(burst(ParticleLevel::Normal).len(), 32);
-        assert_eq!(burst(ParticleLevel::Many).len(), 80);
+        assert_eq!(burst(ParticleLevel::Reduced).len(), 9);
+        assert_eq!(burst(ParticleLevel::Normal).len(), 24);
+        assert_eq!(burst(ParticleLevel::Many).len(), 60);
+    }
+
+    #[test]
+    fn small_blasts_throw_fewer_grains() {
+        let grains = |radius| {
+            let mut particles = Particles::new(7);
+            particles.burst((50, 50), radius, &[SAND], ParticleLevel::Normal);
+            particles.len()
+        };
+        assert_eq!(grains(1), 2);
+        assert_eq!(grains(10), 24);
+        assert_eq!(grains(48), 24);
     }
 
     #[test]

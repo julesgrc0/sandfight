@@ -1,6 +1,6 @@
 use crate::arsenal::{
     UnfoldingGirder, fist_reach, fist_targets, girder_lean, girder_of, girder_rock_cells,
-    rifle_ray_among, teleport_rect, unfolding_cells, wall_of, xray_end, xray_targets,
+    range_end, rifle_ray_among, teleport_rect, unfolding_cells, wall_of, xray_end, xray_targets,
 };
 use crate::drill::Drill;
 use crate::event::GameEvent;
@@ -623,14 +623,20 @@ impl Game {
     fn shoot_ray(&mut self, index: usize, direction: FxVec2) {
         let unit = &self.units[index];
         let spec = self.selected_weapon.spec();
+        let from = unit.center();
         let hit = rifle_ray_among(
             &self.world,
             &self.units,
             &self.vehicles,
             unit.id,
-            unit.center(),
+            from,
             direction,
         );
+        self.events.push(GameEvent::ShotTraced {
+            from,
+            to: hit.unwrap_or_else(|| range_end(from, direction)),
+            weapon: self.selected_weapon,
+        });
         if let Some(at) = hit {
             let by = Some(self.units[index].id);
             self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);

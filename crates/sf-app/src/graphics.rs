@@ -98,6 +98,9 @@ pub enum ParticleLevel {
     Many,
 }
 
+const FULL_BLAST_RADIUS: usize = 10;
+const MIN_BLAST_GRAINS: usize = 2;
+
 const PARTICLE_LEVELS: [ParticleLevel; 4] = [
     ParticleLevel::None,
     ParticleLevel::Reduced,
@@ -118,10 +121,16 @@ impl ParticleLevel {
     pub fn per_explosion(self) -> usize {
         match self {
             ParticleLevel::None => 0,
-            ParticleLevel::Reduced => 12,
-            ParticleLevel::Normal => 32,
-            ParticleLevel::Many => 80,
+            ParticleLevel::Reduced => 9,
+            ParticleLevel::Normal => 24,
+            ParticleLevel::Many => 60,
         }
+    }
+
+    pub fn for_blast(self, radius: i32) -> usize {
+        let most = self.per_explosion();
+        let scaled = most * radius.max(0) as usize / FULL_BLAST_RADIUS;
+        scaled.clamp(MIN_BLAST_GRAINS.min(most), most)
     }
 
     pub fn cap(self) -> usize {
@@ -559,8 +568,19 @@ mod tests {
     fn particle_budgets_grow_with_the_level() {
         let counts: Vec<usize> = PARTICLE_LEVELS.iter().map(|l| l.per_explosion()).collect();
         let caps: Vec<usize> = PARTICLE_LEVELS.iter().map(|l| l.cap()).collect();
-        assert_eq!(counts, [0, 12, 32, 80]);
+        assert_eq!(counts, [0, 9, 24, 60]);
         assert_eq!(caps, [0, 200, 600, 2000]);
+    }
+
+    #[test]
+    fn blast_grains_follow_the_radius_within_bounds() {
+        let normal = ParticleLevel::Normal;
+        assert_eq!(normal.for_blast(0), 2);
+        assert_eq!(normal.for_blast(5), 12);
+        assert_eq!(normal.for_blast(48), 24);
+        for radius in [0, 1, 48] {
+            assert_eq!(ParticleLevel::None.for_blast(radius), 0);
+        }
     }
 
     #[test]

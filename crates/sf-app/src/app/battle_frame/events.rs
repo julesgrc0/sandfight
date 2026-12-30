@@ -1,13 +1,35 @@
 use super::*;
-use crate::cloud::{BULLET_WAKE_RADIUS, Wake, bullet_wake};
-use crate::shot_fx::{ShotFx, unit_muzzle, vehicle_muzzle};
+use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
+use crate::shot_fx::{ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use sf_core::IVec2;
 use sf_game::tuning::GIRDER_LENGTH;
-use sf_game::{Behavior, Load};
+use sf_game::{Load, WeaponKind};
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
+const HEAVY_BULLET_STRENGTH: f32 = 1.0;
+const LIGHT_BULLET_STRENGTH: f32 = 0.4;
 const GIRDER_STRAIGHT_REACH: i32 = GIRDER_LENGTH / 2;
 const GIRDER_SLANTED_REACH: i32 = GIRDER_LENGTH * 5 / 14;
+
+fn cell_center(cell: IVec2) -> (f32, f32) {
+    (cell.x as f32 + 0.5, cell.y as f32 + 0.5)
+}
+
+fn bullet_wake(from: IVec2, to: IVec2) -> Wake {
+    Wake {
+        from: cell_center(from),
+        to: cell_center(to),
+        radius: BULLET_WAKE_RADIUS,
+    }
+}
+
+fn air_strength(weapon: WeaponKind) -> f32 {
+    if weapon == WeaponKind::MachineGun {
+        LIGHT_BULLET_STRENGTH
+    } else {
+        HEAVY_BULLET_STRENGTH
+    }
+}
 
 fn girder_ends(game: &Game, center: IVec2) -> Option<[(i32, i32); 2]> {
     let lean = game.projectiles().iter().find_map(|shot| match shot.load {
@@ -95,12 +117,16 @@ pub(in crate::app) fn apply_event(
             }
         }
         GameEvent::Beam { from, to, .. } => {
-            sinks.wakes.push(Wake {
-                from: (from.x as f32 + 0.5, from.y as f32 + 0.5),
-                to: (to.x as f32 + 0.5, to.y as f32 + 0.5),
-                radius: BULLET_WAKE_RADIUS,
-            });
+            sinks.wakes.push(bullet_wake(from, to));
             sinks.effects.beam((from.x, from.y), (to.x, to.y));
+        }
+        GameEvent::ShotTraced { from, to, weapon } => {
+            sinks.wakes.push(bullet_wake(from, to));
+            if graphics.animations {
+                let end = cell_center(to);
+                let muzzle = muzzle_toward(cell_center(from), end);
+                sinks.effects.air_trail(muzzle, end, air_strength(weapon));
+            }
         }
         GameEvent::AtomicImpact { .. } => sinks.effects.flash(),
         GameEvent::GirderUnfolded { x, y } => {
@@ -174,14 +200,6 @@ pub(in crate::app) fn apply_event(
                 sinks
                     .particles
                     .shoot_weapon(&unit_muzzle(shooter), weapon, graphics.particles);
-                if weapon.behavior() == Behavior::Hitscan {
-                    sinks.wakes.push(bullet_wake(
-                        game.world(),
-                        shooter.center(),
-                        shooter.facing,
-                        shooter.aim_degrees,
-                    ));
-                }
                 if weapon.spec().aiming.charges() {
                     sinks.power_marks.fired(shooter.player);
                 }
@@ -214,12 +232,21 @@ pub(in crate::app) fn apply_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effects::AirTrail;
     use crate::test_game::game_in_action;
-    use sf_game::WeaponKind;
 
-    fn grains_after(event: GameEvent, game: &Game, level: ParticleLevel) -> usize {
-        let mut particles = Particles::default();
-        let mut effects = Effects::new();
+    struct Applied {
+        particles: Particles,
+        effects: Effects,
+        wakes: Vec<Wake>,
+    }
+
+    fn apply(event: GameEvent, game: &Game, graphics: GraphicsSettings) -> Applied {
+        let mut applied = Applied {
+            particles: Particles::default(),
+            effects: Effects::new(),
+            wakes: Vec::new(),
+        };
         let mut ripples = Ripples::new();
         let mut tracker = UnitTracker::new();
         let mut marks = PowerMarks::default();
@@ -237,8 +264,8 @@ mod tests {
             round_ends_screen: false,
         };
         let mut sinks = EventSinks {
-            particles: &mut particles,
-            effects: &mut effects,
+            particles: &mut applied.particles,
+            effects: &mut applied.effects,
             ripples: &mut ripples,
             tracker: &mut tracker,
             power_marks: &mut marks,
@@ -246,18 +273,63 @@ mod tests {
             round_summary: &mut summary,
             match_winner: &mut winner,
             blasts: &mut blasts,
-            wakes: &mut Vec::new(),
+            wakes: &mut applied.wakes,
             audio: None,
             seats: &[],
-            graphics: GraphicsSettings {
-                particles: level,
-                ..GraphicsSettings::default()
-            },
+            graphics,
         };
         for event in events.iter().cloned() {
             apply_event(&mut sinks, &moment, event);
         }
-        particles.len()
+        applied
+    }
+
+    fn grains_after(event: GameEvent, game: &Game, level: ParticleLevel) -> usize {
+        let graphics = GraphicsSettings {
+            particles: level,
+            ..GraphicsSettings::default()
+        };
+        apply(event, game, graphics).particles.len()
+    }
+
+    fn traced(weapon: WeaponKind, animations: bool) -> (Vec<AirTrail>, Vec<Wake>) {
+        let game = game_in_action();
+        let shot = GameEvent::ShotTraced {
+            from: IVec2 { x: 20, y: 30 },
+            to: IVec2 { x: 120, y: 30 },
+            weapon,
+        };
+        let graphics = GraphicsSettings {
+            animations,
+            ..GraphicsSettings::default()
+        };
+        let outcome = apply(shot, &game, graphics);
+        (outcome.effects.air_trails().collect(), outcome.wakes)
+    }
+
+    #[test]
+    fn a_traced_bullet_leaves_air_from_the_muzzle_and_parts_the_clouds() {
+        for (weapon, alpha) in [(WeaponKind::Rifle, 0.35), (WeaponKind::MachineGun, 0.14)] {
+            let (trails, wakes) = traced(weapon, true);
+            assert_eq!(trails.len(), 1);
+            assert_eq!(trails[0].from, (28.5, 30.5));
+            assert_eq!(trails[0].to, (120.5, 30.5));
+            assert!((trails[0].alpha - alpha).abs() < 0.001, "{weapon:?}");
+            assert_eq!(
+                wakes,
+                [Wake {
+                    from: (20.5, 30.5),
+                    to: (120.5, 30.5),
+                    radius: BULLET_WAKE_RADIUS,
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn no_air_trail_without_animations() {
+        let (trails, _) = traced(WeaponKind::Rifle, false);
+        assert!(trails.is_empty());
     }
 
     #[test]

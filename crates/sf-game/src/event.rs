@@ -205,4 +205,9 @@ pub enum GameEvent {
         y: i32,
         cells: u32,
     },
+    ShotTraced {
+        from: IVec2,
+        to: IVec2,
+        weapon: WeaponKind,
+    },
 }

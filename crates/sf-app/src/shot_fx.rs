@@ -112,6 +112,16 @@ pub fn unit_muzzle(unit: &Unit) -> Muzzle {
     }
 }
 
+pub fn muzzle_toward(from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
+    let along = (to.0 - from.0, to.1 - from.1);
+    let length = along.0.hypot(along.1);
+    if length <= MUZZLE_REACH {
+        return to;
+    }
+    let share = MUZZLE_REACH / length;
+    (from.0 + along.0 * share, from.1 + along.1 * share)
+}
+
 pub fn trail_of(weapon: WeaponKind, load: Load) -> Trail {
     match load {
         Load::Shell => return Trail::Bomb,

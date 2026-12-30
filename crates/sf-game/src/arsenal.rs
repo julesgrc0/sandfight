@@ -29,7 +29,7 @@ pub(crate) fn rifle_ray_among(
     from: IVec2,
     dir: FxVec2,
 ) -> Option<IVec2> {
-    let end = (FxVec2::from_ints(from.x, from.y) + dir.scale(Fx::from_int(RIFLE_RANGE))).floor();
+    let end = range_end(from, dir);
     for cell in line_walk(from, end) {
         if !world.in_bounds(cell.x, cell.y) {
             return None;
@@ -42,6 +42,10 @@ pub(crate) fn rifle_ray_among(
         }
     }
     None
+}
+
+pub(crate) fn range_end(from: IVec2, dir: FxVec2) -> IVec2 {
+    (FxVec2::from_ints(from.x, from.y) + dir.scale(Fx::from_int(RIFLE_RANGE))).floor()
 }
 
 fn inside_other_unit(units: &[Unit], shooter: u8, cell: IVec2) -> bool {

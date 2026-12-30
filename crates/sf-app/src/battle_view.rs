@@ -128,6 +128,8 @@ const HOOK_CELLS: f32 = 3.0;
 const HOOK_MIN_SIDE: f32 = 4.0;
 const BEAM_HALO_CELLS: f32 = 3.0;
 const BEAM_HALO_ALPHA: f32 = 0.4;
+const AIR_EDGE_CELLS: f32 = 0.2;
+const AIR_EDGE_GAIN: f32 = 1.6;
 const CLONE_TINT: Rgba = Rgba {
     r: 120,
     g: 200,
@@ -579,6 +581,7 @@ impl BattleView {
         }
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);
+        self.draw_air_trails(d, frame.effects, zoom, &to_screen);
         self.draw_beams(d, frame.effects, zoom, &to_screen);
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
