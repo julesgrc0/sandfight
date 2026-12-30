@@ -1,21 +1,42 @@
 use super::*;
+use crate::building_fx::{launch_puff, muzzle_point, tesla_ball};
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use crate::vehicle_view::{resting_target, shown_muzzle};
 use sf_core::IVec2;
 use sf_game::tuning::{FORT_LIFT, FORT_WIDTH, GIRDER_LENGTH};
-use sf_game::{Load, WeaponKind};
+use sf_game::{Building, Load, WeaponKind};
 use sf_lang::tr;
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
 const DRILL_PALETTE_RADIUS: i32 = 4;
 const BUILDING_DUST_RADIUS: i32 = 4;
 const INTERCEPT_BURST_RADIUS: i32 = 6;
+const INTERCEPT_LABEL_LIFT: i32 = 6;
+const LOCK_SPARKS: u32 = 3;
+const HIT_SPARKS: u32 = 10;
+const HIT_RING_RADIUS: i32 = 3;
+const DISCHARGE_SPARKS: u32 = 12;
 const FORT_DUST_REACH: i32 = FORT_WIDTH / 2;
 const HEAVY_BULLET_STRENGTH: f32 = 1.0;
 const LIGHT_BULLET_STRENGTH: f32 = 0.4;
 const GIRDER_STRAIGHT_REACH: i32 = GIRDER_LENGTH / 2;
 const GIRDER_SLANTED_REACH: i32 = GIRDER_LENGTH * 5 / 14;
+
+fn building_of(game: &Game, id: u8) -> Option<&Building> {
+    game.buildings().iter().find(|building| building.id == id)
+}
+
+fn building_anchor(game: &Game, events: &[GameEvent], id: u8) -> Option<(i32, i32)> {
+    building_of(game, id)
+        .map(|building| announce_anchor(building.rect()))
+        .or_else(|| {
+            events.iter().find_map(|event| match *event {
+                GameEvent::BuildingDestroyed { x, y, .. } => Some((x, y)),
+                _ => None,
+            })
+        })
+}
 
 fn cell_center(cell: IVec2) -> (f32, f32) {
     (cell.x as f32 + 0.5, cell.y as f32 + 0.5)
@@ -167,15 +188,56 @@ pub(in crate::app) fn apply_event(
                 sinks.effects.air_trail(muzzle, end, air_strength(weapon));
             }
         }
+        GameEvent::BuildingAimed { id, .. } => {
+            if let Some(building) = building_of(game, id) {
+                let top = building.center().x;
+                sinks
+                    .particles
+                    .sparks((top, building.pos.y), LOCK_SPARKS, graphics.particles);
+            }
+        }
         GameEvent::BuildingFired { id, from, to } => {
-            sinks.effects.aim_turret(id, (to.x, to.y));
+            let end = cell_center(to);
+            let at = building_of(game, id)
+                .map_or_else(|| cell_center(from), |turret| muzzle_point(turret, end));
             let muzzle = Muzzle {
-                at: cell_center(from),
+                at,
                 aim: muzzle_aim(from, to),
             };
             sinks
                 .particles
                 .shoot(&muzzle, ShotFx::Gunshot, graphics.particles);
+        }
+        GameEvent::BuildingHit { at, .. } => {
+            sinks.effects.explode(at.x, at.y, HIT_RING_RADIUS);
+            sinks
+                .particles
+                .sparks((at.x, at.y), HIT_SPARKS, graphics.particles);
+        }
+        GameEvent::HuntStarted { building, .. } => {
+            if let Some(tower) = building_of(game, building) {
+                launch_puff(sinks.particles, tower, graphics.particles);
+            }
+        }
+        GameEvent::Electrified {
+            building,
+            unit,
+            through_water,
+        } => {
+            let tower = building_of(game, building).filter(|_| !through_water);
+            let victim = game.units().iter().find(|victim| victim.id == unit);
+            if let Some((tower, victim)) = tower.zip(victim) {
+                let center = victim.center();
+                sinks.effects.discharge(tesla_ball(tower), unit);
+                sinks
+                    .particles
+                    .sparks((center.x, center.y), DISCHARGE_SPARKS, graphics.particles);
+            }
+        }
+        GameEvent::BuildingDamaged { id, amount } => {
+            if let Some((x, y)) = building_anchor(game, moment.events, id) {
+                sinks.effects.hurt_building(id, x, y, amount);
+            }
         }
         GameEvent::BuildingPlaced { x, y, .. } | GameEvent::BuildingExpired { x, y, .. } => {
             sinks.particles.burst(
@@ -215,6 +277,9 @@ pub(in crate::app) fn apply_event(
                 &FLAME_COLORS,
                 graphics.particles,
             );
+            sinks
+                .effects
+                .announce(x, y - INTERCEPT_LABEL_LIFT, tr("Intercepté").to_string());
         }
         GameEvent::WaterCharged { cells } if graphics.animations => {
             sinks.effects.charge_water(&cells);
@@ -454,6 +519,28 @@ mod tests {
         let hard = grains_after(bit(80), &game, level);
         assert!((8..=9).contains(&hard), "{hard}");
         assert_eq!(grains_after(bit(80), &game, ParticleLevel::None), 0);
+    }
+
+    #[test]
+    fn a_hit_a_lock_and_an_interception_are_shown() {
+        let game = game_in_action();
+        let at = IVec2 { x: 40, y: 40 };
+        let hit = GameEvent::BuildingHit { id: 0, at };
+        let shown = apply(hit.clone(), &game, GraphicsSettings::default());
+        assert_eq!(shown.effects.rings().len(), 1);
+        assert_eq!(grains_after(hit, &game, ParticleLevel::Normal), 10);
+        let caught = GameEvent::Intercepted {
+            x: 40,
+            y: 40,
+            building: 0,
+        };
+        let shown = apply(caught, &game, GraphicsSettings::default());
+        let labels: Vec<&str> = shown
+            .effects
+            .floaters()
+            .map(|floater| floater.text)
+            .collect();
+        assert_eq!(labels, ["Intercepté"]);
     }
 
     #[test]
