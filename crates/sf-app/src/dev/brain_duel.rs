@@ -7,7 +7,6 @@ use sf_game::duel::{DuelConfig, MatchResult, Tally, duel_unless};
 use sf_game::{BotLevel, Brains, GameSettings};
 
 pub const DUEL_MATCHES: u32 = 100;
-const DUEL_SEED: u64 = 1;
 const EVEN_PERCENT: f64 = 50.0;
 pub const IDENTICAL: &str = "Cerveaux identiques : aucune partie lancée";
 
@@ -88,8 +87,13 @@ pub fn duel_text(
     }
 }
 
+pub fn seeded_text(text: &str, seed: u64) -> String {
+    format!("{text} (graine {seed})")
+}
+
 pub struct DuelRun {
     level: BotLevel,
+    seed: u64,
     total: u32,
     played: u32,
     tally: Tally,
@@ -131,11 +135,18 @@ fn play_all(
 }
 
 impl DuelRun {
-    pub fn start(level: BotLevel, brains: Arc<Brains>, rivals: Arc<Brains>, total: u32) -> DuelRun {
+    pub fn start(
+        level: BotLevel,
+        brains: Arc<Brains>,
+        rivals: Arc<Brains>,
+        total: u32,
+        seed: u64,
+    ) -> DuelRun {
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, results) = channel();
         let mut run = DuelRun {
             level,
+            seed,
             total,
             played: 0,
             tally: Tally::default(),
@@ -151,7 +162,7 @@ impl DuelRun {
             level,
             rival: level,
             matches: total,
-            seed: DUEL_SEED,
+            seed,
             size: GameSettings::default().map_size,
         };
         run.worker = thread::Builder::new()
@@ -197,6 +208,10 @@ impl DuelRun {
         &self.tally
     }
 
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
     pub fn text(&self) -> String {
         duel_text(self.level, self.state, self.played, self.total, &self.tally)
     }
@@ -239,7 +254,7 @@ mod tests {
     fn brains_that_only_moved_their_blocks_start_no_match() {
         let mut moved = shipped().as_ref().clone();
         moved.fort.graph.nodes[0].at.0 += 10;
-        let run = DuelRun::start(BotLevel::Fort, Arc::new(moved), shipped(), DUEL_MATCHES);
+        let run = DuelRun::start(BotLevel::Fort, Arc::new(moved), shipped(), DUEL_MATCHES, 1);
         assert_eq!(run.state(), DuelState::Identical);
         assert_eq!(run.text(), IDENTICAL);
         assert!(run.worker.is_none());
@@ -247,7 +262,7 @@ mod tests {
 
     #[test]
     fn every_match_is_counted() {
-        let mut run = DuelRun::start(BotLevel::Faible, weakened(), shipped(), 2);
+        let mut run = DuelRun::start(BotLevel::Faible, weakened(), shipped(), 2, 1);
         assert_eq!(run.state(), DuelState::Running);
         wait_for(&mut run, |run| run.state() != DuelState::Running);
         assert_eq!(run.state(), DuelState::Done);
@@ -257,7 +272,7 @@ mod tests {
 
     #[test]
     fn stopping_answers_within_a_second() {
-        let mut run = DuelRun::start(BotLevel::Faible, weakened(), shipped(), DUEL_MATCHES);
+        let mut run = DuelRun::start(BotLevel::Faible, weakened(), shipped(), DUEL_MATCHES, 1);
         thread::sleep(Duration::from_millis(100));
         let asked = Instant::now();
         run.stop();

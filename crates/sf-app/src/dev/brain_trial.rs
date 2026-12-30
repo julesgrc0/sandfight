@@ -61,6 +61,7 @@ pub struct BrainTrial {
     due: f64,
     turn: u32,
     steps: Vec<CodeStep>,
+    events: Vec<GameEvent>,
     fresh: bool,
 }
 
@@ -86,12 +87,17 @@ impl BrainTrial {
             due: 0.0,
             turn: 0,
             steps: Vec::new(),
+            events: Vec::new(),
             fresh: true,
         }
     }
 
     pub fn take_fresh(&mut self) -> bool {
         std::mem::take(&mut self.fresh)
+    }
+
+    pub fn take_events(&mut self) -> Vec<GameEvent> {
+        std::mem::take(&mut self.events)
     }
 
     pub fn restart(&mut self, level: BotLevel) {
@@ -192,6 +198,7 @@ impl BrainTrial {
         {
             self.steps.push(bot.step());
         }
+        self.events.extend(events);
         turn_began
     }
 
@@ -347,6 +354,27 @@ mod tests {
             trial.advance(FRAME, &mut frozen());
         }
         panic!("the trial never got there");
+    }
+
+    #[test]
+    fn the_trial_hands_over_the_events_of_the_match() {
+        let (editor, _) = tested_editor();
+        let mut trial = trial(&editor);
+        trial.speed = Speed::X16;
+        let mut blasts = 0;
+        for _ in 0..20_000 {
+            trial.advance(FRAME, &mut frozen());
+            blasts += trial
+                .take_events()
+                .iter()
+                .filter(|event| matches!(event, GameEvent::Explosion { .. }))
+                .count();
+            if blasts > 0 {
+                break;
+            }
+        }
+        assert!(blasts > 0);
+        assert!(trial.take_events().is_empty());
     }
 
     #[test]

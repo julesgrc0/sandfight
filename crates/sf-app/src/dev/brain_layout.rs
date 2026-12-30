@@ -206,6 +206,17 @@ pub fn duel_cells(line: Rect, scale: i32) -> (Rect, Rect) {
     (text, stop)
 }
 
+pub fn value_box(at: Point, width: f32, size: f32) -> Rect {
+    let pad = (size / 5.0).ceil();
+    let (left, top) = ((at.0 - pad).floor(), (at.1 - pad).floor());
+    Rect {
+        x: left as i32,
+        y: top as i32,
+        w: ((at.0 + width + pad).ceil() - left) as i32,
+        h: ((at.1 + size + pad).ceil() - top) as i32,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Area {
     pub x: f32,
@@ -900,7 +911,7 @@ pub fn faulty_block(problem: &str) -> Option<(BotLevel, u16)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dev::brain_duel::{DuelState, IDENTICAL, duel_text};
+    use crate::dev::brain_duel::{DuelState, IDENTICAL, duel_text, seeded_text};
     use crate::dev::brain_editor::BrainEditor;
     use crate::layout::ui_scale;
     use sf_assets::Font;
@@ -972,6 +983,36 @@ mod tests {
         assert_eq!(link_aspect(&link, None, &[(1, 0)]), LinkAspect::Trail);
         assert_eq!(link_aspect(&link, Some(3), &[(1, 0)]), LinkAspect::Trail);
         assert_eq!(link_aspect(&link, Some(2), &[(1, 0)]), LinkAspect::Lit);
+    }
+
+    #[test]
+    fn the_value_box_covers_its_text() {
+        let held = value_box((10.4, 20.6), 31.2, 10.0);
+        assert!(held.x < 10 && held.y < 20);
+        assert!(held.x + held.w > 42 && held.y + held.h > 31);
+    }
+
+    #[test]
+    fn a_usual_duel_line_shows_its_seed_on_a_wide_screen() {
+        let font = Font::load();
+        let tally = sf_game::duel::Tally {
+            wins: 61,
+            losses: 39,
+            ..sf_game::duel::Tally::default()
+        };
+        let plain = duel_text(BotLevel::Fort, DuelState::Done, 100, 100, &tally);
+        let shown = seeded_text(&plain, 999_999);
+        let screen = (1920, 1080);
+        let scale = ui_scale(screen, false);
+        let panels = Panels {
+            trial: false,
+            duel: true,
+        };
+        let line = brain_layout(screen, scale, 11 * scale, panels)
+            .duel
+            .unwrap();
+        let (text, _) = duel_cells(line, scale);
+        assert!(measure(&font)(&shown) * scale <= text.w, "{shown}");
     }
 
     #[test]

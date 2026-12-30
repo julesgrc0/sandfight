@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::battle_frame::{EventMoment, EventSinks, apply_event};
 use crate::dev::brain_layout::{Panels, brain_layout, trial_layout};
 use crate::dev::brain_trial::BrainTrial;
 use sf_game::MapSize;
@@ -15,6 +16,10 @@ pub(super) struct TrialStage {
     reactions: Reactions,
     marks: PowerMarks,
     seconds: f32,
+    banner: Option<(Season, f32)>,
+    round_summary: Option<(u32, Option<u8>)>,
+    winner: Option<u8>,
+    blasts: Vec<(f32, f32)>,
 }
 
 fn trial_camera(view: ViewRect) -> Camera {
@@ -73,6 +78,10 @@ impl App {
                 reactions: Reactions::new(0),
                 marks: PowerMarks::default(),
                 seconds: 0.0,
+                banner: None,
+                round_summary: None,
+                winner: None,
+                blasts: Vec::new(),
             },
         };
         let stage = self.trial_stage.insert(stage);
@@ -81,8 +90,10 @@ impl App {
         stage.seconds += dt;
         stage.look = Look::resolve(trial.game().season(), self.launch_theme);
         let dirty = trial.game_mut().take_render_dirty();
+        let events = trial.take_events();
         let game = trial.game();
         stage.tracker.observe(game.units(), game.tick());
+        stage.show(game, &events, dt, self.settings.graphics);
         stage
             .grid
             .prepare_battle(battle_grid(game.settings(), false), stage.look);
@@ -100,6 +111,38 @@ impl App {
 }
 
 impl TrialStage {
+    fn show(&mut self, game: &Game, events: &[GameEvent], dt: f32, graphics: GraphicsSettings) {
+        self.blasts.clear();
+        let moment = EventMoment {
+            game,
+            events,
+            tick: game.tick(),
+            round: game.round(),
+            shelled: false,
+            round_ends_screen: false,
+        };
+        let mut sinks = EventSinks {
+            particles: &mut self.particles,
+            effects: &mut self.effects,
+            ripples: &mut self.ripples,
+            tracker: &mut self.tracker,
+            power_marks: &mut self.marks,
+            season_banner: &mut self.banner,
+            round_summary: &mut self.round_summary,
+            match_winner: &mut self.winner,
+            blasts: &mut self.blasts,
+            audio: None,
+            seats: &[],
+            graphics,
+        };
+        for event in events.iter().cloned() {
+            apply_event(&mut sinks, &moment, event);
+        }
+        self.effects.advance(dt);
+        self.particles.advance(dt);
+        self.ripples.advance(dt);
+    }
+
     pub(super) fn draw(
         &self,
         d: &mut impl RaylibDraw,

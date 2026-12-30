@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sf_assets::{CHAT_FILE, SOUNDS_FILE, Sfx, SynthParams, chat_data, write_sounds};
 use sf_game::{BrainError, Brains, SourceRef};
@@ -125,10 +126,19 @@ pub fn save_brains(editor: &mut BrainEditor, assets: &Path) -> Result<(), String
     Ok(())
 }
 
+const DUEL_SEED_SPAN: u64 = 1_000_000;
+
+fn first_duel_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(1, |elapsed| elapsed.as_secs() % DUEL_SEED_SPAN)
+}
+
 #[derive(Default)]
 pub struct DevSession {
     pub trial: Option<BrainTrial>,
     pub duel: Option<DuelRun>,
+    next_duel_seed: Option<u64>,
     pub brains: Option<BrainEditor>,
     pub brain_view: BrainView,
     pub chat: Option<ChatEditor>,
@@ -296,11 +306,15 @@ impl DevSession {
                 Brains::shipped().as_ref().clone()
             }
         };
+        let level = editor.level();
+        let seed = self.next_duel_seed.unwrap_or_else(first_duel_seed);
+        self.next_duel_seed = Some(seed + u64::from(DUEL_MATCHES));
         self.duel = Some(DuelRun::start(
-            editor.level(),
+            level,
             brains,
             Arc::new(disk),
             DUEL_MATCHES,
+            seed,
         ));
         self.brain_view.refit();
     }
@@ -541,6 +555,22 @@ mod tests {
         );
         session.close();
         assert!(session.duel.is_none());
+    }
+
+    #[test]
+    fn every_duel_draws_a_new_seed() {
+        let (assets, file) = scratch_repository("duel-seed");
+        std::fs::write(&file, Brains::shipped().to_json()).unwrap();
+        let mut session = DevSession::default();
+        session.open_brains(&assets);
+        let mut launch = || {
+            session.toggle_duel(&assets);
+            let seed = session.duel.as_ref().map(DuelRun::seed).unwrap();
+            session.toggle_duel(&assets);
+            seed
+        };
+        let (first, second) = (launch(), launch());
+        assert_eq!(second, first + u64::from(DUEL_MATCHES));
     }
 
     #[test]

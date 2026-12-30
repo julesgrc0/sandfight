@@ -2,13 +2,13 @@ use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
 use sf_game::{BotLevel, Personality};
 
-use crate::dev::brain_duel::{DuelRun, DuelState};
+use crate::dev::brain_duel::{DuelRun, DuelState, seeded_text};
 use crate::dev::brain_editor::{BrainEditor, EditorNode};
 use crate::dev::brain_input::{Added, BrainEvent, BrainView, Drag, Tab};
 use crate::dev::brain_layout::{
     Area, BrainLayout, Camera, FONT_UNITS, Link, LinkAspect, Outlet, PANEL_WIDTH, Panels, Point,
     Shape, TextLine, area_of, block_size, block_text, brain_layout, code_badge, duel_cells,
-    faulty_block, link_aspect, pixel_size, row_height, shape, trial_layout,
+    faulty_block, link_aspect, pixel_size, row_height, shape, trial_layout, value_box,
 };
 use crate::dev::brain_panel::{Row, Sheet, Width, apply, block_sheet, character_sheet};
 use crate::dev::brain_text;
@@ -214,12 +214,20 @@ impl Canvas<'_> {
             let corners = self.corners(around, kind);
             self.outline(d, &corners, 2.0 * thick, colors.text);
         }
-        if let Some(&(_, value)) = trace.values.iter().find(|(id, _)| *id == node.id) {
-            let text = brain_text::read_value(value);
-            let size = (VALUE_SIZE * self.unit()).max(FONT_UNITS);
-            let at = self.point((area.x + area.w * 0.68, area.y));
-            self.ui.draw_text_sized(d, &text, at, size, colors.accent);
-        }
+    }
+
+    fn value(&self, d: &mut impl RaylibDraw, node: &EditorNode, trace: &Trace) {
+        let Some(&(_, value)) = trace.values.iter().find(|(id, _)| *id == node.id) else {
+            return;
+        };
+        let colors = theme();
+        let text = brain_text::read_value(value);
+        let size = (VALUE_SIZE * self.unit()).max(FONT_UNITS);
+        let area = area_of(node);
+        let at = self.point((area.x + area.w * 0.68, area.y));
+        let held = value_box(at, self.ui.text_width_sized(&text, size), size);
+        d.draw_rectangle(held.x, held.y, held.w, held.h, color(colors.background));
+        self.ui.draw_text_sized(d, &text, at, size, colors.accent);
     }
 
     fn line(&self, d: &mut impl RaylibDraw, line: &TextLine) {
@@ -317,6 +325,9 @@ fn draw_diagram(
     }
     for outlet in &view.wiring().outlets {
         canvas.outlet(&mut clip, outlet);
+    }
+    for node in editor.nodes() {
+        canvas.value(&mut clip, node, trace);
     }
     match view.drag {
         Some(Drag::Link { from, outlet }) => {
@@ -534,7 +545,14 @@ fn draw_duel(
     scale: i32,
 ) -> Option<BrainEvent> {
     let (text, button) = duel_cells(line, scale);
-    ui.draw_label(d, &duel.text(), &text, scale, theme().text);
+    let plain = duel.text();
+    let full = seeded_text(&plain, duel.seed());
+    let shown = if duel.state() != DuelState::Identical && ui.text_width(&full, scale) <= text.w {
+        full
+    } else {
+        plain
+    };
+    ui.draw_label(d, &shown, &text, scale, theme().text);
     let running = duel.state() == DuelState::Running;
     let (label, event) = if running {
         ("Arrêter", BrainEvent::StopDuel)
