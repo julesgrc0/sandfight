@@ -298,9 +298,9 @@ fn a_salvo_clears_the_mound() {
 fn two_salvos_reach_the_scattered_targets() {
     let mut pupil = Pupil::at(WeaponKind::GrenadeLauncher, Level::Hard);
     assert_eq!(pupil.course.game().wind(), -6);
-    pupil.throw(25, 58);
+    pupil.throw(25, 50);
     pupil.next_turn();
-    pupil.throw(25, 68);
+    pupil.throw(25, 73);
     pupil.wins();
 }
 

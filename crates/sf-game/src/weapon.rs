@@ -466,7 +466,7 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         1,
         2,
         (5, 14, Fx::ONE),
-        false,
+        true,
     ),
 ];
 

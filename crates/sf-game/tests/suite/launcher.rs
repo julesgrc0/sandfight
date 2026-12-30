@@ -61,7 +61,7 @@ fn the_launcher_is_a_shot_with_a_small_blast() {
         (spec.radius, spec.damage, spec.knockback),
         (5, 14, sf_core::Fx::ONE)
     );
-    assert!(!spec.uses_fuse && !spec.wind);
+    assert!(!spec.uses_fuse && spec.wind);
     assert_eq!(LAUNCHER.behavior(), Behavior::Launcher);
     assert_eq!(LAUNCHER.index(), 29);
     assert_eq!(
