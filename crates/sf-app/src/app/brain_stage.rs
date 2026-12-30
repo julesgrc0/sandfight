@@ -170,6 +170,7 @@ impl TrialStage {
                 seconds: self.seconds,
                 guide: None,
                 wall_preview: None,
+                girder_ring: None,
                 reticle: None,
                 palette: self.grid.palette(),
                 marks: &self.marks,

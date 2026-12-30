@@ -246,6 +246,7 @@ pub enum SpriteId {
     ProjNapalm,
     ProjSheep,
     ProjHomingMissile,
+    ProjGirder,
     ParachuteLarge,
     HeldRocket,
     HeldGrenade,
@@ -279,7 +280,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 192] = [
+    pub const ALL: [SpriteId; 193] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -442,6 +443,7 @@ impl SpriteId {
         SpriteId::ProjNapalm,
         SpriteId::ProjSheep,
         SpriteId::ProjHomingMissile,
+        SpriteId::ProjGirder,
         SpriteId::ParachuteLarge,
         SpriteId::HeldRocket,
         SpriteId::HeldGrenade,
@@ -646,6 +648,7 @@ impl SpriteId {
             SpriteId::ProjNapalm => "proj_napalm",
             SpriteId::ProjSheep => "proj_sheep",
             SpriteId::ProjHomingMissile => "proj_homing_missile",
+            SpriteId::ProjGirder => "proj_girder",
             SpriteId::ParachuteLarge => "parachute_large",
             SpriteId::HeldRocket => "held_rocket",
             SpriteId::HeldGrenade => "held_grenade",

@@ -78,6 +78,13 @@ pub struct UnitControl {
     pub right: bool,
     pub jump: bool,
     pub backflip: bool,
+    pub steered: bool,
+}
+
+impl UnitControl {
+    fn commands(self) -> bool {
+        self.left || self.right || self.jump || self.backflip
+    }
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -222,13 +229,7 @@ pub fn step_unit_within(
     let in_water = count_water(world, unit.rect()) >= LIQUID_CELLS_TO_SWIM;
     note_water_damage(unit, in_water);
     let liquid = world.count_in_rect(unit.rect(), is_liquid) >= LIQUID_CELLS_TO_SWIM;
-    let escaping = is_escaping(unit, world);
-    let control = if escaping && is_walking_motion(unit.motion) {
-        UnitControl::default()
-    } else {
-        control
-    };
-    if escaping {
+    if flees(unit, world, control) {
         escape_hop(unit, world, liquid);
     } else {
         unit.escape_clock = 0;
@@ -467,8 +468,13 @@ fn step_walk_clock(unit: &mut Unit, direction: i32, ticks_per_cell: u32) -> bool
     true
 }
 
-fn is_escaping(unit: &Unit, world: &World) -> bool {
-    unit.burning() || count_lava(world, unit.rect().expand(1)) > 0
+fn flees(unit: &Unit, world: &World, control: UnitControl) -> bool {
+    let in_lava = count_lava(world, unit.rect().expand(1)) > 0;
+    if control.steered {
+        in_lava && !control.commands()
+    } else {
+        unit.burning() || in_lava
+    }
 }
 
 fn count_lava(world: &World, rect: IRect) -> u32 {
@@ -583,7 +589,7 @@ pub(crate) fn can_turn(unit: &Unit, world: &World, towards: Facing) -> bool {
     {
         return false;
     }
-    if is_walking_motion(unit.motion) && is_escaping(unit, world) {
+    if is_walking_motion(unit.motion) && count_lava(world, unit.rect().expand(1)) > 0 {
         return false;
     }
     let in_water = count_water(world, unit.rect()) >= LIQUID_CELLS_TO_SWIM;

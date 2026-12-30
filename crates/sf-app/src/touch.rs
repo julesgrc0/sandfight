@@ -222,8 +222,8 @@ impl Face {
         let (dx, dy) = match control {
             PadControl::Triangle => (0.0, -self.offset),
             PadControl::Cross => (0.0, self.offset),
-            PadControl::Circle => (-self.offset, 0.0),
-            PadControl::Square => (self.offset, 0.0),
+            PadControl::Circle => (self.offset, 0.0),
+            PadControl::Square => (-self.offset, 0.0),
             _ => return None,
         };
         Some((self.center.0 + dx, self.center.1 + dy))
@@ -1351,14 +1351,35 @@ mod tests {
         assert!(released.actions_down.is_empty());
     }
 
+    const PHONE_SCREENS: [(i32, i32); 5] =
+        [(844, 390), (667, 375), (740, 360), (932, 430), (1180, 820)];
+
     #[test]
-    fn jump_stays_away_from_the_screen_edge() {
-        for screen in [(844, 390), (667, 375), (740, 360), (932, 430), (1180, 820)] {
-            let layout = pad_layout(screen, TOP, BOTTOM_LEFT);
-            let jump = layout.face.button_bounds(PadControl::Circle).unwrap();
-            let clearance = (screen.0 - jump.x - jump.w) as f32;
-            let small = screen.0.min(screen.1) as f32;
-            assert!(clearance >= 0.25 * small, "{screen:?} {clearance}");
+    fn the_face_diamond_matches_a_real_pad() {
+        for screen in PHONE_SCREENS {
+            let face = pad_layout(screen, TOP, BOTTOM_LEFT).face;
+            let at = |control| face.button_center(control).unwrap();
+            assert!(at(PadControl::Square).0 < face.center.0, "{screen:?}");
+            assert!(face.center.0 < at(PadControl::Circle).0, "{screen:?}");
+            assert!(at(PadControl::Triangle).1 < face.center.1, "{screen:?}");
+            assert!(face.center.1 < at(PadControl::Cross).1, "{screen:?}");
+        }
+    }
+
+    #[test]
+    fn every_face_button_stays_inside_the_safe_area() {
+        for screen in PHONE_SCREENS {
+            let face = pad_layout(screen, TOP, BOTTOM_LEFT).face;
+            let margin = 0.02 * screen.0.min(screen.1) as f32;
+            for control in FACE_CONTROLS {
+                let button = face.button_bounds(control).unwrap();
+                assert!(button.x >= 0 && button.y >= 0, "{screen:?} {control:?}");
+                assert!(
+                    (screen.0 - button.x - button.w) as f32 >= margin,
+                    "{screen:?} {control:?}"
+                );
+                assert!(button.y + button.h <= screen.1, "{screen:?} {control:?}");
+            }
         }
     }
 

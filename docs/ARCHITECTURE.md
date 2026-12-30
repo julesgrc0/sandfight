@@ -171,11 +171,14 @@ La manette à l'écran garde ses boutons ; ceux sans effet sont au repos (45 % d
 - raylib traite tous les événements avant l'image : chaque plateforme retient les appuis (`take_touch_downs`) et `with_missed_taps` les rejoue.
 - `controls.rs` retient un bouton pressé et tenu jusqu'au prochain tick simulé : un appui sur une image sans tick n'est pas perdu.
 - Zones de réponse élargies autour de la croix et des boutons ; un bouton disparu absorbe les appuis 0,5 s (`PadMemory`).
+- Losange comme sur une manette : Carré à gauche, Rond à droite, Triangle en haut, Croix en bas.
 - Marges d'encoche : `platform::safe_insets`, bornées à 15 % ; Android par `GameActivity`, iOS par SDL, web par `env(safe-area-inset-*)`.
 
 ## États d'une unité
 
 `Motion` (`unit.rs`) donne le mouvement ; feu, noyade, ensevelissement et mort sont des horloges et le drapeau `alive`, pas des états.
+
+Le feu et la lave n'effacent jamais les commandes (`UnitControl.steered`) : l'unité dirigée ne saute seule qu'au contact de la lave et sans commande, les autres sautent dès qu'elles brûlent ou touchent la lave.
 
 ```mermaid
 flowchart LR
@@ -202,6 +205,7 @@ flowchart LR
 
 `WeaponKind` compte 29 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
 
+- Poutre : le tir lance une boule (`Load::Girder`) qui vole jusqu'à la cible sans collision ni vent puis déploie la barre depuis son centre en 8 tics, autour des unités, caisses et engins présents.
 - Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
 - Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.
 - Armes à cible à la manette : le stick déplace le réticule, Croix pose la cible (puis charge le missile), la croix directionnelle garde marche et visée.

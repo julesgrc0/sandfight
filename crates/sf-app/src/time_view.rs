@@ -282,7 +282,7 @@ mod tests {
             )],
         });
         let mut wall_preview = WallPreviewCache::default();
-        assert!(wall_preview.refresh(&arsenal, true).is_some());
+        assert!(wall_preview.refresh(&arsenal, true, None).is_some());
         let mut power_marks = PowerMarks::default();
         power_marks.fired(0);
         let mut hud_anim = HudAnim::new();

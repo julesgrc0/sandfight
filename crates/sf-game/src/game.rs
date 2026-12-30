@@ -1,6 +1,6 @@
 use crate::arsenal::{
-    fist_reach, fist_targets, girder_of, rifle_ray_among, teleport_rect, wall_of, xray_end,
-    xray_targets,
+    UnfoldingGirder, fist_reach, fist_targets, girder_lean, girder_of, girder_rock_cells,
+    rifle_ray_among, teleport_rect, unfolding_cells, wall_of, xray_end, xray_targets,
 };
 use crate::drill::Drill;
 use crate::event::GameEvent;
@@ -11,7 +11,7 @@ use crate::map_options::Landform;
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::path::line_walk;
-use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile_among};
+use crate::projectile::{Load, Projectile, ProjectileStep, girder_ball, step_projectile_among};
 use crate::rope::Rope;
 use crate::scene::MapScene;
 use crate::season::Season;
@@ -22,12 +22,12 @@ use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
     ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, BANANA_PIECE_DAMAGE,
     BANANA_PIECE_KNOCKBACK, BANANA_PIECE_RADIUS, BANANA_PIECES, BLESSING_TICKS, BURST_FAN_TENTHS,
-    DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GRAPPLE_RETREAT_TICKS,
-    LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS, NAPALM_OIL_RADIUS,
-    PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS,
-    ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, SHEEP_TICKS,
-    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
-    TURN_INTRO_TICKS, WIND_MAX,
+    DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GIRDER_UNFOLD_TICKS,
+    GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS,
+    NAPALM_OIL_RADIUS, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS,
+    RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK,
+    SHARD_RADIUS, SHEEP_TICKS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
+    SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::vehicle::Vehicle;
@@ -576,7 +576,7 @@ impl Game {
             }
             Behavior::Girder => {
                 if let Some(target) = target {
-                    self.drop_girder(index, target);
+                    self.throw_girder(index, target);
                 }
             }
             Behavior::Teleport => {
@@ -714,11 +714,45 @@ impl Game {
         self.finish_shot(index, self.selected_weapon);
     }
 
-    fn drop_girder(&mut self, index: usize, target: IVec2) {
-        let Some(cells) = girder_of(self, &self.units[index], target) else {
+    fn throw_girder(&mut self, index: usize, target: IVec2) {
+        let builder = &self.units[index];
+        if girder_of(self, builder, target).is_none() {
+            return;
+        }
+        let ball = girder_ball(builder.id, builder.center(), target, girder_lean(builder));
+        self.projectiles.push(ball);
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn unfold_girder(&mut self, projectile: &Projectile) {
+        let Load::Girder(lean) = projectile.load else {
             return;
         };
-        self.raise_rock(index, &cells);
+        let (Some(center), Some(remaining)) = (projectile.homing, projectile.fuse) else {
+            return;
+        };
+        if remaining >= GIRDER_UNFOLD_TICKS {
+            return;
+        }
+        let girder = UnfoldingGirder {
+            lean,
+            center,
+            step: GIRDER_UNFOLD_TICKS - remaining,
+        };
+        if girder.step == 1 {
+            self.events.push(GameEvent::GirderUnfolded {
+                x: center.x,
+                y: center.y,
+            });
+        }
+        for cell in unfolding_cells(self, &girder) {
+            self.world.place(cell.x, cell.y, Material::Rock);
+        }
+        if remaining == 0 {
+            self.events.push(GameEvent::WallBuilt {
+                cells: girder_rock_cells(&self.world, lean, center),
+            });
+        }
     }
 
     fn lay_mine(&mut self, index: usize) {
@@ -892,6 +926,7 @@ impl Game {
             right: buttons.contains(Buttons::RIGHT) && !charging_power_weapon,
             jump: self.pressed(buttons, Buttons::JUMP),
             backflip: self.pressed(buttons, Buttons::BACKFLIP),
+            steered: true,
         }
     }
 
@@ -941,7 +976,10 @@ impl Game {
                 self.wind,
             );
             match outcome {
-                ProjectileStep::Flying => self.projectiles.push(projectile),
+                ProjectileStep::Flying => {
+                    self.unfold_girder(&projectile);
+                    self.projectiles.push(projectile);
+                }
                 ProjectileStep::Lost => self.events.push(GameEvent::ProjectileLost),
                 ProjectileStep::Impact(at) => self.detonate(&projectile, at),
             }
@@ -1006,6 +1044,10 @@ impl Game {
             }
             Load::Bullet => {
                 self.detonate_bullet(at, projectile.owner);
+                return;
+            }
+            Load::Girder(_) => {
+                self.unfold_girder(projectile);
                 return;
             }
         }
@@ -1547,6 +1589,60 @@ mod tests {
                 game.world.place(x, y, Material::Rock);
             }
         }
+    }
+
+    #[test]
+    fn the_active_unit_stays_under_control_while_burning() {
+        let mut calm = standing_duel();
+        let active = usize::from(calm.active_unit.expect("active unit"));
+        let mut burning = calm.clone();
+        burning.units[active].burning_ticks = crate::tuning::BURN_TICKS;
+        for _ in 0..30 {
+            let input = TickInput {
+                buttons: Buttons::LEFT,
+                ..TickInput::default()
+            };
+            calm.step(&input);
+            burning.step(&input);
+        }
+        assert_eq!(burning.units[active].pos, calm.units[active].pos);
+    }
+
+    #[test]
+    fn a_unit_under_the_unfolding_girder_is_spared() {
+        let mut game = standing_duel();
+        let active = usize::from(game.active_unit.expect("active unit"));
+        game.selected_weapon = WeaponKind::Girder;
+        let center = game.units[active].center();
+        let target = IVec2 {
+            x: center.x + 40,
+            y: center.y - 40,
+        };
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![Command::SetTarget(target)],
+        });
+        game.step(&TickInput {
+            buttons: Buttons::FIRE,
+            ..TickInput::default()
+        });
+        assert_eq!(game.projectiles.len(), 1);
+        let other = 1 - active;
+        for _ in 0..100 {
+            if game.projectiles.is_empty() {
+                break;
+            }
+            game.units[other].pos = FxVec2::from_ints(target.x - 4, target.y - 4);
+            game.units[other].vel = FxVec2::ZERO;
+            game.step(&TickInput::default());
+        }
+        let rect = game.units[other].rect();
+        for y in rect.min_y..=rect.max_y {
+            for x in rect.min_x..=rect.max_x {
+                assert_ne!(game.world.material(x, y), Material::Rock, "{x} {y}");
+            }
+        }
+        assert_eq!(game.world.material(target.x - 12, target.y), Material::Rock);
     }
 
     #[test]

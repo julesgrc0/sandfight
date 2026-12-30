@@ -1,7 +1,31 @@
 use super::*;
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake, bullet_wake};
 use crate::shot_fx::{ShotFx, unit_muzzle, vehicle_muzzle};
-use sf_game::Behavior;
+use sf_core::IVec2;
+use sf_game::tuning::GIRDER_LENGTH;
+use sf_game::{Behavior, Load};
+
+const GIRDER_SPARKS_PER_END: u32 = 5;
+const GIRDER_STRAIGHT_REACH: i32 = GIRDER_LENGTH / 2;
+const GIRDER_SLANTED_REACH: i32 = GIRDER_LENGTH * 5 / 14;
+
+fn girder_ends(game: &Game, center: IVec2) -> Option<[(i32, i32); 2]> {
+    let lean = game.projectiles().iter().find_map(|shot| match shot.load {
+        Load::Girder(lean) if shot.homing == Some(center) => Some(lean),
+        _ => None,
+    })?;
+    let (along_x, along_y) = lean.axis();
+    let reach = if along_x != 0 && along_y != 0 {
+        GIRDER_SLANTED_REACH
+    } else {
+        GIRDER_STRAIGHT_REACH
+    };
+    let (dx, dy) = (along_x * reach, along_y * reach);
+    Some([
+        (center.x - dx, center.y - dy),
+        (center.x + dx, center.y + dy),
+    ])
+}
 
 pub(in crate::app) struct EventSinks<'a> {
     pub(in crate::app) particles: &'a mut Particles,
@@ -79,6 +103,13 @@ pub(in crate::app) fn apply_event(
             sinks.effects.beam((from.x, from.y), (to.x, to.y));
         }
         GameEvent::AtomicImpact { .. } => sinks.effects.flash(),
+        GameEvent::GirderUnfolded { x, y } => {
+            for end in girder_ends(game, IVec2 { x, y }).into_iter().flatten() {
+                sinks
+                    .particles
+                    .sparks(end, GIRDER_SPARKS_PER_END, graphics.particles);
+            }
+        }
         GameEvent::ShieldRaised { unit } => sinks.effects.raise_bubble(unit),
         GameEvent::ShieldHit { unit } => sinks.effects.strike_bubble(unit),
         GameEvent::ShieldFaded { unit } => {

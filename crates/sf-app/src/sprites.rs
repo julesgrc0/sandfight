@@ -5,6 +5,7 @@ use sf_game::tuning::TICKS_PER_SECOND;
 use sf_game::{Aiming, CrateKind, Facing, Game, Load, Motion, Phase, Projectile, Unit, WeaponKind};
 
 pub const ANIMATION_TICKS: u64 = 8;
+pub const GIRDER_SPIN_TICKS: u64 = 4;
 pub const HURT_TICKS: u64 = 6;
 pub const MOVING_TICKS: u64 = 6;
 pub const CROSSHAIR_DISTANCE: i32 = 16;
@@ -37,6 +38,15 @@ fn seconds_since(at: u64, tick: u64, alpha: f32) -> f32 {
 
 pub fn animation_frame(tick: u64, frames: usize) -> usize {
     ((tick / ANIMATION_TICKS) % frames.max(1) as u64) as usize
+}
+
+pub fn projectile_frame(id: SpriteId, tick: u64, frames: usize) -> usize {
+    let ticks = if id == SpriteId::ProjGirder {
+        GIRDER_SPIN_TICKS
+    } else {
+        ANIMATION_TICKS
+    };
+    ((tick / ticks) % frames.max(1) as u64) as usize
 }
 
 pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
@@ -199,6 +209,7 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         Load::Shell => return SpriteId::ProjShell,
         Load::Bullet => return SpriteId::ProjBullet,
         Load::Banana => return SpriteId::ProjBanana,
+        Load::Girder(_) => return SpriteId::ProjGirder,
         Load::Weapon => {}
     }
     match weapon {

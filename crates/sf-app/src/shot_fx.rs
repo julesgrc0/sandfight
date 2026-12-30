@@ -115,7 +115,7 @@ pub fn unit_muzzle(unit: &Unit) -> Muzzle {
 pub fn trail_of(weapon: WeaponKind, load: Load) -> Trail {
     match load {
         Load::Shell => return Trail::Bomb,
-        Load::Shard | Load::Bullet | Load::Banana => return Trail::None,
+        Load::Shard | Load::Bullet | Load::Banana | Load::Girder(_) => return Trail::None,
         Load::Weapon => {}
     }
     match weapon {
