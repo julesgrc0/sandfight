@@ -1,5 +1,7 @@
 use crate::anim::ease_out_cubic;
 use crate::building_fx::Barrels;
+use crate::vehicle_rest::{Rest, VehicleRests};
+use crate::vehicle_view::resting_target;
 use sf_core::IVec2;
 use sf_game::tuning::SHOCK_TICKS;
 use sf_game::{Game, UNIT_HEIGHT, UNIT_WIDTH};
@@ -352,6 +354,7 @@ pub struct Effects {
     barrels: Barrels,
     discharges: Vec<Discharge>,
     live_water: Vec<(Vec<IVec2>, f32)>,
+    rests: VehicleRests,
 }
 
 impl Default for Effects {
@@ -378,6 +381,7 @@ impl Effects {
             barrels: Barrels::default(),
             discharges: Vec::new(),
             live_water: Vec::new(),
+            rests: VehicleRests::default(),
         }
     }
 
@@ -530,6 +534,18 @@ impl Effects {
 
     pub fn live_water(&self) -> impl Iterator<Item = &[IVec2]> {
         self.live_water.iter().map(|(cells, _)| cells.as_slice())
+    }
+
+    pub fn settle_vehicles(&mut self, game: &Game, dt: f32, smooth: bool) {
+        let targets = game
+            .vehicles()
+            .iter()
+            .map(|vehicle| (vehicle.id, resting_target(game.world(), vehicle)));
+        self.rests.settle(targets, dt, smooth);
+    }
+
+    pub fn rest_of(&self, vehicle: u8) -> Option<Rest> {
+        self.rests.of(vehicle)
     }
 
     pub fn recoil_of(&self, vehicle: u8) -> f32 {

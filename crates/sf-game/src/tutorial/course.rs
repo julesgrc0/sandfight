@@ -545,7 +545,7 @@ impl Course {
         match (self.game.phase(), self.pupil().motion) {
             (Phase::TimeChoice, _) => tip == Tip::Compare,
             (phase, Motion::Driving) => self.helps_aboard(phase, tip),
-            (_, Motion::Drilling) => tip == Tip::Dig,
+            _ if self.game.drill().is_some() => tip == Tip::Dig,
             (_, Motion::Roped) => matches!(tip, Tip::Swing | Tip::Reel | Tip::Release),
             (Phase::Retreat, _) => matches!(tip, Tip::Move | Tip::Jump),
             (Phase::Action, _) => match tip {

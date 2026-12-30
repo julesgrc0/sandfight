@@ -80,6 +80,13 @@ pub enum GameEvent {
     DrillStarted {
         unit: u8,
     },
+    Drilled {
+        unit: u8,
+        x: i32,
+        y: i32,
+        dx: i8,
+        dy: i8,
+    },
     CloneSpawned {
         unit: u8,
     },

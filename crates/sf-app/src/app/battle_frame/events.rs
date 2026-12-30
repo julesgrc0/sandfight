@@ -2,12 +2,14 @@ use super::*;
 use crate::building_fx::{launch_puff, muzzle_point, tesla_ball};
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
+use crate::vehicle_view::{resting_target, shown_muzzle};
 use sf_core::IVec2;
 use sf_game::tuning::{FORT_LIFT, FORT_WIDTH, GIRDER_LENGTH};
 use sf_game::{Building, Load, WeaponKind};
 use sf_lang::tr;
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
+const DRILL_PALETTE_RADIUS: i32 = 4;
 const BUILDING_DUST_RADIUS: i32 = 4;
 const INTERCEPT_BURST_RADIUS: i32 = 6;
 const INTERCEPT_LABEL_LIFT: i32 = 6;
@@ -38,6 +40,17 @@ fn building_anchor(game: &Game, events: &[GameEvent], id: u8) -> Option<(i32, i3
 
 fn cell_center(cell: IVec2) -> (f32, f32) {
     (cell.x as f32 + 0.5, cell.y as f32 + 0.5)
+}
+
+fn mostly_rock(world: &World, (x, y): (i32, i32), radius: i32) -> bool {
+    let around = IRect::new(x - radius, y - radius, x + radius, y + radius);
+    let solid = world.count_in_rect(around, |material| {
+        !matches!(material, Material::Empty | Material::Body)
+    });
+    let hard = world.count_in_rect(around, |material| {
+        matches!(material, Material::Rock | Material::Obsidian)
+    });
+    hard * 2 > solid
 }
 
 fn muzzle_aim(from: IVec2, to: IVec2) -> (f32, f32) {
@@ -120,6 +133,19 @@ pub(in crate::app) fn apply_event(
             .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
     }
     match event {
+        GameEvent::Drilled { x, y, dx, dy, .. } if graphics.particles != ParticleLevel::None => {
+            let away = (-f32::from(dx), -f32::from(dy));
+            let length = away.0.hypot(away.1).max(1.0);
+            let face = Muzzle {
+                at: cell_center(IVec2 { x, y }),
+                aim: (away.0 / length, away.1 / length),
+            };
+            let palette = terrain_palette(game.world(), (x, y), DRILL_PALETTE_RADIUS);
+            let rocky = mostly_rock(game.world(), (x, y), DRILL_PALETTE_RADIUS);
+            sinks
+                .particles
+                .drill(&face, &palette, rocky, graphics.particles);
+        }
         GameEvent::Toppled { x, y, cells } => {
             let radius = cells.isqrt().clamp(4, 14) as i32;
             sinks
@@ -135,16 +161,19 @@ pub(in crate::app) fn apply_event(
         GameEvent::VehicleFired { vehicle, .. } => {
             let fired = game.vehicles().iter().find(|v| v.id == vehicle);
             if let Some(fired) = fired {
-                let fx = match fired.kind {
+                let (muzzle, fx) = match fired.kind {
                     VehicleKind::Tank => {
                         sinks.effects.recoil(vehicle);
-                        ShotFx::Launcher
+                        let rest = sinks
+                            .effects
+                            .rest_of(vehicle)
+                            .unwrap_or_else(|| resting_target(game.world(), fired));
+                        let recoil = sinks.effects.recoil_of(vehicle);
+                        (shown_muzzle(fired, rest, recoil), ShotFx::Launcher)
                     }
-                    VehicleKind::Helicopter => ShotFx::Gunshot,
+                    VehicleKind::Helicopter => (vehicle_muzzle(fired), ShotFx::Gunshot),
                 };
-                sinks
-                    .particles
-                    .shoot(&vehicle_muzzle(fired), fx, graphics.particles);
+                sinks.particles.shoot(&muzzle, fx, graphics.particles);
             }
         }
         GameEvent::Beam { from, to, .. } => {
@@ -472,6 +501,24 @@ mod tests {
     fn no_air_trail_without_animations() {
         let (trails, _) = traced(WeaponKind::Rifle, false);
         assert!(trails.is_empty());
+    }
+
+    #[test]
+    fn drilling_throws_grains_and_sparks_off_rock() {
+        let game = game_in_action();
+        let bit = |y| GameEvent::Drilled {
+            unit: 0,
+            x: 80,
+            y,
+            dx: 0,
+            dy: 1,
+        };
+        let level = ParticleLevel::Normal;
+        let soft = grains_after(bit(30), &game, level);
+        assert!((5..=6).contains(&soft), "{soft}");
+        let hard = grains_after(bit(80), &game, level);
+        assert!((8..=9).contains(&hard), "{hard}");
+        assert_eq!(grains_after(bit(80), &game, ParticleLevel::None), 0);
     }
 
     #[test]

@@ -9,8 +9,8 @@ use crate::settings::{CrateRate, GameSettings, MapSize, TerrainMode};
 use crate::time_split::TimeStage;
 use crate::trajectory::aim_trajectory;
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, POWER_TICKS, TANK_AIM_MAX, TANK_AIM_MIN, UNIT_HEIGHT,
-    UNIT_WIDTH,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, DRILL_IDLE_TICKS, POWER_TICKS, TANK_AIM_MAX, TANK_AIM_MIN,
+    UNIT_HEIGHT, UNIT_WIDTH,
 };
 use crate::unit::{Facing, Unit};
 use crate::vehicle::VehicleKind;
@@ -36,7 +36,7 @@ const MARCH_NEAR: i32 = 8;
 const JUMP_CHECK_TICKS: u32 = 40;
 const TAIL_TICKS: u32 = 60;
 const SECOND_PRESS_TICKS: u32 = 120;
-const DRILL_HALF_TICKS: u32 = 120;
+const DRILL_DIG_TICKS: u32 = 150;
 const SWING_TICKS: u32 = 30;
 const ROPE_SHOT_TICKS: u32 = 45;
 const CHOICE_WAIT_TICKS: u32 = 25;
@@ -680,10 +680,8 @@ fn weapon_script(game: &mut Game, weapon: WeaponKind) -> Vec<Cue> {
         }
         Behavior::Drill => {
             cues.push(Cue::Hold(Buttons::FIRE, 1));
-            cues.push(Cue::Hold(Buttons::FIRE | Buttons::DOWN, DRILL_HALF_TICKS));
-            cues.push(Cue::Hold(Buttons::FIRE | Buttons::RIGHT, DRILL_HALF_TICKS));
-            cues.push(Cue::Hold(Buttons::empty(), 1));
-            press(&mut cues, Buttons::FIRE);
+            cues.push(Cue::Hold(Buttons::FIRE | Buttons::DOWN, DRILL_DIG_TICKS));
+            cues.push(Cue::Hold(Buttons::empty(), DRILL_IDLE_TICKS));
         }
         Behavior::Grapple => {
             let degrees = hook_aim(game.world(), shooter).unwrap_or(DEFAULT_AIM);

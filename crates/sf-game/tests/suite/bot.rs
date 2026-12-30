@@ -5,6 +5,7 @@ use crate::support::{
 };
 use sf_core::IVec2;
 use sf_game::bot::PLAN_OVERRUN_TICKS;
+use sf_game::tuning::DRILL_IDLE_TICKS;
 use sf_game::{
     Bot, BotLevel, BotTask, Buttons, Command, Facing, Game, GameSettings, MapSize, Personality,
     Phase, TickInput, TurnPlan, VehicleKind, WeaponKind, simulated_ticks_last_plan,
@@ -682,7 +683,7 @@ fn a_bot_drills_down_then_stops() {
     let driller = usize::from(game.drill().expect("drill").unit);
     let start = game.units()[driller].rect().max_y;
     let mut ticks = 0;
-    while game.drill().is_some() && ticks < 130 {
+    while game.drill().is_some() && ticks < 130 + DRILL_IDLE_TICKS {
         let input = bot.input(&game);
         game.step(&input);
         ticks += 1;

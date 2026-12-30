@@ -303,8 +303,12 @@ mod tests {
             commands: Vec::new(),
         });
         assert!(shot_in_flight(&game));
-        let flyover = game.flyovers()[0].clone();
-        assert!(matches!(flyover.kind, FlyoverKind::Bomber { .. }));
+        let flyover = game
+            .flyovers()
+            .iter()
+            .find(|flyover| matches!(flyover.kind, FlyoverKind::Bomber { .. }))
+            .expect("bomber")
+            .clone();
         let framing = plane_framing(&game, (1280, 720), 4, 1).expect("framing");
         let plane = flyover.center_x(game.tick(), game.world().width()) as f32;
         let ahead = 1280.0 / framing.level as f32 / 4.0;

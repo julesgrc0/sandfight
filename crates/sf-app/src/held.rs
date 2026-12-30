@@ -1,7 +1,7 @@
 use crate::aim_guide::power_fraction;
 use crate::sprites::{UnitTracker, held_sprite};
 use sf_assets::SpriteId;
-use sf_game::{Facing, Game, Motion, Phase, Unit, WeaponKind};
+use sf_game::{Drill, Facing, Game, Motion, Phase, Unit, WeaponKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grip {
@@ -59,6 +59,8 @@ const BREATH_FRAMES_PER_SECOND: f32 = 7.5;
 const IDLE_BLINKS_PER_SECOND: f32 = 2.0;
 const TARGETED_BLINKS_PER_SECOND: f32 = 8.0;
 const BIT_FRAMES_PER_SECOND: f32 = 15.0;
+const BORE_SHAKE_CELLS: f32 = 0.5;
+const HANGING_DEGREES: i32 = -90;
 const READY_FRAME: usize = 1;
 const FIRE_FRAME: usize = 2;
 
@@ -290,9 +292,16 @@ pub fn held_pose(input: &HeldInput) -> HeldPose {
         (Grip::TwoHands, Some(since)) if firing => {
             TWO_HANDS_KICK_CELLS * (1.0 - since / FIRE_SECONDS)
         }
+        (Grip::Drill, _) if input.animated && input.charge > 0.0 => {
+            if alternating(input.seconds, BIT_FRAMES_PER_SECOND) == 0 {
+                BORE_SHAKE_CELLS
+            } else {
+                -BORE_SHAKE_CELLS
+            }
+        }
         _ => 0.0,
     };
-    let kick = if recoil > 0.0 {
+    let kick = if recoil != 0.0 {
         (-recoil * cos, -recoil * sin)
     } else {
         (0.0, 0.0)
@@ -340,7 +349,12 @@ pub fn carried_weapon(game: &Game, unit: &Unit, floating: bool) -> Option<Weapon
         Motion::Parachute | Motion::Aboard | Motion::Driving => None,
         Motion::Drilling => Some(WeaponKind::Drill),
         Motion::Grounded | Motion::Airborne | Motion::Climbing | Motion::Roped => {
-            Some(game.selected_weapon())
+            let drilling = game.drill().is_some_and(|drill| drill.unit == unit.id);
+            Some(if drilling {
+                WeaponKind::Drill
+            } else {
+                game.selected_weapon()
+            })
         }
     }
 }
@@ -352,8 +366,28 @@ pub struct Moment<'a> {
     pub animated: bool,
 }
 
+fn bore_aim(drill: Drill, facing: Facing) -> (i32, Facing) {
+    if (drill.dx, drill.dy) == (0, 0) {
+        return (HANGING_DEGREES, facing);
+    }
+    let across = f32::from(drill.dx).abs();
+    let aim = (-f32::from(drill.dy)).atan2(across).to_degrees().round() as i32;
+    let side = match drill.dx.signum() {
+        -1 => Facing::Left,
+        1 => Facing::Right,
+        _ => facing,
+    };
+    (aim, side)
+}
+
 pub fn held_input(game: &Game, unit: &Unit, weapon: WeaponKind, moment: &Moment) -> HeldInput {
     let tick = game.tick();
+    let bore = game.drill().filter(|drill| drill.unit == unit.id);
+    let (aim_degrees, facing) = match bore {
+        Some(drill) if unit.motion == Motion::Drilling => bore_aim(drill, unit.facing),
+        Some(_) => (HANGING_DEGREES, unit.facing),
+        None => (unit.aim_degrees, unit.facing),
+    };
     let charge = match grip(weapon) {
         Grip::Remote if game.target().is_some() => 1.0,
         Grip::Drill if unit.motion == Motion::Drilling => 1.0,
@@ -364,8 +398,8 @@ pub fn held_input(game: &Game, unit: &Unit, weapon: WeaponKind, moment: &Moment)
     let unrecorded = (game.phase() == Phase::Retreat).then_some(f32::MAX);
     HeldInput {
         weapon,
-        aim_degrees: unit.aim_degrees,
-        facing: unit.facing,
+        aim_degrees,
+        facing,
         charge,
         since_selected: moment.tracker.since_drawn(tick, moment.alpha),
         since_fired: moment
@@ -405,6 +439,60 @@ mod tests {
 
     fn length((x, y): (f32, f32)) -> f32 {
         x.hypot(y)
+    }
+
+    #[test]
+    fn the_drill_shakes_only_while_it_bores() {
+        let idle = held_pose(&input(WeaponKind::Drill));
+        assert_eq!(idle.kick, (0.0, 0.0));
+        let boring = |seconds| {
+            held_pose(&HeldInput {
+                charge: 1.0,
+                seconds,
+                ..input(WeaponKind::Drill)
+            })
+        };
+        assert_eq!(boring(0.0).kick.0, -BORE_SHAKE_CELLS);
+        assert_eq!(boring(1.5 / BIT_FRAMES_PER_SECOND).kick.0, BORE_SHAKE_CELLS);
+    }
+
+    #[test]
+    fn the_drill_points_where_it_bores_and_hangs_when_let_go() {
+        let bit = |dx, dy| Drill {
+            unit: 0,
+            dx,
+            dy,
+            idle: 0,
+        };
+        assert_eq!(bore_aim(bit(1, 0), Facing::Left), (0, Facing::Right));
+        assert_eq!(bore_aim(bit(-1, -1), Facing::Right), (45, Facing::Left));
+        assert_eq!(bore_aim(bit(0, 1), Facing::Left), (-90, Facing::Left));
+        assert_eq!(bore_aim(bit(0, 0), Facing::Right), (-90, Facing::Right));
+        let mut game = game_in_action();
+        press_drill(&mut game);
+        let id = usize::from(game.drill().expect("drill").unit);
+        game.step(&sf_game::TickInput::default());
+        let unit = &game.units()[id];
+        let moment = Moment {
+            tracker: &UnitTracker::new(),
+            alpha: 0.0,
+            seconds: 0.0,
+            animated: true,
+        };
+        assert_eq!(carried_weapon(&game, unit, false), Some(WeaponKind::Drill));
+        let shown = held_input(&game, unit, WeaponKind::Drill, &moment);
+        assert_eq!((shown.aim_degrees, shown.charge), (-90, 0.0));
+    }
+
+    fn press_drill(game: &mut Game) {
+        game.step(&sf_game::TickInput {
+            buttons: sf_game::Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(WeaponKind::Drill)],
+        });
+        game.step(&sf_game::TickInput {
+            buttons: sf_game::Buttons::FIRE,
+            commands: Vec::new(),
+        });
     }
 
     #[test]

@@ -60,8 +60,8 @@ fn face_and_swing(pupil: &mut Pupil, x: i32, degrees: i32) {
 fn dig_down_then(pupil: &mut Pupil, x: i32, depth: u32, side: Buttons) {
     pupil.walk_to(x);
     pupil.fire();
-    pupil.hold(Buttons::DOWN, depth);
-    pupil.until(side, |course| course.outcome().is_some());
+    pupil.hold(Buttons::FIRE | Buttons::DOWN, depth);
+    pupil.until(Buttons::FIRE | side, |course| course.outcome().is_some());
 }
 
 fn release_and_fly(pupil: &mut Pupil) {
@@ -114,7 +114,7 @@ fn the_easy_strike_drifts_past() {
 #[test]
 fn napalm_runs_over_the_slope() {
     let mut pupil = Pupil::medium(WeaponKind::Napalm);
-    call_twice(&mut pupil, 360, 408, 105);
+    call_twice(&mut pupil, 360, 396, 105);
     pupil.wins();
 }
 
@@ -142,7 +142,7 @@ fn two_bombs_open_the_deep_fortress() {
 #[test]
 fn the_bomb_is_called_before_taking_shelter() {
     let mut pupil = Pupil::hard(WeaponKind::AtomicBomb);
-    call(&mut pupil, 440, 100);
+    call(&mut pupil, 441, 100);
     pupil.retreat(Buttons::LEFT);
     pupil.wins();
 }
@@ -322,7 +322,7 @@ fn the_easy_shaft_does_not_reach_the_cave() {
     let mut pupil = Pupil::hard(WeaponKind::Drill);
     pupil.walk_to(340);
     pupil.fire();
-    pupil.hold(Buttons::DOWN, 600);
+    pupil.hold(Buttons::FIRE | Buttons::DOWN, 600);
     pupil.is_not_won();
 }
 

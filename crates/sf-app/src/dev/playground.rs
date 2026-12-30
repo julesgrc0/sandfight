@@ -29,7 +29,7 @@ pub const CRATES: [(CrateKind, &str); 7] = [
     (CrateKind::Ammo(WeaponKind::Rocket), "Roquette"),
     (CrateKind::Ammo(WeaponKind::Grenade), "Grenade"),
     (CrateKind::Ammo(WeaponKind::Dynamite), "Dynamite"),
-    (CrateKind::Ammo(WeaponKind::Drill), "Foreuse"),
+    (CrateKind::Ammo(WeaponKind::Drill), "Perceuse"),
     (CrateKind::Ammo(WeaponKind::Airstrike), "Frappe"),
     (CrateKind::Ammo(WeaponKind::Mine), "Mine"),
 ];

@@ -16,7 +16,7 @@ const CHOICE_WAIT_TICKS: u32 = 25;
 const SHOT_MARGIN_TICKS: u32 = 1200;
 const RETREAT_MARGIN_TICKS: u32 = 600;
 const RESOLVE_MARGIN_TICKS: u32 = 960;
-const RANDOM_SEEDS: u64 = 12;
+const RANDOM_SEEDS: u64 = 16;
 const RANDOM_TICKS: u32 = 40_000;
 const SAVE_EVERY_TICKS: u32 = 500;
 const SAVE_DELAYS: [u32; 3] = [5, 40, 150];
@@ -281,8 +281,10 @@ impl<'a, F: FnMut(&Game, &TickInput, &[GameEvent])> Play<'a, F> {
     }
 
     fn steer_drill(&mut self) {
-        self.hold(Buttons::DOWN | Buttons::RIGHT, DRILL_STEER_TICKS);
-        self.press(Buttons::FIRE);
+        self.hold(
+            Buttons::FIRE | Buttons::DOWN | Buttons::RIGHT,
+            DRILL_STEER_TICKS,
+        );
     }
 
     fn live_both_futures(&mut self) {
