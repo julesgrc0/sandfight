@@ -13,6 +13,7 @@ mod profile;
 mod resident;
 mod run;
 mod shipped;
+mod shots;
 mod site;
 mod slot;
 mod state;
@@ -50,6 +51,7 @@ fn main() -> anyhow::Result<()> {
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),
+        Command::Shots { options, build } => shots::run(&options, build),
         Command::AndroidLibs { release } => mobile::android_libs(release),
         Command::Android { release } => mobile::android(release),
         Command::Ios { simulator, release } => ios::ios(simulator, release),

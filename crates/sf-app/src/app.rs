@@ -224,11 +224,15 @@ mod recording;
 mod reload;
 mod tutorial_page;
 
+#[cfg(any(debug_assertions, feature = "profile"))]
+use crate::showcase_scene::SceneRequest;
 use battle::{
     announce_anchor, backdrop_color, chat_sender, local_human_turn, player_label,
     starts_second_action, terrain_palette, watching_now,
 };
 use input::{any_key_used, read_input, screen_size, user_has_gestured};
+#[cfg(any(debug_assertions, feature = "profile"))]
+use launch::launch_scene_request;
 use launch::record_setup;
 use launch::{launch_record_plan, launch_stress_requested, launch_timings_requested, timed};
 pub(crate) use match_run::keep_in_view;
@@ -314,6 +318,8 @@ pub struct App {
     probe: Option<BenchProbe>,
     launch_timings: bool,
     stress_pending: bool,
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    scene_pending: Option<SceneRequest>,
     bench_scenery: bool,
     menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
@@ -453,6 +459,8 @@ impl App {
             probe: None,
             launch_timings: launch_timings_requested(),
             stress_pending: launch_stress_requested(),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            scene_pending: launch_scene_request(),
             bench_scenery: true,
             menu_probe: None,
             key_names: KeyNames::default(),
@@ -665,6 +673,10 @@ impl App {
         let mut part = sf_profile::phase(Name::Inputs);
         if std::mem::take(&mut self.stress_pending) {
             self.start_stress_match();
+        }
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        if let Some(request) = self.scene_pending.take() {
+            self.start_showcase(request);
         }
         if sf_profile::ENABLED {
             match std::mem::replace(&mut self.record_pending, Ok(None)) {

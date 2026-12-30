@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 
 const PRESETS: [&str; 4] = ["economie", "equilibre", "qualite", "ultra"];
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | perf check [--update] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--preset <economie|equilibre|qualite|ultra>] [--out <fichier>]>>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | perf check [--update] | sheets | package | site [--release] | shots [<nom>...] [--out <dossier>] [--every <images>] [--from <image>] [--count <n>] [--crop <largeur>x<hauteur>] [--at <x>,<y>] [--scale <n>] [--screen <largeur>x<hauteur>] [--seed <n>] [--no-build] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--preset <economie|equilibre|qualite|ultra>] [--out <fichier>]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -20,6 +20,7 @@ pub enum Command {
     Sheets,
     Package,
     Site { release: bool },
+    Shots { options: Vec<String>, build: bool },
     AndroidLibs { release: bool },
     Android { release: bool },
     Ios { simulator: bool, release: bool },
@@ -136,6 +137,14 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["package"] => Ok(Command::Package),
         ["site"] => Ok(Command::Site { release: false }),
         ["site", "--release"] => Ok(Command::Site { release: true }),
+        ["shots", options @ ..] => Ok(Command::Shots {
+            options: options
+                .iter()
+                .filter(|option| **option != "--no-build")
+                .map(|option| option.to_string())
+                .collect(),
+            build: !options.contains(&"--no-build"),
+        }),
         ["web"] => Ok(Command::Web { release: false }),
         ["web", "--release"] => Ok(Command::Web { release: true }),
         ["web", "--watch"] => Ok(Command::WebWatch),
@@ -387,6 +396,21 @@ mod tests {
             parse(&args("site --release")).unwrap(),
             Command::Site { release: true }
         );
+        assert_eq!(
+            parse(&args("shots")).unwrap(),
+            Command::Shots {
+                options: Vec::new(),
+                build: true
+            }
+        );
+        assert_eq!(
+            parse(&args("shots rocket --no-build --count 4")).unwrap(),
+            Command::Shots {
+                options: args("rocket --count 4"),
+                build: false
+            }
+        );
+        assert!(USAGE.contains("shots"));
         assert_eq!(
             parse(&args("web")).unwrap(),
             Command::Web { release: false }

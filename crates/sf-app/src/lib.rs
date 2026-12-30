@@ -96,6 +96,8 @@ pub mod setup_layout;
 pub mod shade;
 pub mod sharp_shader;
 pub mod shot_fx;
+#[cfg(any(debug_assertions, feature = "profile"))]
+pub mod showcase_scene;
 pub mod skin_preview;
 pub mod skin_screen;
 pub mod skins;

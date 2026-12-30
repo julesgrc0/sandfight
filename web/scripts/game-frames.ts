@@ -1,11 +1,19 @@
 import { existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { inflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { chromium, type Browser, type CDPSession, type Page } from 'playwright';
 
 export type FrameCounts = { draws: number; textures: number; programs: number };
 export type Shot = { name: string; png: Buffer; counts: FrameCounts };
-export type OpenOptions = { query: string; touch?: boolean; settings?: object };
+export type Size = { width: number; height: number };
+export type OpenOptions = { query: string; touch?: boolean; settings?: object; capture?: Size };
+export type SceneState = {
+	frame: number;
+	x: number;
+	y: number;
+	start: number | null;
+	done: boolean;
+};
 export type Picture = { width: number; height: number; data: Buffer };
 export type Difference = {
 	pixels: number;
@@ -23,6 +31,7 @@ type Clock = { waiting(): number; step(frames: number): FrameCounts[] };
 declare global {
 	interface Window {
 		__clock: Clock;
+		sandfightScene?: SceneState;
 	}
 }
 
@@ -31,6 +40,9 @@ export const gameErrors: string[] = [];
 const DESKTOP = { width: 1280, height: 720 };
 const PHONE = { width: 844, height: 390 };
 const CLOCK_DATE = Date.UTC(2026, 4, 15, 12);
+const RESIZE_MILLISECONDS = 100;
+const RESIZE_FRAMES = 10;
+const RESIZE_ATTEMPTS = 30;
 
 export function serve(root: string): { origin: string; stop(): void } {
 	const folder = resolve(root);
@@ -138,7 +150,9 @@ function stayWindowed() {
 export class GamePage {
 	private constructor(
 		private readonly page: Page,
-		private readonly session: CDPSession | undefined
+		private readonly session: CDPSession | undefined,
+		private readonly capture: Size | undefined,
+		readonly logs: string[]
 	) {}
 
 	static async open(browser: Browser, origin: string, options: OpenOptions): Promise<GamePage> {
@@ -148,10 +162,12 @@ export class GamePage {
 				: { locale: 'fr-FR', viewport: DESKTOP }
 		);
 		const address = `${origin}/play${options.query}`;
+		const logs: string[] = [];
 		page.on('pageerror', (error) => gameErrors.push(`${address} : ${error.message}`));
 		page.on('crash', () => gameErrors.push(`${address} : la page a planté`));
 		page.on('console', (message) => {
 			const text = message.text();
+			logs.push(text);
 			if (message.type() === 'error' || text.startsWith('WARNING: SHADER')) {
 				gameErrors.push(`${address} : ${text}`);
 			}
@@ -171,14 +187,44 @@ export class GamePage {
 		});
 		await page.waitForFunction(() => window.__clock.waiting() > 0, null, { polling: 20 });
 		const session = options.touch ? await page.context().newCDPSession(page) : undefined;
-		return new GamePage(page, session);
+		return new GamePage(page, session, options.capture, logs);
 	}
 
 	step(frames: number): Promise<FrameCounts[]> {
 		return this.page.evaluate((count) => window.__clock.step(count), frames);
 	}
 
+	private canvasSize(): Promise<Size> {
+		return this.page.evaluate(() => {
+			const canvas = document.querySelector<HTMLCanvasElement>('canvas#canvas')!;
+			return { width: canvas.width, height: canvas.height };
+		});
+	}
+
+	async resize(size: Size): Promise<void> {
+		await this.page.setViewportSize(size);
+		for (let attempt = 0; attempt < RESIZE_ATTEMPTS; attempt++) {
+			await this.page.waitForTimeout(RESIZE_MILLISECONDS);
+			await this.step(RESIZE_FRAMES);
+			const canvas = await this.canvasSize();
+			if (canvas.width === size.width && canvas.height === size.height) return;
+		}
+		throw new Error(`la page ne prend pas la taille ${size.width}x${size.height}`);
+	}
+
 	async shot(name: string): Promise<Shot> {
+		const viewport = this.page.viewportSize();
+		if (this.capture) await this.resize(this.capture);
+		const shot = await this.picture(name);
+		if (this.capture && viewport) await this.resize(viewport);
+		return shot;
+	}
+
+	scene(): Promise<SceneState | undefined> {
+		return this.page.evaluate(() => window.sandfightScene);
+	}
+
+	async picture(name: string): Promise<Shot> {
 		const { data, counts } = await this.page.evaluate(() => {
 			const [counts] = window.__clock.step(1);
 			const canvas = document.querySelector<HTMLCanvasElement>('canvas#canvas')!;
@@ -277,6 +323,33 @@ export function decode(png: Buffer): Picture {
 		}
 	}
 	return { width, height, data };
+}
+
+function chunk(type: string, body: Buffer) {
+	const tagged = Buffer.concat([Buffer.from(type, 'ascii'), body]);
+	const frame = Buffer.alloc(tagged.length + 8);
+	frame.writeUInt32BE(body.length, 0);
+	tagged.copy(frame, 4);
+	frame.writeUInt32BE(crc32(tagged), tagged.length + 4);
+	return frame;
+}
+
+export function encode({ width, height, data }: Picture) {
+	const header = Buffer.alloc(13);
+	header.writeUInt32BE(width, 0);
+	header.writeUInt32BE(height, 4);
+	header.set([8, 6, 0, 0, 0], 8);
+	const stride = width * 4;
+	const raw = Buffer.alloc((stride + 1) * height);
+	for (let y = 0; y < height; y++) {
+		data.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+	}
+	return Buffer.concat([
+		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+		chunk('IHDR', header),
+		chunk('IDAT', deflateSync(raw)),
+		chunk('IEND', Buffer.alloc(0))
+	]);
 }
 
 export function differenceBetween(first: Picture, second: Picture): Difference {
