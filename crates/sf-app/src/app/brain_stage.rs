@@ -116,6 +116,7 @@ impl TrialStage {
         let moment = EventMoment {
             game,
             events,
+            motion: &Motion::new(),
             tick: game.tick(),
             round: game.round(),
             shelled: false,

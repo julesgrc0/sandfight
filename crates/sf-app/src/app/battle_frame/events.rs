@@ -1,6 +1,7 @@
 use super::*;
 use crate::building_fx::{launch_puff, muzzle_point, tesla_ball};
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
+use crate::interp::Motion;
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use crate::vehicle_view::{resting_target, shown_muzzle};
 use sf_core::IVec2;
@@ -112,6 +113,7 @@ pub(in crate::app) struct EventSinks<'a> {
 pub(in crate::app) struct EventMoment<'a> {
     pub(in crate::app) game: &'a Game,
     pub(in crate::app) events: &'a [GameEvent],
+    pub(in crate::app) motion: &'a Motion,
     pub(in crate::app) tick: u64,
     pub(in crate::app) round: u32,
     pub(in crate::app) shelled: bool,
@@ -132,7 +134,14 @@ pub(in crate::app) fn apply_event(
             .particles
             .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
     }
-    event_fx::show(sinks.particles, sinks.effects, game, graphics, &event);
+    event_fx::show(
+        sinks.particles,
+        sinks.effects,
+        game,
+        moment.motion,
+        graphics,
+        &event,
+    );
     match event {
         GameEvent::Drilled { x, y, dx, dy, .. } if graphics.particles != ParticleLevel::None => {
             let away = (-f32::from(dx), -f32::from(dy));
@@ -430,6 +439,7 @@ mod tests {
         let moment = EventMoment {
             game,
             events: &events,
+            motion: &Motion::new(),
             tick: game.tick(),
             round: game.round(),
             shelled: false,

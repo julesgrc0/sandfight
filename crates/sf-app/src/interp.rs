@@ -94,6 +94,10 @@ impl Motion {
         );
     }
 
+    pub fn previous_unit(&self, id: u8) -> Option<(f32, f32)> {
+        self.units.get(usize::from(id)).copied()
+    }
+
     pub fn vehicle_lead(&self, vehicle: &Vehicle, alpha: f32) -> (f32, f32) {
         self.vehicles
             .iter()

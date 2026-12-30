@@ -97,6 +97,7 @@ impl App {
             let moment = EventMoment {
                 game: source.game()?,
                 events,
+                motion: &run.motion,
                 tick,
                 round,
                 shelled,
