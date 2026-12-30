@@ -1,12 +1,14 @@
 use crate::bot_reach::ReachSearch;
 use crate::bot_weapons::SHARD_PLAN_REACH;
+use crate::bot_worms::BANANA_PLAN_REACH;
 use crate::game::Game;
 use crate::input::Buttons;
 use crate::objects::{Mine, SupplyCrate};
 use crate::path::line_walk;
 use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
 use crate::tuning::{
-    BOT_DRILL_DEPTH, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND,
+    BANANA_PIECE_RADIUS, BOT_DRILL_DEPTH, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE,
+    TICKS_PER_SECOND,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::weapon::WeaponKind;
@@ -431,6 +433,11 @@ impl<'a> Environment<'a> {
                 let mut radius = projectile.weapon.spec().radius;
                 if projectile.weapon == WeaponKind::FragGrenade && projectile.load != Load::Shard {
                     radius = radius.max(SHARD_PLAN_REACH);
+                }
+                if projectile.load == Load::Banana {
+                    radius = BANANA_PIECE_RADIUS;
+                } else if projectile.weapon == WeaponKind::Banana {
+                    radius = radius.max(BANANA_PLAN_REACH);
                 }
                 for _ in 0..max_ticks {
                     match step_projectile(&mut flying, self.world, self.units, self.wind) {

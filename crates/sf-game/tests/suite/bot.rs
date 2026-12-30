@@ -26,6 +26,10 @@ fn settings(units_per_player: u8) -> GameSettings {
 }
 
 fn duel(units_per_player: u8) -> Game {
+    duel_with(settings(units_per_player))
+}
+
+fn duel_with(settings: GameSettings) -> Game {
     let spawns = [
         IVec2 { x: FIRST_X, y: 0 },
         IVec2 {
@@ -33,7 +37,7 @@ fn duel(units_per_player: u8) -> Game {
             y: 0,
         },
     ];
-    let mut game = Game::with_spawns(settings(units_per_player), 2, &flat_map(), 1, &spawns);
+    let mut game = Game::with_spawns(settings, 2, &flat_map(), 1, &spawns);
     to_phase(&mut game, Phase::Action);
     game
 }
@@ -100,7 +104,10 @@ fn replay(game: &mut Game, plan: &TurnPlan) {
 
 #[test]
 fn fort_finds_a_damaging_rocket_shot() {
-    let mut game = duel(1);
+    let mut only_rockets = settings(1);
+    only_rockets.ammo = [0; WeaponKind::COUNT];
+    only_rockets.ammo[WeaponKind::Rocket.index()] = -1;
+    let mut game = duel_with(only_rockets);
     let plan = plan_of(&game, BotLevel::Fort, SEED).expect("a plan");
     assert!(plan.score > 0);
     let player = active_player(&game);

@@ -60,6 +60,7 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
             seconds: run.clock,
             guide,
             wall_preview,
+            reticle: run.controls.reticle(),
             palette: run.grid.palette(),
             marks: &run.power_marks,
             reactions: &run.reactions,

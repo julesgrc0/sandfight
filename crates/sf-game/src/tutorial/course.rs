@@ -356,9 +356,12 @@ impl Course {
             (Phase::Retreat, _) => matches!(tip, Tip::Move | Tip::Jump),
             (Phase::Action, _) => match tip {
                 Tip::Move | Tip::Jump | Tip::Fire => true,
-                Tip::Aim => matches!(spec.aiming, Aiming::Angle | Aiming::AngleAndPower),
+                Tip::Aim => matches!(
+                    spec.aiming,
+                    Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
+                ),
                 Tip::Fuse => spec.uses_fuse,
-                Tip::Point => spec.aiming == Aiming::Target,
+                Tip::Point => spec.aiming.needs_target(),
                 Tip::Dig | Tip::Swing | Tip::Reel | Tip::Release | Tip::Compare => false,
             },
             _ => false,

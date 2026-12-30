@@ -243,6 +243,33 @@ fn a_punch_sends_the_target_into_the_lava() {
 }
 
 #[test]
+fn a_bat_swing_sends_the_target_into_the_lava() {
+    let mut pupil = Pupil::facing(WeaponKind::Bat);
+    pupil.walk_to(338);
+    pupil.aim(20);
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn a_burst_riddles_the_target() {
+    let mut pupil = Pupil::facing(WeaponKind::MachineGun);
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn a_girder_bridges_the_gap() {
+    let mut pupil = Pupil::facing(WeaponKind::Girder);
+    pupil.order(Command::SetTarget(IVec2 { x: 335, y: 132 }));
+    pupil.fire();
+    pupil.reach(1);
+    pupil.next_turn();
+    pupil.walk_to(366);
+    pupil.wins();
+}
+
+#[test]
 fn the_rope_swings_over_the_lava() {
     let mut pupil = Pupil::facing(WeaponKind::Grapple);
     pupil.walk_to(322);
@@ -495,4 +522,66 @@ fn walking_on_the_mine_without_the_bubble_loses() {
     let mut pupil = Pupil::facing(WeaponKind::Bubble);
     pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Hurt)));
+}
+
+#[test]
+fn a_blessed_grenade_sweeps_the_three_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::BlessedGrenade);
+    pupil.throw(45, 51);
+    pupil.wins();
+}
+
+#[test]
+fn a_bunch_of_bananas_reaches_both_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::Banana);
+    pupil.throw(45, 45);
+    pupil.wins();
+}
+
+#[test]
+fn napalm_scorches_the_three_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::Napalm);
+    pupil.order(Command::SetTarget(IVec2 { x: 380, y: 128 }));
+    pupil.fire();
+    pupil.wins();
+}
+
+fn release_the_sheep() -> Pupil {
+    let mut pupil = Pupil::facing(WeaponKind::Sheep);
+    pupil.fire();
+    pupil
+}
+
+#[test]
+fn the_sheep_is_blown_up_beside_the_target() {
+    let mut pupil = release_the_sheep();
+    pupil.until(Buttons::empty(), |course| {
+        course
+            .game()
+            .walkers()
+            .iter()
+            .any(|sheep| sheep.body.center().x >= 381)
+    });
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn a_sheep_left_alone_runs_past_the_target() {
+    let mut pupil = release_the_sheep();
+    pupil.until(Buttons::empty(), |course| {
+        course.game().walkers().is_empty()
+    });
+    pupil.wait(120);
+    assert_ne!(pupil.course.outcome(), Some(Outcome::Won));
+    assert!(pupil.course.game().units()[1].alive);
+}
+
+#[test]
+fn the_missile_goes_round_the_wall() {
+    let mut pupil = Pupil::facing(WeaponKind::HomingMissile);
+    let target = pupil.course.game().units()[1].center();
+    pupil.order(Command::SetTarget(target));
+    pupil.throw(75, 80);
+    pupil.wins();
 }

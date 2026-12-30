@@ -265,8 +265,10 @@ impl Game {
 mod tests {
     use super::*;
     use crate::input::{Command, TickInput};
+    use crate::projectile::{Load, Projectile};
     use crate::save::{LoadError, MAX_FROZEN};
     use crate::settings::GameSettings;
+    use crate::walker::WalkerKind;
     use sf_core::IVec2;
     use sf_sim::{Material, World};
 
@@ -369,8 +371,8 @@ mod tests {
         assert_eq!(
             seen,
             vec![
-                (822680679216722809, 12397788911115629449),
-                (3593517271595907812, 17227604638956771492),
+                (15216432451719574629, 18306105355106091579),
+                (10836368180440559800, 10884659410671502581),
             ]
         );
     }
@@ -405,13 +407,37 @@ mod tests {
         assert_eq!(
             seen,
             [
-                (3593517271595907812, 17227604638956771492),
-                (11949327585580526144, 2829060812437520821),
-                (9211543630704035775, 17282724119811924968),
-                (13136607602946272920, 16901469443163052945),
-                (4635095572217719185, 17078346530598673368),
+                (10836368180440559800, 10884659410671502581),
+                (5381797219901183253, 7771666206796755591),
+                (15478387365610602727, 11651849471868111811),
+                (4763161570374383084, 14162807227472100522),
+                (18259413166300510028, 4208124157711685464),
             ]
         );
+    }
+
+    #[test]
+    fn a_time_split_keeps_the_walker_kind_and_the_missile_target() {
+        let mut game = second_action();
+        let index = usize::from(game.active_unit.expect("active unit"));
+        game.spawn_walker(index, WalkerKind::Sheep);
+        game.projectiles.push(Projectile {
+            weapon: WeaponKind::HomingMissile,
+            owner: index as u8,
+            pos: Default::default(),
+            vel: Default::default(),
+            age: 3,
+            fuse: None,
+            load: Load::Weapon,
+            homing: Some(IVec2 { x: 40, y: 50 }),
+        });
+        let (walkers, projectiles) = (game.walkers.clone(), game.projectiles.clone());
+        let (stored, _) = game.freeze();
+        game.walkers.clear();
+        game.projectiles.clear();
+        assert!(game.thaw(&stored));
+        assert_eq!(game.walkers, walkers);
+        assert_eq!(game.projectiles, projectiles);
     }
 
     #[test]

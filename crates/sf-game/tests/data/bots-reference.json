@@ -24,7 +24,10 @@
         "Drill",
         "Grapple",
         "TimePill",
-        "Bubble"
+        "Bubble",
+        "Girder",
+        "Sheep",
+        "HomingMissile"
       ],
       "weighs_knockback": false,
       "reranks_shots": false,
@@ -639,7 +642,8 @@
         "RockWall": 60,
         "Fist": 140,
         "Grapple": 140,
-        "Clone": 140
+        "Clone": 140,
+        "Bat": 140
       }
     },
     "prudent": {
@@ -659,7 +663,8 @@
         "Mine": 150,
         "RockWall": 150,
         "Fist": 60,
-        "XRay": 120
+        "XRay": 120,
+        "Girder": 150
       }
     },
     "artilleur": {
@@ -678,7 +683,10 @@
         "Airstrike": 130,
         "Fist": 80,
         "AtomicBomb": 130,
-        "FragGrenade": 130
+        "FragGrenade": 130,
+        "BlessedGrenade": 130,
+        "Banana": 130,
+        "Napalm": 130
       }
     },
     "farceur": {
@@ -699,7 +707,9 @@
         "AcidFlask": 150,
         "Mine": 150,
         "Grapple": 160,
-        "Clone": 160
+        "Clone": 160,
+        "Banana": 160,
+        "Sheep": 160
       }
     },
     "rancunier": {

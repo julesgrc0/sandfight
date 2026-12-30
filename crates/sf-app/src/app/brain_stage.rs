@@ -169,6 +169,7 @@ impl TrialStage {
                 seconds: self.seconds,
                 guide: None,
                 wall_preview: None,
+                reticle: None,
                 palette: self.grid.palette(),
                 marks: &self.marks,
                 reactions: &self.reactions,

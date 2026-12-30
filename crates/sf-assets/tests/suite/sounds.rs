@@ -5,7 +5,7 @@ use sf_assets::{
 
 const SOUNDS_FILE: &str = include_str!("../../data/sounds.sfx");
 
-const FINGERPRINTS: [(&str, u64); 44] = [
+const FINGERPRINTS: [(&str, u64); Sfx::ALL.len()] = [
     ("ui_click", 0xd3183776a74c24aa),
     ("ui_hover", 0x855c50b0d17bb74c),
     ("ui_confirm", 0x38ecadd8f5f55c54),
@@ -50,6 +50,11 @@ const FINGERPRINTS: [(&str, u64); 44] = [
     ("machine_gun", 0x54d65716796f3a90),
     ("tree_fall", 0x5364be16210d5ddd),
     ("wreck", 0xde8427d8fa433b1d),
+    ("bat_swing", 0x5f59f5e28641eaca),
+    ("girder", 0x02c7364d6b275135),
+    ("blessing", 0xc9b0e67718d5973a),
+    ("napalm", 0xb81988ec84f771a3),
+    ("sheep", 0x37e28e244abdb2c0),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -180,6 +185,11 @@ fn new_sounds_stay_short() {
         (Sfx::MachineGun, 0.1),
         (Sfx::TreeFall, 0.6),
         (Sfx::Wreck, 1.0),
+        (Sfx::BatSwing, 0.2),
+        (Sfx::Girder, 0.4),
+        (Sfx::Blessing, 1.0),
+        (Sfx::Napalm, 0.7),
+        (Sfx::Sheep, 0.4),
     ];
     for (sfx, limit) in limits {
         let seconds = duration_s(&sfx.params());

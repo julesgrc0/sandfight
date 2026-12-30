@@ -121,7 +121,7 @@ stateDiagram-v2
     RoundOver --> MatchOver : manches gagnantes atteintes
 ```
 
-- Ordre d'un tick : corps retirés, commandes, avions, unités, foreuse, corde, clones, projectiles, mines, caisses, saison, corps tamponnés, grille, phase.
+- Ordre d'un tick : corps retirés, commandes, avions, unités, foreuse, corde, marcheurs (clones et mouton), projectiles, mines, caisses, saison, corps tamponnés, grille, phase.
 - Drop : manche impaire depuis la gauche, paire depuis la droite ; en Caverne aucun avion, les unités apparaissent une à une.
 - Caverne : Frappe aérienne et Bombe atomique interdites (`allows`), ni saison ni engin, caisses au sol.
 
@@ -195,12 +195,16 @@ flowchart LR
 
 - `Aboard` et `Driving` ne sont pas exposés (`Unit::exposed`) : ni simulés ni touchés ; seul l'engin l'est.
 - Une unité morte ne subit que la gravité (`step_grave`) et finit en `Grounded` sans rien écrire.
-- Foreuse, grappin et clone restent exposés à l'eau, à la lave, à l'acide et au courant hors carte ; une bulle annule dégâts et recul.
+- Foreuse, grappin, clone et mouton restent exposés à l'eau, à la lave, à l'acide et au courant hors carte ; une bulle annule dégâts et recul.
 - Hors carte (`SEA_MARGIN` de mer simulée) : 2 PV par 30 ticks et courant vers la zone jouable (`outside_clock`, haché).
 
 ## Projectiles, explosions et clusters
 
-`WeaponKind` compte 21 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+`WeaponKind` compte 29 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+
+- Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
+- Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.
+- Armes à cible à la manette : le stick déplace le réticule, Croix pose la cible (puis charge le missile), la croix directionnelle garde marche et visée.
 
 ```mermaid
 sequenceDiagram
@@ -351,6 +355,10 @@ stateDiagram-v2
 - Prévision (`bot_forecast.rs`) : tir et retraite joués sur une copie, par tranches ; un tir refusé est banni, 4 replanifications au plus.
 - Niveaux : Moyen et Fort ne creusent pas pour se cacher quand ils sont repérés, cèdent peu au caprice et préfèrent le cocktail de lave ; Moyen décote les tirs que sa propre erreur ferait manquer ; tous deux passent leur tour quand le feu va les achever. Faible n'a rien de cela.
 - Un changement de comportement écrit dans le code passe par un champ de `Tuning`, dont l'ancienne valeur est dans `crates/sf-game/tests/data/bots-reference.json` : les deux camps d'un duel partagent le même code.
+- Armes à part (`bot_worms.rs`), simulées avec les fonctions du jeu : la batte cherche la lave, l'acide, l'eau ou le bas de la carte, la mitraillette tire à courte portée en vue directe, la poutre abrite d'un tir ou franchit un trou, le missile guidé sert surtout quand la ligne droite est coupée. Grenade bénie, banane et napalm comptent leur grand rayon, leurs morceaux et leur feu.
+- Mouton : envisagé depuis la position de départ seulement (son parcours coûte cher) ; l'instant de l'explosion est choisi au lâcher, puis FEU est pressé une seule fois dès qu'aucune unité amie n'est à portée.
+- Engin ou tir : face à un engin, un tir d'une arme à munitions limitées perd `SCARCE_AMMO_VALUE` divisé par le stock restant ; arme illimitée et tir qui élimine ne perdent rien.
+- En Faible : ni mine, téléporteur, foreuse, grappin, pilule, bulle, poutre, mouton ni missile guidé, hors cas de secours.
 - Limites : mine, mur de roche et poing sont rarement choisis ; en Faible sans mort subite, deux unités séparées par un liquide peuvent ne jamais conclure.
 
 ## Réseau et session

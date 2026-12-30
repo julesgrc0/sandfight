@@ -354,7 +354,11 @@ fn no_plane_ever_flies_underground() {
     }
 }
 
-const PLANE_WEAPONS: [WeaponKind; 2] = [WeaponKind::Airstrike, WeaponKind::AtomicBomb];
+const PLANE_WEAPONS: [WeaponKind; 3] = [
+    WeaponKind::Airstrike,
+    WeaponKind::AtomicBomb,
+    WeaponKind::Napalm,
+];
 
 #[test]
 fn plane_weapons_are_locked_underground() {
@@ -507,6 +511,7 @@ fn shots_stop_at_the_ceiling() {
             age: 0,
             fuse: None,
             load: Load::Weapon,
+            homing: None,
         };
         let outcome = (0..200)
             .map(|_| step_projectile(&mut shot, &world, &[], 0))

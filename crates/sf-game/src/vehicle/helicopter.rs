@@ -214,6 +214,7 @@ impl Game {
             age: 0,
             fuse: None,
             load: Load::Bullet,
+            homing: None,
         });
         self.events.push(GameEvent::VehicleFired {
             vehicle,
@@ -315,6 +316,7 @@ mod tests {
     use super::*;
     use crate::input::TickInput;
     use crate::settings::GameSettings;
+    use crate::walker::WalkerKind;
 
     #[test]
     fn a_bullet_hurts_a_clone() {
@@ -338,7 +340,7 @@ mod tests {
             game.step(&TickInput::default());
         }
         let owner = game.active_unit.expect("active unit");
-        game.spawn_walker(usize::from(owner));
+        game.spawn_walker(usize::from(owner), WalkerKind::Clone);
         for _ in 0..30 {
             game.step(&TickInput::default());
         }
@@ -352,6 +354,7 @@ mod tests {
             age: 0,
             fuse: None,
             load: Load::Bullet,
+            homing: None,
         });
         game.step(&TickInput::default());
         assert!(game.projectiles.is_empty());

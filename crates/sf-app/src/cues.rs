@@ -20,8 +20,13 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             | WeaponKind::AtomicBomb
             | WeaponKind::XRay
             | WeaponKind::Clone
+            | WeaponKind::Sheep
             | WeaponKind::Bubble => None,
-            WeaponKind::Rocket => Some(Sfx::RocketLaunch),
+            WeaponKind::Rocket | WeaponKind::HomingMissile => Some(Sfx::RocketLaunch),
+            WeaponKind::Bat => Some(Sfx::BatSwing),
+            WeaponKind::MachineGun => Some(Sfx::MachineGun),
+            WeaponKind::Girder => Some(Sfx::Girder),
+            WeaponKind::Napalm => Some(Sfx::Napalm),
             _ => Some(Sfx::Shoot),
         },
         GameEvent::FlyoverStarted { kind } => Some(match kind {
@@ -41,8 +46,10 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
         GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
         GameEvent::CloneSpawned { .. } => Some(Sfx::CloneStep),
+        GameEvent::SheepReleased { .. } => Some(Sfx::Sheep),
         GameEvent::AtomicImpact { .. } => Some(Sfx::AtomicBlast),
         GameEvent::Fragmented { .. } => Some(Sfx::FragBurst),
+        GameEvent::Blessing { .. } => Some(Sfx::Blessing),
         GameEvent::UnitDamaged { .. } => Some(Sfx::Hurt),
         GameEvent::UnitDied { .. } => Some(Sfx::Death),
         GameEvent::UnitJumped { .. } => Some(Sfx::Jump),
@@ -182,6 +189,17 @@ mod tests {
         assert_eq!(cue_for(&fired(WeaponKind::Rocket)), Some(Sfx::RocketLaunch));
         assert_eq!(cue_for(&fired(WeaponKind::Rifle)), Some(Sfx::Shoot));
         assert_eq!(cue_for(&fired(WeaponKind::Grenade)), Some(Sfx::Shoot));
+        assert_eq!(cue_for(&fired(WeaponKind::Bat)), Some(Sfx::BatSwing));
+        assert_eq!(
+            cue_for(&fired(WeaponKind::MachineGun)),
+            Some(Sfx::MachineGun)
+        );
+        assert_eq!(cue_for(&fired(WeaponKind::Girder)), Some(Sfx::Girder));
+        assert_eq!(cue_for(&fired(WeaponKind::Napalm)), Some(Sfx::Napalm));
+        assert_eq!(
+            cue_for(&GameEvent::Blessing { x: 0, y: 0 }),
+            Some(Sfx::Blessing)
+        );
     }
 
     #[test]
@@ -355,6 +373,9 @@ mod tests {
             (fired(WeaponKind::XRay), None),
             (GameEvent::CloneSpawned { unit: 0 }, Some(Sfx::CloneStep)),
             (fired(WeaponKind::Clone), None),
+            (GameEvent::SheepReleased { unit: 0 }, Some(Sfx::Sheep)),
+            (fired(WeaponKind::Sheep), None),
+            (fired(WeaponKind::HomingMissile), Some(Sfx::RocketLaunch)),
             (
                 GameEvent::AtomicImpact { x: 0, y: 0 },
                 Some(Sfx::AtomicBlast),

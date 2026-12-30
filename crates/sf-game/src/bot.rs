@@ -15,16 +15,19 @@ use crate::bot_terrain::{
 use crate::bot_time::{
     FutureChooser, PILL_CHANCE, PILL_PATIENCE_TURNS, PillStep, avoid_repeat, pill_worthy,
 };
+use crate::bot_weapons::vehicle_rival_score;
+use crate::bot_worms::{sheep_call, sheep_detonation};
 use crate::brain::{Brains, Tuning};
 use crate::brain_graph::{Block, CodeStep, Dial, Policy, Walked};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
 use crate::time_split::TimeStage;
-use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS};
+use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS, SHEEP_TICKS};
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::tank::barrel_step;
 use crate::vehicle::{VehicleKind, VehicleMotion};
+use crate::walker::WalkerKind;
 use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, IVec2, Rng};
@@ -268,6 +271,7 @@ struct TurnState {
     targeted: bool,
     fire_step: u32,
     retreat_moves: Option<Vec<Buttons>>,
+    sheep_fuse: Option<u32>,
     swinging: Option<Swinging>,
     grappled: bool,
     whim: Option<bool>,
@@ -293,6 +297,7 @@ struct Judgement {
     fleeing: Option<Fleeing>,
     moves: Option<Vec<Buttons>>,
     moved: usize,
+    sheep_fuse: Option<u32>,
 }
 
 struct Fleeing {
@@ -314,6 +319,7 @@ impl Judgement {
             fleeing: None,
             moves: None,
             moved: 0,
+            sheep_fuse: None,
         }
     }
 }
@@ -345,6 +351,14 @@ fn heading_buttons((dx, dy): (i32, i32)) -> Buttons {
         | pressed(dx > 0, Buttons::RIGHT)
         | pressed(dy < 0, Buttons::UP)
         | pressed(dy > 0, Buttons::DOWN)
+}
+
+fn with_detonation(game: &Game, sheep_fuse: Option<u32>, buttons: Buttons) -> Buttons {
+    if sheep_fuse.is_some_and(|at| sheep_call(game, at)) {
+        buttons | Buttons::FIRE
+    } else {
+        buttons
+    }
 }
 
 fn last_shot_step(plan: &ShotPlan) -> u32 {
@@ -1258,12 +1272,27 @@ impl Bot {
         self.turn.tunneling = job.tunnels();
         self.turn.sheltering = !self.turn.tunneling && job.shelters();
         let plans = job.finish();
-        self.turn.best_score = plans.iter().map(|plan| plan.score).max().unwrap_or(0);
+        self.turn.best_score = self.best_rival(game, &plans);
         let late = self.consult(game, CodeStep::Plan, &plans);
         self.turn.policy = self.turn.policy.then(&late.policy);
         self.step = CodeStep::Choose;
         self.turn.plan = self.choose(game, plans);
         self.turn.planned = true;
+    }
+
+    fn best_rival(&self, game: &Game, plans: &[TurnPlan]) -> i32 {
+        let Some(unit) = game.active_unit() else {
+            return 0;
+        };
+        let lethal = kill_score(game, self.player, self.tuning().kill_bonus);
+        plans
+            .iter()
+            .map(|plan| match plan.shot {
+                Some(shot) => vehicle_rival_score(plan.score, game.ammo(unit, shot.weapon), lethal),
+                None => plan.score,
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     fn next_shot_is_due(&self, game: &Game, shot: &ShotPlan) -> bool {
@@ -1346,6 +1375,7 @@ impl Bot {
             fleeing,
             moves,
             moved,
+            sheep_fuse,
             ..
         } = judgement;
         if fired.is_none() && *budget > 0 {
@@ -1367,15 +1397,15 @@ impl Bot {
             ),
             Phase::Retreat => {
                 if moves.is_none() {
-                    *moves = self.flee(sim, fleeing, budget);
+                    if fleeing.is_none() {
+                        *sheep_fuse = sheep_detonation(sim, Weights::of(self.tuning()));
+                    }
+                    *moves = self.flee(sim, fleeing, *sheep_fuse, budget);
                 }
                 let planned = moves.as_ref()?;
                 *moved += 1;
-                Some(
-                    planned
-                        .get(*moved - 1)
-                        .map_or_else(TickInput::default, |&buttons| buttons_input(buttons)),
-                )
+                let buttons = planned.get(*moved - 1).copied().unwrap_or_default();
+                Some(buttons_input(with_detonation(sim, *sheep_fuse, buttons)))
             }
             _ => Some(TickInput::default()),
         });
@@ -1435,18 +1465,18 @@ impl Bot {
         self.turn.retreat_ticks += 1;
         if self.turn.retreat_moves.is_none() {
             self.task = BotTask::Retreat;
-            self.turn.retreat_moves = Some(self.plan_retreat(game));
+            self.turn.sheep_fuse = sheep_detonation(game, Weights::of(self.tuning()));
+            self.turn.retreat_moves = Some(self.plan_retreat(game, self.turn.sheep_fuse));
         }
         let index = self.turn.retreat_ticks as usize - 1;
-        match self
+        let buttons = self
             .turn
             .retreat_moves
             .as_ref()
             .and_then(|moves| moves.get(index))
-        {
-            Some(&buttons) => buttons_input(buttons),
-            None => TickInput::default(),
-        }
+            .copied()
+            .unwrap_or_default();
+        buttons_input(with_detonation(game, self.turn.sheep_fuse, buttons))
     }
 
     fn drill_buttons(&self, game: &Game) -> Buttons {
@@ -1471,9 +1501,9 @@ impl Bot {
             .map_or(Buttons::FIRE, heading_buttons)
     }
 
-    fn plan_retreat(&self, game: &Game) -> Vec<Buttons> {
+    fn plan_retreat(&self, game: &Game, sheep_fuse: Option<u32>) -> Vec<Buttons> {
         let mut unlimited = u32::MAX;
-        self.flee(game, &mut None, &mut unlimited)
+        self.flee(game, &mut None, sheep_fuse, &mut unlimited)
             .unwrap_or_default()
     }
 
@@ -1481,11 +1511,12 @@ impl Bot {
         &self,
         game: &Game,
         fleeing: &mut Option<Fleeing>,
+        sheep_fuse: Option<u32>,
         budget: &mut u32,
     ) -> Option<Vec<Buttons>> {
         let mut current = match fleeing.take() {
             Some(current) => current,
-            None => match self.start_fleeing(game) {
+            None => match self.start_fleeing(game, sheep_fuse) {
                 Some(current) => current,
                 None => return Some(Vec::new()),
             },
@@ -1508,13 +1539,13 @@ impl Bot {
         environment
     }
 
-    fn start_fleeing(&self, game: &Game) -> Option<Fleeing> {
+    fn start_fleeing(&self, game: &Game, sheep_fuse: Option<u32>) -> Option<Fleeing> {
         let unit = active_unit(game)?;
         let terrain = cleared_terrain(game);
         let environment = self.retreat_environment(game, &terrain);
         let mut threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
         threats.extend(self.bomb_threat(unit.center()));
-        let clones = Self::clone_blasts(game, &environment);
+        let clones = Self::walker_blasts(game, &environment, sheep_fuse);
         threats.extend(clones.iter().map(|&(_, blast)| blast.threat));
         let own: Vec<TimedBlast> = clones
             .iter()
@@ -1532,23 +1563,35 @@ impl Bot {
         Some(Fleeing { terrain, search })
     }
 
-    fn clone_blasts(game: &Game, environment: &Environment) -> Vec<(u8, TimedBlast)> {
+    fn walker_blasts(
+        game: &Game,
+        environment: &Environment,
+        sheep_fuse: Option<u32>,
+    ) -> Vec<(u8, TimedBlast)> {
         game.walkers()
             .iter()
             .map(|walker| {
                 let mut walker = walker.clone();
+                let last = match walker.kind {
+                    WalkerKind::Sheep => sheep_fuse.map(|fuse| {
+                        fuse.saturating_sub(SHEEP_TICKS.saturating_sub(walker.ticks_left))
+                    }),
+                    WalkerKind::Clone => None,
+                };
                 let mut tick = 1;
-                while !walker.advance(
-                    environment.world,
-                    environment.wind,
-                    environment.fall_damage,
-                    environment.bounds,
-                ) {
+                while last.is_none_or(|last| tick < last)
+                    && !walker.advance(
+                        environment.world,
+                        environment.wind,
+                        environment.fall_damage,
+                        environment.bounds,
+                    )
+                {
                     tick += 1;
                 }
                 let threat = Threat {
                     at: walker.body.center(),
-                    radius: WeaponKind::Clone.spec().radius,
+                    radius: walker.kind.weapon().spec().radius,
                 };
                 (walker.body.player, TimedBlast { tick, threat })
             })

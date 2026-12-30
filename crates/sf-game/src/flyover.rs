@@ -54,6 +54,7 @@ pub enum Cargo {
     Crate { kind: CrateKind, x: i32 },
     Missile { x: i32 },
     Atomic { x: i32 },
+    Napalm { x: i32 },
     Vehicle { kind: VehicleKind, x: i32 },
 }
 
@@ -223,7 +224,7 @@ impl Game {
                 .get(usize::from(id))
                 .map_or(0, |unit| unit.pos.floor().x + UNIT_WIDTH / 2),
             Cargo::Crate { x, .. } => x + CRATE_SIZE / 2,
-            Cargo::Missile { x } | Cargo::Atomic { x } => x,
+            Cargo::Missile { x } | Cargo::Atomic { x } | Cargo::Napalm { x } => x,
             Cargo::Vehicle { kind, x } => x + kind.size().0 / 2,
         }
     }
@@ -233,7 +234,7 @@ impl Game {
         let pending = flyover
             .cargo
             .first()
-            .filter(|item| !matches!(item, Cargo::Missile { .. }));
+            .filter(|item| !matches!(item, Cargo::Missile { .. } | Cargo::Napalm { .. }));
         let upcoming = pending.map(|item| {
             let release = flyover.release_tick(width, self.cargo_x(item));
             (*item, release)
@@ -276,6 +277,22 @@ impl Game {
         IVec2 { x, y }
     }
 
+    fn drop_charge(&mut self, kind: FlyoverKind, weapon: WeaponKind, x: i32) {
+        let FlyoverKind::Strike { owner } = kind else {
+            return;
+        };
+        self.projectiles.push(Projectile {
+            weapon,
+            owner,
+            pos: FxVec2::from_ints(x, airstrike_start_y(self.world.height())),
+            vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
+            age: 0,
+            fuse: None,
+            load: Load::Weapon,
+            homing: None,
+        });
+    }
+
     fn release(&mut self, kind: FlyoverKind, cargo: Cargo) {
         let row = cargo_bay_row(self.world.height());
         match cargo {
@@ -299,20 +316,8 @@ impl Game {
                 self.spawn_crate(at, kind);
                 self.events.push(GameEvent::CrateDropped { x, kind });
             }
-            Cargo::Missile { x } => {
-                let FlyoverKind::Strike { owner } = kind else {
-                    return;
-                };
-                self.projectiles.push(Projectile {
-                    weapon: WeaponKind::Airstrike,
-                    owner,
-                    pos: FxVec2::from_ints(x, airstrike_start_y(self.world.height())),
-                    vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
-                    age: 0,
-                    fuse: None,
-                    load: Load::Weapon,
-                });
-            }
+            Cargo::Missile { x } => self.drop_charge(kind, WeaponKind::Airstrike, x),
+            Cargo::Napalm { x } => self.drop_charge(kind, WeaponKind::Napalm, x),
             Cargo::Vehicle { kind, x } => {
                 let center = self.cargo_x(&cargo);
                 let at = self.release_cell(center, row, kind.size());
@@ -333,6 +338,7 @@ impl Game {
                     age: 0,
                     fuse: None,
                     load: Load::Weapon,
+                    homing: None,
                 });
             }
         }

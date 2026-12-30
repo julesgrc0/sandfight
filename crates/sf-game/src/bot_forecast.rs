@@ -53,6 +53,10 @@ pub(crate) fn endangers(weapon: WeaponKind) -> bool {
             | Behavior::Clone
             | Behavior::Mine
             | Behavior::Hitscan
+            | Behavior::Burst
+            | Behavior::Napalm
+            | Behavior::Sheep
+            | Behavior::Homing
     )
 }
 

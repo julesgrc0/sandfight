@@ -198,6 +198,9 @@ fn every_level_may_use_its_weapons() {
         WeaponKind::Grapple,
         WeaponKind::TimePill,
         WeaponKind::Bubble,
+        WeaponKind::Girder,
+        WeaponKind::Sheep,
+        WeaponKind::HomingMissile,
     ];
     for weapon in WeaponKind::ALL {
         assert_eq!(
