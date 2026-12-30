@@ -9,16 +9,18 @@ pub(crate) use fan::gust_at;
 pub use interceptor::Hunt;
 pub use kit::Kit;
 pub(crate) use turret::Sightings;
+pub use turret::{Prey, Shot};
 
 use crate::event::GameEvent;
 use crate::explosion::falloff;
 use crate::game::Game;
 use crate::tuning::{
     BUILDING_CORROSION_DAMAGE, BUILDING_FALL_TICKS, HAZARD_INTERVAL_TICKS, INTERCEPTOR_HP,
-    INTERCEPTOR_MISSILES, INTERCEPTOR_RADIUS, INTERCEPTOR_SIZE, MAX_BUILDINGS, TESLA_HP,
-    TESLA_INTERVAL_TICKS, TESLA_RADIUS, TESLA_SIZE, TESLA_TURNS, TURRET_ALERT_TICKS, TURRET_HP,
-    TURRET_INTERVAL_TICKS, TURRET_MUZZLE, TURRET_RANGE, TURRET_ROUNDS, TURRET_SIZE,
-    WIND_MACHINE_HP, WIND_MACHINE_REACH, WIND_MACHINE_SIZE, WIND_MACHINE_TURNS,
+    INTERCEPTOR_MISSILES, INTERCEPTOR_RADIUS, INTERCEPTOR_SIZE, MAX_BUILDINGS, TESLA_CHARGE_TICKS,
+    TESLA_HP, TESLA_RADIUS, TESLA_REST_TICKS, TESLA_SIZE, TESLA_TURNS, TURRET_AIM_TICKS,
+    TURRET_ALERT_TICKS, TURRET_HP, TURRET_INTERVAL_TICKS, TURRET_MUZZLE, TURRET_RANGE,
+    TURRET_ROUNDS, TURRET_SIZE, WIND_MACHINE_HP, WIND_MACHINE_REACH, WIND_MACHINE_SIZE,
+    WIND_MACHINE_TURNS,
 };
 use crate::unit::Facing;
 use crate::vehicle::{Vehicle, hull_distance};
@@ -72,7 +74,15 @@ impl BuildingKind {
     pub fn cadence(self) -> u32 {
         match self {
             BuildingKind::Turret => TURRET_INTERVAL_TICKS,
-            BuildingKind::Tesla => TESLA_INTERVAL_TICKS,
+            BuildingKind::Tesla => TESLA_REST_TICKS,
+            BuildingKind::Interceptor | BuildingKind::Fan => 0,
+        }
+    }
+
+    pub fn charge_ticks(self) -> u32 {
+        match self {
+            BuildingKind::Turret => TURRET_AIM_TICKS,
+            BuildingKind::Tesla => TESLA_CHARGE_TICKS,
             BuildingKind::Interceptor | BuildingKind::Fan => 0,
         }
     }
@@ -106,6 +116,9 @@ pub struct Building {
     pub alert: u32,
     pub grounded: bool,
     pub struck: Vec<u8>,
+    pub aim: Option<IVec2>,
+    pub charge: u32,
+    pub shots: Vec<Shot>,
 }
 
 impl Building {
@@ -129,6 +142,9 @@ impl Building {
             alert: 0,
             grounded: false,
             struck: Vec::new(),
+            aim: None,
+            charge: 0,
+            shots: Vec::new(),
         }
     }
 
@@ -299,9 +315,10 @@ impl Game {
             !lost
         });
         self.release_orphan_hunts();
+        self.drop_orphan_shots();
     }
 
-    fn expire_spent_buildings(&mut self) {
+    pub(crate) fn expire_spent_buildings(&mut self) {
         let events = &mut self.events;
         let projectiles = &self.projectiles;
         self.buildings.retain(|building| {
@@ -313,7 +330,8 @@ impl Game {
             let spent = building.kind.max_charges() > 0
                 && building.charges == 0
                 && building.hp > 0
-                && !chasing;
+                && !chasing
+                && building.shots.is_empty();
             if spent {
                 let at = building.center();
                 events.push(GameEvent::BuildingExpired {
@@ -348,7 +366,9 @@ impl Game {
     }
 
     pub(crate) fn buildings_at_rest(&self) -> bool {
-        self.buildings.iter().all(|building| building.grounded)
+        self.buildings
+            .iter()
+            .all(|building| building.grounded && building.shots.is_empty())
     }
 
     pub(crate) fn buildings_consistent(&self) -> bool {
@@ -372,6 +392,11 @@ impl Game {
                         .struck
                         .iter()
                         .all(|&unit| usize::from(unit) < self.units.len())
+                    && building.charge <= kind.charge_ticks()
+                    && building
+                        .aim
+                        .is_none_or(|at| self.world.in_bounds(at.x, at.y))
+                    && self.shots_consistent(building)
             })
     }
 }

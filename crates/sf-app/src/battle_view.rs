@@ -377,6 +377,7 @@ impl BattleView {
         self.draw_warps(d, frame.effects, zoom, &to_screen);
         scratch.overheads.clear();
         scratch.labels.clear();
+        self.draw_foundations(d, frame, &to_screen);
         self.draw_buildings(d, ui, frame, &mut scratch.labels, &to_screen);
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
@@ -597,6 +598,7 @@ impl BattleView {
             let placement = Placement::neutral(frame_index, origin, zoom);
             self.draw_turned(d, id, &placement, projectile_turn(projectile));
         }
+        self.draw_building_attacks(d, frame, &to_screen);
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);
         self.draw_air_trails(d, frame.effects, zoom, &to_screen);

@@ -100,7 +100,7 @@ fn the_turret_is_the_first_building() {
     assert_eq!(BuildingKind::Turret.size(), (11, 12));
     assert_eq!(
         (TURRET_HP, TURRET_ROUNDS, TURRET_RANGE, BUILD_RANGE),
-        (60, 80, 110, 60)
+        (60, 20, 110, 60)
     );
 }
 
@@ -109,7 +109,7 @@ fn a_thrown_turret_stands_on_its_foot() {
     let game = built_game(&[BUILDER_X, 500]);
     let turret = &game.buildings()[0];
     assert_eq!(turret.kind, BuildingKind::Turret);
-    assert_eq!((turret.hp, turret.charges, turret.owner), (60, 80, 0));
+    assert_eq!((turret.hp, turret.charges, turret.owner), (60, 20, 0));
     assert_eq!(turret.rect(), IRect::new(235, GROUND - 12, 245, GROUND - 1));
     assert_eq!(game.ammo(0, TURRET), 0);
     assert_eq!(game.world().material(240, GROUND - 2), Material::Body);
@@ -161,7 +161,10 @@ fn a_turret_shoots_the_nearest_enemy_once_someone_moves() {
     let mut game = built_game(&[BUILDER_X, 345, 300]);
     turn_of(&mut game, 1);
     game.drain_events();
-    walk(&mut game, 20);
+    walk(&mut game, 100);
+    for _ in 0..30 {
+        game.step(&idle());
+    }
     let events = game.drain_events();
     let aimed = shots(&events);
     assert!(aimed.len() >= 2);
@@ -176,13 +179,11 @@ fn a_turret_shoots_the_nearest_enemy_once_someone_moves() {
         usize::from(TURRET_ROUNDS - game.buildings()[0].charges),
         aimed.len()
     );
-    assert!(events.iter().any(|event| matches!(
-        event,
-        GameEvent::ShotTraced {
-            weapon: WeaponKind::Turret,
-            ..
-        }
-    )));
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, GameEvent::BuildingHit { .. }))
+    );
 }
 
 #[test]
@@ -190,7 +191,7 @@ fn a_turret_spares_its_own_camp() {
     let mut game = built_game(&[BUILDER_X, 500]);
     turn_of(&mut game, 0);
     game.drain_events();
-    walk(&mut game, 30);
+    walk(&mut game, 60);
     assert!(shots(&game.drain_events()).is_empty());
     assert_eq!(game.units()[0].hp, 100);
 }
@@ -208,7 +209,7 @@ fn a_turret_needs_a_clear_line() {
     settle(&mut game);
     turn_of(&mut game, 1);
     game.drain_events();
-    walk(&mut game, 30);
+    walk(&mut game, 60);
     assert!(shots(&game.drain_events()).is_empty());
 }
 
@@ -311,7 +312,7 @@ fn a_dead_owner_keeps_the_building_running() {
     game.forfeit(0);
     turn_of(&mut game, 1);
     game.drain_events();
-    walk(&mut game, 20);
+    walk(&mut game, 60);
     assert!(!shots(&game.drain_events()).is_empty());
 }
 
@@ -319,7 +320,7 @@ fn a_dead_owner_keeps_the_building_running() {
 fn buildings_survive_save_and_time_pill() {
     let mut game = built_game(&[BUILDER_X, 300]);
     turn_of(&mut game, 1);
-    walk(&mut game, 12);
+    walk(&mut game, 50);
     assert!(game.buildings()[0].charges < TURRET_ROUNDS);
     let mut loaded = Game::load(&game.save()).expect("save with a turret");
     assert_eq!(loaded.buildings(), game.buildings());
@@ -336,7 +337,7 @@ fn buildings_survive_save_and_time_pill() {
     game.step(&idle());
     assert!(game.time_split().is_some());
     let frozen = game.buildings().to_vec();
-    walk(&mut game, 20);
+    walk(&mut game, 60);
     assert!(game.buildings()[0].charges < frozen[0].charges);
     let mut loaded = Game::load(&game.save()).expect("split with a turret");
     game.step(&command(Command::SkipTurn));
