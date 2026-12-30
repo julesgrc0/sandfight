@@ -187,6 +187,7 @@ pub enum SpriteId {
     UiButton,
     UiField,
     UiKnob,
+    UiStar,
     UnitLaugh,
     UnitScared,
     UnitCold,
@@ -311,7 +312,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 220] = [
+    pub const ALL: [SpriteId; 221] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -411,6 +412,7 @@ impl SpriteId {
         SpriteId::UiButton,
         SpriteId::UiField,
         SpriteId::UiKnob,
+        SpriteId::UiStar,
         SpriteId::UnitLaugh,
         SpriteId::UnitScared,
         SpriteId::UnitCold,
@@ -656,6 +658,7 @@ impl SpriteId {
             SpriteId::UiButton => "ui_button",
             SpriteId::UiField => "ui_field",
             SpriteId::UiKnob => "ui_knob",
+            SpriteId::UiStar => "ui_star",
             SpriteId::PlaneCargo => "plane_cargo",
             SpriteId::PlaneCargoOpen => "plane_cargo_open",
             SpriteId::PlaneJet => "plane_jet",

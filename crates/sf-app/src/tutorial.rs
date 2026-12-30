@@ -1,5 +1,4 @@
 use crate::hud::menu_weapon;
-use crate::level_picker::turns_text;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use sf_assets::Icon;
@@ -8,10 +7,12 @@ use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
 use sf_game::tutorial::{
     Defeat, Goal, Lesson, Level, MAX_STARS, Outcome, Role, Signal, Step, Subject,
 };
-use sf_game::{VehicleKind, WeaponCategory, WeaponKind};
+use sf_game::{VehicleKind, WeaponKind};
 use sf_lang::{fill, tr};
 use sf_sim::Material;
 
+pub const VEHICLES_TAB: &str = "Véhicules";
+pub const ELEMENTS_TAB: &str = "Bac à sable";
 pub const MISSIONS: usize = WeaponKind::COUNT;
 pub const VEHICLES: [VehicleKind; 2] = [VehicleKind::Tank, VehicleKind::Helicopter];
 
@@ -106,6 +107,13 @@ pub fn vehicle_name(kind: VehicleKind) -> &'static str {
     }
 }
 
+pub fn turns_text(turns: u8) -> String {
+    match turns {
+        1 => tr("1 tour").to_string(),
+        _ => fill(tr("{0} tours"), &[&turns]),
+    }
+}
+
 pub fn mission_status(level: Level, ammo: Option<u8>, turns: Option<u8>) -> String {
     let name = tr(level.name_fr());
     let limit = match (turns, ammo) {
@@ -165,19 +173,6 @@ impl TutorialProgress {
         self.levels_among(subjects())
     }
 
-    pub fn weapon_levels_done(&self) -> usize {
-        self.levels_among(missions().map(Subject::Weapon))
-    }
-
-    pub fn vehicle_levels_done(&self) -> usize {
-        self.levels_among(VEHICLES.into_iter().map(Subject::Vehicle))
-    }
-
-    pub fn levels_done_in(&self, category: WeaponCategory) -> usize {
-        let weapons = category.weapons().iter().copied();
-        self.levels_among(weapons.map(Subject::Weapon))
-    }
-
     pub fn star_count(&self) -> (usize, usize) {
         let earned: usize = subjects()
             .flat_map(|subject| Level::ALL.map(|level| usize::from(self.stars(subject, level))))
@@ -193,13 +188,6 @@ impl TutorialProgress {
             .into_iter()
             .flat_map(|level| subjects().map(move |subject| (subject, level)))
             .find(|&(subject, level)| self.awaits(subject, level))
-    }
-
-    pub fn suggested_level(&self, subject: Subject) -> Level {
-        Level::ALL
-            .into_iter()
-            .find(|&level| self.awaits(subject, level))
-            .unwrap_or(Level::Easy)
     }
 
     pub fn next_level(&self, subject: Subject, level: Level) -> Option<Level> {
@@ -223,10 +211,6 @@ impl TutorialProgress {
         Material::paintable()
             .filter(|element| self.is_learned(*element))
             .count()
-    }
-
-    pub fn suggested_lesson(&self) -> Option<Material> {
-        Material::paintable().find(|element| !self.is_learned(*element))
     }
 
     pub fn next_lesson_after(&self, element: Material) -> Material {
@@ -430,7 +414,6 @@ mod tests {
         use sf_sim::Material::{Acid, Dirt, Rock, Sand};
         let mut progress = TutorialProgress::default();
         assert_eq!(progress.lessons_done(), 0);
-        assert_eq!(progress.suggested_lesson(), Some(Rock));
         assert_eq!(progress.next_lesson_after(Rock), Dirt);
         progress.finish_lesson(Dirt);
         progress.finish_lesson(Dirt);
@@ -441,7 +424,6 @@ mod tests {
         for element in sf_sim::Material::paintable() {
             progress.finish_lesson(element);
         }
-        assert_eq!(progress.suggested_lesson(), None);
         assert_eq!(progress.next_lesson_after(Acid), Rock);
         assert_eq!(progress.next_lesson_after(Rock), Dirt);
     }

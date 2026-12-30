@@ -3,22 +3,20 @@ use crate::battle_view::{BattleView, category_icon};
 use crate::camera::Camera;
 use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
-use crate::level_picker::{PickerLayout, constraints, level_squares};
 use crate::mission_framing::TextMetrics;
 use crate::mission_layout::{
     BOB, EndCard, HintChip, MARK_GAP, MARK_ICON, MARK_MARGIN, MissionPanel, counter_text,
     edge_arrow, end_card, iconed_room, mark_rect, mark_slot, shared_frames, target_frame,
     title_scale,
 };
+use crate::page_scroll::PageFrame;
 use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
-use crate::tutorial::{
-    Emblem, EndAction, EndButton, EndContent, MISSIONS, TutorialProgress, VEHICLES, lessons,
-    vehicle_name,
+use crate::tutorial::{Emblem, EndAction, EndButton, EndContent, TutorialProgress};
+use crate::tutorial_layout::{
+    CardTail, Entry, EntryCard, ResumeCard, Section, TutorialLayout, subject_name,
 };
-use crate::tutorial_layout::{CardFace, Shelf, TutorialLayout, TutorialTab, page_face};
-use sf_game::WeaponCategory;
-use sf_game::tutorial::{Level, Mark, MarkKind, Mission, Subject};
+use sf_game::tutorial::{Level, MAX_STARS, Mark, MarkKind, Subject};
 use sf_lang::tr;
 use sf_sim::Material;
 
@@ -28,21 +26,17 @@ const DASH: i32 = 4;
 const DASH_SPEED: f32 = 16.0;
 const BOB_SPEED: f32 = 4.0;
 const ARROW_CARD: i32 = 20;
-const SPRITE: i32 = 24;
-const SMALL_SPRITE: i32 = 12;
-const ROOMY_CARD: i32 = 120;
-const PICKER_VEIL: Color = Color::new(0, 0, 0, 150);
-pub const WEAPONS_TAB: &str = "Armes";
-pub const VEHICLES_TAB: &str = "Véhicules";
-pub const ELEMENTS_TAB: &str = "Bac à sable";
+const STAR_SIDE: i32 = 7;
+const STAR_GAP: i32 = 1;
+const LOCK_SIDE: i32 = 9;
+const UNSEEN_ABOVE: i32 = 1 << 24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TutorialAction {
     Back,
-    Show(TutorialTab),
-    Open(Subject),
+    Jump(Section),
     Start(Subject, Level),
-    Dismiss,
+    Locked(Level),
     Learn(Material),
 }
 
@@ -54,20 +48,25 @@ fn selection(shown: bool) -> Emphasis {
     }
 }
 
-struct PageCard {
-    emblem: Emblem,
-    name: &'static str,
-    suggested: bool,
-    done: bool,
-    levels: Option<[bool; 3]>,
+fn section_icon(section: Section) -> Icon {
+    match section {
+        Section::Weapons(category) => category_icon(category),
+        Section::Vehicles => Icon::Truck,
+        Section::Elements => Icon::FlaskConical,
+    }
 }
 
 pub struct TutorialView<'a> {
-    pub screen: (i32, i32),
-    pub picker: Option<(Subject, PickerLayout)>,
     pub progress: &'a TutorialProgress,
-    pub shown: TutorialTab,
     pub battle: &'a BattleView,
+    pub notice: Option<&'a str>,
+    pub offset: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TutorialDrawn {
+    pub action: Option<TutorialAction>,
+    pub focused: Option<ViewRect>,
 }
 
 pub struct PanelView<'a> {
@@ -574,117 +573,306 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         layout: &TutorialLayout,
         view: &TutorialView,
-    ) -> Option<TutorialAction> {
+    ) -> TutorialDrawn {
         let scale = layout.scale;
         self.update_text_size(d, scale);
         let rise = self.begin_row(d, 0, scale);
         let layout = layout.clone().shifted(0, rise);
-        let mut chosen = None;
-        self.inert.set(view.picker.is_some());
+        let mut drawn = TutorialDrawn::default();
         let back = MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft);
         if self.menu_button(d, &layout.back, &back) {
-            chosen = Some(TutorialAction::Back);
+            drawn.action = Some(TutorialAction::Back);
         }
         if self.text_width(tr("Tutoriel"), scale) <= layout.title.w {
             self.draw_title_plate(d, tr("Tutoriel"), &layout.title, scale, theme().accent);
         }
         self.draw_count(d, &layout.count, view.progress.star_count(), scale);
-        let suggested = match view.progress.suggested() {
-            Some((Subject::Weapon(weapon), _)) => weapon.category(),
-            _ => WeaponCategory::Shots,
-        };
-        let targets = [
-            TutorialTab::Weapons(suggested),
-            TutorialTab::Vehicles,
-            TutorialTab::Elements,
-        ];
-        let skipped = targets.len() - layout.pages.len();
-        let compact = skipped > 0;
-        for (tab, target) in layout.pages.iter().zip(targets.into_iter().skip(skipped)) {
-            if self.draw_page_tab(d, tab, target, compact, view, scale) {
-                chosen = Some(TutorialAction::Show(target));
+        let current = layout.section_at(view.offset);
+        for (rect, section) in layout.sections.iter().zip(Section::all()) {
+            let name = if layout.named {
+                tr(section.name_fr())
+            } else {
+                ""
+            };
+            let face = (name, Some(section_icon(section)));
+            if self.press(d, bounds(rect), face, selection(section == current), true) {
+                drawn.action = Some(TutorialAction::Jump(section));
             }
         }
-        for (tab, category) in layout.categories.iter().zip(WeaponCategory::ALL) {
-            if self.draw_category_tab(d, tab, category, view, scale) {
-                chosen = Some(TutorialAction::Show(TutorialTab::Weapons(category)));
-            }
+        self.draw_page_list(d, &layout, view, &mut drawn);
+        self.draw_page_bar(d, &layout.frame(), view.offset);
+        if let Some(notice) = view.notice {
+            self.draw_page_notice(d, notice, &layout.view, scale);
         }
-        for shelf in &layout.shelves {
-            if let Some(subject) = self.draw_shelf(d, shelf, layout.face, view, scale) {
-                chosen = Some(TutorialAction::Open(subject));
-            }
-        }
-        for (card, kind) in layout.vehicles.iter().zip(VEHICLES) {
-            let subject = Subject::Vehicle(kind);
-            if self.draw_subject_card(d, card, subject, layout.face, view, scale) {
-                chosen = Some(TutorialAction::Open(subject));
-            }
-        }
-        for (card, element) in layout.elements.iter().zip(Material::paintable()) {
-            if self.draw_element_card(d, card, element, layout.face, view, scale) {
-                chosen = Some(TutorialAction::Learn(element));
-            }
-        }
-        self.inert.set(false);
         self.end_reveal(d);
-        if let Some((subject, picker)) = &view.picker {
-            return self.draw_level_picker(d, picker, *subject, view, scale);
-        }
-        chosen
+        drawn
     }
 
-    fn draw_level_picker(
+    fn draw_page_list(
         &self,
         d: &mut impl RaylibDraw,
-        picker: &PickerLayout,
-        subject: Subject,
+        layout: &TutorialLayout,
+        view: &TutorialView,
+        drawn: &mut TutorialDrawn,
+    ) {
+        let scale = layout.scale;
+        let window = layout.view;
+        self.clip.set(Some(window));
+        let mut list = d.begin_scissor_mode(window.x, window.y, window.w, window.h);
+        let placed = |rect: ViewRect| layout.placed(rect, view.offset);
+        if let Some(card) = &layout.resume {
+            self.draw_resume(&mut list, card, placed, view, drawn, (window, scale));
+        }
+        for block in &layout.blocks {
+            let heading = placed(block.heading);
+            if heading.intersects(&window) {
+                self.draw_heading(&mut list, block.section, &heading, view, scale);
+            }
+            for card in &block.cards {
+                self.focused_at.set(None);
+                let frame = placed(card.frame);
+                let action = if frame.intersects(&window) {
+                    self.draw_entry(&mut list, card, placed, view, scale)
+                } else {
+                    self.claim_unseen_entry(card, placed, &window);
+                    None
+                };
+                drawn.action = action.or(drawn.action);
+                if self.focused_at.get().is_some() {
+                    drawn.focused = Some(card.frame);
+                }
+            }
+        }
+        self.clip.set(None);
+    }
+
+    fn claim_unseen(&self, rect: ViewRect, window: &ViewRect) {
+        let above = rect.y + rect.h <= window.y;
+        let parked = if above {
+            rect.shifted(0, -UNSEEN_ABOVE)
+        } else {
+            rect
+        };
+        if self.nav_zone(bounds(&parked)).0 {
+            self.focused_at.set(Some(parked));
+        }
+    }
+
+    fn claim_unseen_entry(
+        &self,
+        card: &EntryCard,
+        placed: impl Fn(ViewRect) -> ViewRect,
+        window: &ViewRect,
+    ) {
+        match card.tail {
+            CardTail::Levels(buttons) => {
+                for button in buttons {
+                    self.claim_unseen(placed(button), window);
+                }
+            }
+            CardTail::Learned(_) => self.claim_unseen(placed(card.frame), window),
+        }
+    }
+
+    fn draw_resume(
+        &self,
+        d: &mut impl RaylibDraw,
+        card: &ResumeCard,
+        placed: impl Fn(ViewRect) -> ViewRect,
+        view: &TutorialView,
+        drawn: &mut TutorialDrawn,
+        (window, scale): (ViewRect, i32),
+    ) {
+        self.focused_at.set(None);
+        let frame = placed(card.frame);
+        if frame.intersects(&window) {
+            let colors = theme();
+            self.draw_card(d, &frame);
+            let emblem = Emblem::from(card.subject);
+            let icon = placed(card.icon);
+            self.draw_emblem(d, emblem, &icon, view.battle, scale, self.alpha.get());
+            let name = subject_name(card.subject);
+            self.draw_label(d, name, &placed(card.name), scale, colors.text);
+            let level = tr(card.level.name_fr());
+            self.draw_label(d, level, &placed(card.level_line), scale, colors.text_dim);
+            let face = (tr("Jouer"), Some(Icon::Play));
+            let play = bounds(&placed(card.play));
+            if self.press(d, play, face, Emphasis::Primary, true) {
+                drawn.action = Some(TutorialAction::Start(card.subject, card.level));
+            }
+        } else {
+            self.claim_unseen(placed(card.play), &window);
+        }
+        if self.focused_at.get().is_some() {
+            drawn.focused = Some(card.frame);
+        }
+    }
+
+    fn draw_heading(
+        &self,
+        d: &mut impl RaylibDraw,
+        section: Section,
+        rect: &ViewRect,
+        view: &TutorialView,
+        scale: i32,
+    ) {
+        let colors = theme();
+        let slot = ViewRect {
+            w: MARK_ICON * scale,
+            ..*rect
+        };
+        self.draw_glyph(d, &slot, section_icon(section), colors.accent, scale);
+        let (earned, total) = section.stars(view.progress);
+        let count = format!("{earned}/{total}");
+        let counted = self.text_width(&count, scale);
+        let right = rect.x + rect.w - counted;
+        let name = ViewRect {
+            x: slot.x + slot.w + 2 * scale,
+            w: right - slot.x - slot.w - (STAR_SIDE + 6) * scale,
+            ..*rect
+        };
+        self.draw_label(d, tr(section.name_fr()), &name, scale, colors.text);
+        let top = rect.y + (rect.h - STAR_SIDE * scale) / 2;
+        let star = (right - (STAR_SIDE + 2) * scale, top);
+        self.draw_star(d, star, true, scale);
+        let count_rect = ViewRect {
+            x: right,
+            w: counted,
+            ..*rect
+        };
+        self.draw_label(d, &count, &count_rect, scale, colors.text);
+    }
+
+    fn draw_star(&self, d: &mut impl RaylibDraw, (x, y): (i32, i32), full: bool, scale: i32) {
+        let sprite = &self.stars[usize::from(!full)];
+        let at = Vector2::new(x as f32, y as f32);
+        sprite.draw_scaled(d, at, scale as f32, self.tint(Rgba::hex(0xffffff)));
+    }
+
+    pub fn draw_stars(
+        &self,
+        d: &mut impl RaylibDraw,
+        (middle, top): (i32, i32),
+        earned: u8,
+        scale: i32,
+    ) {
+        let step = (STAR_SIDE + STAR_GAP) * scale;
+        let left = middle - (3 * step - STAR_GAP * scale) / 2;
+        for index in 0..MAX_STARS {
+            let at = (left + i32::from(index) * step, top);
+            self.draw_star(d, at, index < earned, scale);
+        }
+    }
+
+    fn draw_entry(
+        &self,
+        d: &mut impl RaylibDraw,
+        card: &EntryCard,
+        placed: impl Fn(ViewRect) -> ViewRect,
         view: &TutorialView,
         scale: i32,
     ) -> Option<TutorialAction> {
-        let colors = theme();
-        d.draw_rectangle(0, 0, view.screen.0, view.screen.1, PICKER_VEIL);
-        self.draw_card(d, &picker.card);
-        let name = match subject {
-            Subject::Weapon(weapon) => weapon.spec().name_fr,
-            Subject::Vehicle(kind) => vehicle_name(kind),
+        let frame = placed(card.frame);
+        let icon = placed(card.icon);
+        let name = placed(card.name);
+        match (card.entry, card.tail) {
+            (Entry::Subject(subject), CardTail::Levels(buttons)) => {
+                self.draw_card(d, &frame);
+                let emblem = Emblem::from(subject);
+                self.draw_emblem(d, emblem, &icon, view.battle, scale, self.alpha.get());
+                self.draw_label(d, subject_name(subject), &name, scale, theme().text);
+                let mut chosen = None;
+                for (rect, level) in buttons.into_iter().zip(Level::ALL) {
+                    let rect = placed(rect);
+                    let action = self.draw_level(d, &rect, subject, level, view, scale);
+                    chosen = action.or(chosen);
+                }
+                chosen
+            }
+            (Entry::Element(element), CardTail::Learned(mark)) => {
+                let (clicked, _, tint) =
+                    self.pressed_box(d, bounds(&frame), Emphasis::Normal, true);
+                self.draw_sample(d, element, &icon, self.alpha.get());
+                let label =
+                    fitted_material_label(element, name.w, |text| self.text_width(text, scale));
+                self.draw_label(d, label, &name, scale, tint);
+                if view.progress.is_learned(element) {
+                    self.draw_glyph(d, &placed(mark), Icon::Check, theme().accent, scale);
+                }
+                clicked.then_some(TutorialAction::Learn(element))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw_level(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        subject: Subject,
+        level: Level,
+        view: &TutorialView,
+        scale: i32,
+    ) -> Option<TutorialAction> {
+        let open = view.progress.is_open(subject, level);
+        let (clicked, body, tint) = if open {
+            self.pressed_box(d, bounds(rect), Emphasis::Normal, true)
+        } else {
+            self.dimmed_box(d, bounds(rect))
         };
-        self.draw_label(d, tr(name), &picker.title, scale, colors.accent);
-        let mut chosen = None;
-        let close = ("", Some(Icon::Close));
-        if self.press(d, bounds(&picker.close), close, Emphasis::Normal, true) {
-            chosen = Some(TutorialAction::Dismiss);
+        let size = self.text_size(scale);
+        let under = if open { STAR_SIDE } else { LOCK_SIDE };
+        let top = body.y + (body.h - size - (under + 1) * scale) / 2;
+        let label = ViewRect {
+            y: top,
+            h: size,
+            ..body
+        };
+        self.draw_centered(d, tr(level.name_fr()), &label, scale, tint);
+        let middle = body.x + body.w / 2;
+        let below = top + size + scale;
+        if open {
+            let earned = view.progress.stars(subject, level);
+            self.draw_stars(d, (middle, below), earned, scale);
+        } else {
+            let side = (LOCK_SIDE * scale) as f32;
+            let center = (middle as f32, below as f32 + side / 2.0);
+            self.draw_glyph_sized(d, center, side, Icon::Lock, theme().text_dim);
         }
-        let suggested = view.progress.suggested_level(subject);
-        for (rect, level) in picker.levels.iter().zip(Level::ALL) {
-            let emphasis = if level == suggested {
-                Emphasis::Primary
-            } else {
-                Emphasis::Normal
-            };
-            let (clicked, body, tint) = self.pressed_box(d, bounds(rect), emphasis, true);
-            let mission = Mission::of(subject, level);
-            let inner = inset(&body, 2 * scale);
-            let title = ViewRect {
-                h: self.text_size(scale),
-                ..inner
-            };
-            let rest = ViewRect {
-                y: title.y + title.h,
-                h: inner.h - title.h,
-                ..inner
-            };
-            self.draw_centered(d, tr(level.name_fr()), &title, scale, tint);
-            let limits = constraints(mission.ammo, mission.turns, mission.wind, mission.seconds);
-            self.draw_centered(d, &limits, &rest, scale, tint);
-            if view.progress.is_done(subject, level) {
-                self.draw_done_badge(d, &body, scale);
-            }
-            if clicked {
-                chosen = Some(TutorialAction::Start(subject, level));
-            }
+        let before = Level::ALL[..level as usize].last().copied();
+        match (clicked, open, before) {
+            (false, ..) => None,
+            (true, false, Some(before)) => Some(TutorialAction::Locked(before)),
+            (true, ..) => Some(TutorialAction::Start(subject, level)),
         }
-        chosen
+    }
+
+    fn draw_page_bar(&self, d: &mut impl RaylibDraw, frame: &PageFrame, offset: i32) {
+        if !frame.scrolls() {
+            return;
+        }
+        let colors = theme();
+        self.block(d, &frame.bar, colors.button);
+        self.block(d, &frame.thumb(offset), colors.accent);
+    }
+
+    fn draw_page_notice(
+        &self,
+        d: &mut impl RaylibDraw,
+        notice: &str,
+        window: &ViewRect,
+        scale: i32,
+    ) {
+        let size = self.text_size(scale);
+        let height = 2 * size + 8 * scale;
+        let card = ViewRect {
+            x: window.x + 4 * scale,
+            y: window.y + window.h - height - 4 * scale,
+            w: window.w - 8 * scale,
+            h: height,
+        };
+        self.draw_card(d, &card);
+        self.draw_label(d, notice, &inset(&card, 4 * scale), scale, theme().text);
     }
 
     fn draw_count(
@@ -701,7 +889,7 @@ impl UiResources {
             w: MARK_ICON * scale,
             ..*rect
         };
-        self.draw_glyph(d, &slot, Icon::GraduationCap, colors.accent, scale);
+        self.draw_glyph(d, &slot, Icon::Star, colors.accent, scale);
         let text = format!("{done} / {total}");
         let room = ViewRect {
             x: slot.x + slot.w,
@@ -709,266 +897,5 @@ impl UiResources {
             ..*rect
         };
         self.draw_centered(d, &text, &room, scale, colors.text);
-    }
-
-    fn draw_page_tab(
-        &self,
-        d: &mut impl RaylibDraw,
-        rect: &ViewRect,
-        target: TutorialTab,
-        compact: bool,
-        view: &TutorialView,
-        scale: i32,
-    ) -> bool {
-        let (name, icon, done, total, shown) = match target {
-            TutorialTab::Elements => (
-                tr(ELEMENTS_TAB),
-                Icon::FlaskConical,
-                view.progress.lessons_done(),
-                lessons(),
-                view.shown == TutorialTab::Elements,
-            ),
-            TutorialTab::Vehicles => (
-                tr(VEHICLES_TAB),
-                Icon::Truck,
-                view.progress.vehicle_levels_done(),
-                VEHICLES.len() * Level::ALL.len(),
-                view.shown == TutorialTab::Vehicles,
-            ),
-            TutorialTab::Weapons(_) => (
-                tr(WEAPONS_TAB),
-                Icon::Swords,
-                view.progress.weapon_levels_done(),
-                MISSIONS * Level::ALL.len(),
-                matches!(view.shown, TutorialTab::Weapons(_)),
-            ),
-        };
-        let metrics = self.metrics(scale);
-        let plain = rect.w - 2 * metrics.text_pad() * scale;
-        let (label, iconed) = if compact && self.text_width(name, scale) > plain {
-            (String::new(), true)
-        } else if compact {
-            (name.to_string(), false)
-        } else {
-            page_face(
-                &|text| self.text_width(text, scale),
-                name,
-                &format!("{done}/{total}"),
-                iconed_room(rect, &metrics),
-            )
-        };
-        let face = (label.as_str(), iconed.then_some(icon));
-        self.press(d, bounds(rect), face, selection(shown), true)
-    }
-
-    fn draw_category_tab(
-        &self,
-        d: &mut impl RaylibDraw,
-        rect: &ViewRect,
-        category: WeaponCategory,
-        view: &TutorialView,
-        scale: i32,
-    ) -> bool {
-        let metrics = self.metrics(scale);
-        let name = tr(category.name_fr());
-        let icon = category_icon(category);
-        let iconed = iconed_room(rect, &metrics);
-        let plain = rect.w - 2 * metrics.text_pad() * scale;
-        let count = format!(
-            "{}/{}",
-            view.progress.levels_done_in(category),
-            category.weapons().len() * Level::ALL.len()
-        );
-        let (label, icon, room) = if self.text_width(name, scale) <= iconed {
-            (name, Some(icon), iconed)
-        } else if self.text_width(name, scale) <= plain {
-            (name, None, plain)
-        } else {
-            ("", Some(icon), iconed)
-        };
-        let counted = format!("{label} {count}");
-        let counted = counted.trim_start();
-        let label = if self.text_width(counted, scale) <= room {
-            counted
-        } else {
-            label
-        };
-        let shown = view.shown == TutorialTab::Weapons(category);
-        self.press(d, bounds(rect), (label, icon), selection(shown), true)
-    }
-
-    fn draw_shelf(
-        &self,
-        d: &mut impl RaylibDraw,
-        shelf: &Shelf,
-        face: CardFace,
-        view: &TutorialView,
-        scale: i32,
-    ) -> Option<Subject> {
-        if let Some(heading) = &shelf.heading {
-            let slot = ViewRect {
-                w: MARK_ICON * scale,
-                ..*heading
-            };
-            let tint = theme().accent;
-            self.draw_glyph(d, &slot, category_icon(shelf.category), tint, scale);
-            let name = ViewRect {
-                x: slot.x + slot.w + 2 * scale,
-                w: heading.w - slot.w - 2 * scale,
-                ..*heading
-            };
-            self.draw_label(d, tr(shelf.category.name_fr()), &name, scale, theme().text);
-        }
-        let mut chosen = None;
-        for (card, &weapon) in shelf.cards.iter().zip(shelf.category.weapons()) {
-            let subject = Subject::Weapon(weapon);
-            if self.draw_subject_card(d, card, subject, face, view, scale) {
-                chosen = Some(subject);
-            }
-        }
-        chosen
-    }
-
-    fn draw_subject_card(
-        &self,
-        d: &mut impl RaylibDraw,
-        card: &ViewRect,
-        subject: Subject,
-        face: CardFace,
-        view: &TutorialView,
-        scale: i32,
-    ) -> bool {
-        let name = match subject {
-            Subject::Weapon(weapon) => weapon.spec().name_fr,
-            Subject::Vehicle(kind) => vehicle_name(kind),
-        };
-        let suggested = view.progress.suggested();
-        let shown = PageCard {
-            emblem: Emblem::from(subject),
-            name: tr(name),
-            suggested: suggested.is_some_and(|(next, _)| next == subject),
-            done: false,
-            levels: Some(Level::ALL.map(|level| view.progress.is_done(subject, level))),
-        };
-        self.draw_page_card(d, card, &shown, face, view.battle, scale)
-    }
-
-    fn draw_element_card(
-        &self,
-        d: &mut impl RaylibDraw,
-        card: &ViewRect,
-        element: Material,
-        face: CardFace,
-        view: &TutorialView,
-        scale: i32,
-    ) -> bool {
-        let room = match face {
-            CardFace::Tall => card.w - 6 * scale,
-            CardFace::Wide if card.w >= ROOMY_CARD * scale => card.w - 44 * scale,
-            CardFace::Wide => card.w - 28 * scale,
-        };
-        let shown = PageCard {
-            emblem: Emblem::Element(element),
-            name: fitted_material_label(element, room, |text| self.text_width(text, scale)),
-            suggested: view.progress.suggested_lesson() == Some(element),
-            done: view.progress.is_learned(element),
-            levels: None,
-        };
-        self.draw_page_card(d, card, &shown, face, view.battle, scale)
-    }
-
-    fn draw_page_card(
-        &self,
-        d: &mut impl RaylibDraw,
-        card: &ViewRect,
-        shown: &PageCard,
-        face: CardFace,
-        battle: &BattleView,
-        scale: i32,
-    ) -> bool {
-        let emphasis = if shown.suggested {
-            Emphasis::Primary
-        } else {
-            Emphasis::Normal
-        };
-        let (clicked, body, tint) = self.pressed_box(d, bounds(card), emphasis, true);
-        match face {
-            CardFace::Tall => {
-                let side = SPRITE * scale;
-                let wide = match shown.emblem {
-                    Emblem::Vehicle(_) => (body.w - 40 * scale).max(side),
-                    _ => side,
-                };
-                let sprite = ViewRect {
-                    x: body.x + (body.w - wide) / 2,
-                    y: body.y + 3 * scale,
-                    w: wide,
-                    h: side,
-                };
-                self.draw_emblem(d, shown.emblem, &sprite, battle, scale, self.alpha.get());
-                let under = ViewRect {
-                    x: body.x + 3 * scale,
-                    y: sprite.y + side,
-                    w: body.w - 6 * scale,
-                    h: body.y + body.h - sprite.y - side - scale,
-                };
-                let fitted = self.fit_label(shown.name, under.w, scale);
-                self.draw_lines(d, &fitted, &under, scale, tint);
-            }
-            CardFace::Wide => {
-                let roomy = body.w >= ROOMY_CARD * scale;
-                let (side, start, taken) = if roomy {
-                    (SPRITE * scale, 40 * scale, 44 * scale)
-                } else {
-                    (SMALL_SPRITE * scale, 22 * scale, 28 * scale)
-                };
-                let sprite = ViewRect {
-                    x: body.x + 6 * scale,
-                    y: body.y + (body.h - side) / 2,
-                    w: side,
-                    h: side,
-                };
-                self.draw_emblem(d, shown.emblem, &sprite, battle, scale, self.alpha.get());
-                let beside = ViewRect {
-                    x: body.x + start,
-                    w: body.w - taken,
-                    ..body
-                };
-                let fitted = self.fit_label(shown.name, beside.w, scale);
-                let size = self.text_size(scale);
-                let top = body.y + (body.h - size * fitted.line_count() as i32) / 2;
-                for (index, line) in fitted.lines().enumerate() {
-                    let at = (beside.x, top + index as i32 * size);
-                    self.draw_text(d, line, at, scale, tint);
-                }
-            }
-        }
-        if shown.done {
-            self.draw_done_badge(d, &body, scale);
-        }
-        if let Some(levels) = shown.levels {
-            for (square, done) in level_squares(&body, face, scale).iter().zip(levels) {
-                if done {
-                    self.block(d, square, theme().accent);
-                } else {
-                    self.frame_of(d, square, scale, theme().text_dim);
-                }
-            }
-        }
-        clicked
-    }
-
-    fn draw_done_badge(&self, d: &mut impl RaylibDraw, card: &ViewRect, scale: i32) {
-        let colors = theme();
-        let icon_scale = (scale - 1).max(1);
-        let side = MARK_ICON * icon_scale;
-        let badge = ViewRect {
-            x: card.x + card.w - side,
-            y: card.y,
-            w: side,
-            h: side,
-        };
-        self.block(d, &badge, colors.accent);
-        self.draw_glyph(d, &badge, Icon::Check, colors.background, icon_scale);
     }
 }

@@ -32,7 +32,7 @@ use crate::widget_style::{
 };
 use crate::zoom_sensitivity::{ZoomSensitivity, knob_side, slider_parts};
 use raylib::prelude::*;
-use sf_assets::{Icon, IconSet, Rgba, RgbaImage};
+use sf_assets::{Catalog, Icon, IconSet, Rgba, RgbaImage, SpriteId, Team};
 use sf_game::TerrainMode;
 use sf_lang::{fill, tr};
 use sf_profile::Name;
@@ -56,9 +56,7 @@ pub use nearby::{NearbyListAction, NearbyListView};
 pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
-pub use tutorial::{
-    ELEMENTS_TAB, MarkView, PanelView, TutorialAction, TutorialView, VEHICLES_TAB, WEAPONS_TAB,
-};
+pub use tutorial::{MarkView, PanelView, TutorialAction, TutorialDrawn, TutorialView};
 
 const SLIDER_GAP: i32 = 2;
 const TITLE_ICON: i32 = 16;
@@ -83,6 +81,9 @@ pub struct UiResources {
     pointer: Cell<(f32, f32, bool)>,
     dense: Cell<bool>,
     inert: Cell<bool>,
+    stars: [Sprite; 2],
+    clip: Cell<Option<ViewRect>>,
+    focused_at: Cell<Option<ViewRect>>,
 }
 
 const NATIVE_FIELD_INSET: i32 = 8;
@@ -282,6 +283,11 @@ pub(crate) fn load_samples(atlas: &mut SpriteAtlas) -> Vec<(Material, Sprite)> {
         .collect()
 }
 
+fn load_stars(atlas: &mut SpriteAtlas) -> [Sprite; 2] {
+    let catalog = Catalog::load();
+    [0, 1].map(|frame| atlas.insert(&catalog.render(SpriteId::UiStar, frame, Team::Red)))
+}
+
 impl UiResources {
     pub fn load(rl: &mut RaylibHandle, font: Font, atlas: &mut SpriteAtlas) -> Self {
         apply_style(rl, &font);
@@ -291,7 +297,11 @@ impl UiResources {
             .map(|material| (material, material_swatch(material)))
             .collect();
         let samples = load_samples(atlas);
+        let stars = load_stars(atlas);
         Self {
+            stars,
+            clip: Cell::new(None),
+            focused_at: Cell::new(None),
             font,
             icons,
             swatches,
@@ -383,11 +393,16 @@ impl UiResources {
         let (x, y, down) = self.pointer.get();
         let inside =
             x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
-        match (inside, down) {
+        match (inside && self.under_clip(), down) {
             (false, _) => WidgetState::Idle,
             (true, false) => WidgetState::Hover,
             (true, true) => WidgetState::Pressed,
         }
+    }
+
+    fn under_clip(&self) -> bool {
+        let (x, y, _) = self.pointer.get();
+        self.clip.get().is_none_or(|clip| clip.contains((x, y)))
     }
 
     fn look_of(&self, state: WidgetState, emphasis: Emphasis) -> ButtonLook {
@@ -472,6 +487,21 @@ impl UiResources {
         emphasis: Emphasis,
         enabled: bool,
     ) -> (bool, ViewRect, Rgba) {
+        self.shaded_box(d, rect, emphasis, enabled, false)
+    }
+
+    fn dimmed_box(&self, d: &mut impl RaylibDraw, rect: Rectangle) -> (bool, ViewRect, Rgba) {
+        self.shaded_box(d, rect, Emphasis::Normal, true, true)
+    }
+
+    fn shaded_box(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: Rectangle,
+        emphasis: Emphasis,
+        enabled: bool,
+        dimmed: bool,
+    ) -> (bool, ViewRect, Rgba) {
         let view = ViewRect {
             x: rect.x as i32,
             y: rect.y as i32,
@@ -492,10 +522,14 @@ impl UiResources {
         if focused && state == WidgetState::Idle {
             state = WidgetState::Hover;
         }
+        if dimmed {
+            state = WidgetState::Disabled;
+        }
         let look = self.look_of(state, emphasis);
         let body = self.paint_box(d, &view, &look);
-        let clicked = live && d.gui_button(rect, "");
+        let clicked = live && d.gui_button(rect, "") && self.under_clip();
         if focused {
+            self.focused_at.set(Some(view));
             self.focus_ring(d, &body);
         }
         (activated || clicked, body, look.text)

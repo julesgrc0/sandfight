@@ -11,7 +11,6 @@ use crate::touch::{PadLayout, PadParts};
 use crate::tutorial::{
     Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon, mission_status,
 };
-use crate::tutorial_layout::TutorialTab;
 use crate::ui::PanelView;
 use sf_game::tutorial::{Course, Goal, Level, Mark, Outcome, PUPIL, Subject};
 use sf_game::{BotLevel, WeaponKind};
@@ -119,10 +118,7 @@ impl App {
             .collect();
         let settings = course.game().settings().clone();
         let source = MatchSource::Course(course);
-        self.tutorial_tab = Some(match subject {
-            Subject::Weapon(weapon) => TutorialTab::Weapons(weapon.category()),
-            Subject::Vehicle(_) => TutorialTab::Vehicles,
-        });
+        self.tutorial_target = Some(Entry::Subject(subject));
         self.new_run(seats, skins, settings, None, Some(source), 0);
         let Some(mut run) = self.run.take() else {
             return;

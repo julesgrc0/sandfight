@@ -2,7 +2,6 @@ use crate::app::{JOIN_TEXT_CAPACITY, NAME_TEXT_CAPACITY};
 use crate::hotseat::{HotSeatBuild, KeptBuild, LocalMatch};
 use crate::screens::Screen;
 use crate::setup::{LocalSetup, MAX_SEATS, MIN_SEATS, Seat};
-use crate::tutorial_layout::TutorialTab;
 use serde::{Deserialize, Serialize};
 use sf_core::StateHasher;
 use sf_game::Game;
@@ -29,7 +28,7 @@ pub struct Kept {
     pub setup: LocalSetup,
     pub join_code: String,
     pub join_name: String,
-    pub tutorial_tab: Option<TutorialTab>,
+    pub tutorial_offset: i32,
     pub build: Option<KeptBuild>,
     pub game: Option<KeptMatch>,
 }
@@ -47,7 +46,7 @@ pub struct Revival {
     pub setup: LocalSetup,
     pub join_code: String,
     pub join_name: String,
-    pub tutorial_tab: Option<TutorialTab>,
+    pub tutorial_offset: i32,
     pub round_summary: Option<(u32, Option<u8>)>,
     pub match_winner: Option<u8>,
     pub play: Play,
@@ -115,7 +114,7 @@ impl Kept {
             setup: self.setup,
             join_code: self.join_code,
             join_name: self.join_name,
-            tutorial_tab: self.tutorial_tab,
+            tutorial_offset: self.tutorial_offset,
             round_summary,
             match_winner,
             play,

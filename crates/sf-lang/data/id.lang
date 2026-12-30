@@ -268,9 +268,6 @@ Pelangi
 Arme
 Senjata
 
-Armes
-Senjata
-
 Attends un peu, {rival} !
 Tunggu saja, {rival}!
 
@@ -2230,15 +2227,6 @@ Kendaraan
 Niveau suivant
 Level berikutnya
 
-Sans contrainte
-Tanpa batasan
-
-1 munition
-1 amunisi
-
-{0} munitions
-{0} amunisi
-
 Monter à bord
 Naik ke kendaraan
 
@@ -2367,3 +2355,6 @@ Seberangi lubang dengan bantuan angin
 
 Détourner la roquette
 Belokkan roket
+
+Une étoile en {0} ouvre ce niveau
+Satu bintang di {0} membuka level ini

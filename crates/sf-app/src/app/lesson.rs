@@ -131,7 +131,7 @@ impl App {
         self.zoom_wheel.reset();
         self.key_pan = PanMotion::default();
         self.stats = FrameStats::new();
-        self.tutorial_tab = Some(TutorialTab::Elements);
+        self.tutorial_target = Some(Entry::Element(element));
         self.lesson = Some(Box::new(LessonRun {
             element,
             workshop,

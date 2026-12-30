@@ -268,9 +268,6 @@ Arc-en-ciel
 Arme
 Оружие
 
-Armes
-Оружие
-
 Attends un peu, {rival} !
 Погоди, {rival}!
 
@@ -2230,15 +2227,6 @@ Véhicules
 Niveau suivant
 Следующий уровень
 
-Sans contrainte
-Без ограничений
-
-1 munition
-1 выстрел
-
-{0} munitions
-Выстрелов: {0}
-
 Monter à bord
 Сядьте в машину
 
@@ -2367,3 +2355,6 @@ Franchir la fosse grâce au souffle
 
 Détourner la roquette
 Отклони ракету
+
+Une étoile en {0} ouvre ce niveau
+Звезда на уровне {0} открывает этот уровень
