@@ -378,13 +378,14 @@ sequenceDiagram
     C->>H: Hello (version, nom, apparence)
     H->>C: Welcome ou Reject, LobbyState, MatchStart
     loop toutes les 45 ms
-        C->>H: Report (accusé, battements, somme)
+        C->>H: Report (accusé, battements, votes, sceaux)
         H->>C: Report
     end
     H->>C: Resync si écart
 ```
 
-- `PROTOCOL_VERSION` vaut 16 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
+- `PROTOCOL_VERSION` vaut 18 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
+- Signalisation `sf-signal` : `--max-per-address` borne les connexions par adresse (64 par défaut, 0 pour désactiver, nécessaire derrière un proxy inverse qui masque les adresses).
 - Deux canaux : fiable (id 0, fragments de 16 000 octets, LZ4) pour salon et réparations ; rapide (id 1, sans ordre) pour le journal.
 - L'hôte reprend l'écriture si celui qui écrit est muet 2 s ou en retard de 900 ticks, et ne la rend pas avant 10 s ; un client sans nouvelle de l'hôte 15 s quitte.
 - Pair muet 900 ms : un seul petit message toutes les 150 ms, car SCTP réduit la fenêtre à un paquet et bloquerait la reprise jusqu'à 15 s.
@@ -395,6 +396,27 @@ sequenceDiagram
 - `LinkProfile` (`crates/sf-net/src/conditions.rs`) décrit latence, gigue, pertes par rafales, désordre, doublons et débit ; tirage par graine, rejouable.
 - Réseau en mémoire (`memory.rs`, `sctp.rs`) : temps virtuel et modèle de SCTP ; une perte retient la voie fiable, la voie rapide partage sa fenêtre.
 - Relais UDP (`rtc/relay.rs`, feature `relay`) : vraies piles WebRTC sur la boucle locale, pour vérifier le modèle ; `cargo xtask net-stress [--real]` joue huit profils (`local`, `bon`, `moyen`, `mauvais`, `un-lent`, `rafales`, `coupure`, `arrivee` : `crates/sf-session/src/stress.rs`).
+
+### Confiance et triche
+
+L'hôte est le seul relais : un joueur modifié peut noyer ou mal former, un hôte modifié peut aussi inventer des coups ou dire deux choses différentes. Trois couches répondent : bornes, garde de débit, confiance signée (`identity.rs`, `chain.rs`, `journal.rs`, `council.rs`, `guard.rs`).
+
+- Bornes : réglages, salon, départ, carte compressée et `Resync` sont refusés hors limites ; `decompress_within` refuse la taille annoncée avant d'allouer.
+- Garde de l'hôte, un par pair, avant décodage : 600 messages puis 150 par seconde, 4 Mo puis 512 Ko par seconde, discussion 5 puis 1 par seconde. Fautes en points (mal formé 10, inattendu 5, débit 1, faux 50), 2 oubliés par seconde, exclusion à 100 ; un pair sans `Hello` valable est coupé après 10 s.
+- Garde du client sur l'hôte : seaux quatre fois plus grands, discussion de sept joueurs relayés (35 puis 7 par seconde). Une absence (onglet en arrière-plan) est créditée.
+- Identité : une clé ed25519 tirée pour chaque session ; un `Hello` dont la clé est prise ou invalide est refusé, et sans aléa du système la partie en ligne échoue.
+- Sceau : l'auteur de battements signe l'empreinte enchaînée du journal jusqu'au dernier. L'hôte n'écrit rien sans ce sceau, un client ne joue que ce qui est prouvé. Sceau faux, ou rien de prouvé pendant 300 ticks : la partie du client s'arrête.
+- Vote : chaque pair signe la somme de l'état toutes les 60 ticks, à une position du journal, avec l'écho du dernier vote de l'hôte. Deux sommes de l'hôte pour une position, une majorité des présents contre lui ou un troisième désaccord arrêtent la partie ; un désaccord isolé se répare par `Resync`.
+- Code de table : six caractères tirés des réglages, de la graine, de la carte et des clés, affichés au menu de pause. Des joueurs qui lisent des codes différents ne sont pas à la même table.
+
+Ce qui n'est pas couvert :
+
+- l'hôte choisit la graine et connaît donc le vent à venir ;
+- l'hôte peut retenir des messages, des votes ou exclure un joueur ; s'il n'envoie plus que des signes de vie vides, la partie du client se fige sans alerte ;
+- les clés ne prouvent pas qui est derrière : l'hôte peut occuper des sièges avec les siennes, qui pèsent dans la majorité, et seule la comparaison des codes révèle un échange de clés ;
+- à deux joueurs il n'y a pas de majorité : un désaccord répété arrête la partie sans désigner de coupable ;
+- un joueur parti pendant la construction reste compté parmi les présents, la majorité est plus dure à atteindre ;
+- un robot de visée reste indétectable, il n'envoie que des commandes permises.
 
 ## Jeu à proximité (Bluetooth)
 
