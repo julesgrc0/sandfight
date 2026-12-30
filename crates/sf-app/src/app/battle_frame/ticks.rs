@@ -76,7 +76,10 @@ impl App {
             }
             let hum = run.vehicle_hum.observe(source.game()?);
             if let Some(audio) = &self.audio {
-                let voiced = cues_for_tick(&events, source.game()?.vehicles());
+                let voiced = {
+                    let game = source.game()?;
+                    cues_for_tick(&events, game.vehicles(), game.buildings())
+                };
                 for cue in run.gun_rattle.spaced(voiced, tick).into_iter().chain(hum) {
                     audio.play(cue);
                 }

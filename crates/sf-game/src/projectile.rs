@@ -3,9 +3,9 @@ use crate::path::line_walk;
 use crate::tuning::{
     GIRDER_MAX_FLIGHT_TICKS, GIRDER_MIN_FLIGHT_TICKS, GIRDER_THROW_SPEED, GIRDER_UNFOLD_TICKS,
     GRAVITY, GRENADE_RESTITUTION, HOMING_FREE_TICKS, HOMING_GUIDED_TICKS, HOMING_SPEED,
-    HOMING_TURN_DEGREES, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS, REST_SPEED,
-    SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, STAIRS_UNFOLD_TICKS, WIND_ACCEL_PER_UNIT,
-    WIND_MACHINE_SHOVE,
+    HOMING_TURN_DEGREES, INTERCEPT_SLOWDOWN, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED,
+    PROJECTILE_MAX_TICKS, REST_SPEED, SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED,
+    STAIRS_UNFOLD_TICKS, WIND_ACCEL_PER_UNIT, WIND_MACHINE_SHOVE,
 };
 use crate::unit::Unit;
 use crate::vehicle::Vehicle;
@@ -218,13 +218,18 @@ pub(crate) fn step_projectile_among(
             return ProjectileStep::Impact(projectile.pos.floor());
         }
     }
-    fly(projectile, wind);
-    blow(
-        projectile,
-        gust_at(buildings, world, projectile.pos.floor()),
-    );
+    let stride = if projectile.hunted.is_some() {
+        projectile.vel.scale(Fx::from_ratio(1, INTERCEPT_SLOWDOWN))
+    } else {
+        fly(projectile, wind);
+        blow(
+            projectile,
+            gust_at(buildings, world, projectile.pos.floor()),
+        );
+        projectile.vel
+    };
     let start = projectile.pos.floor();
-    let target = (projectile.pos + projectile.vel).floor();
+    let target = (projectile.pos + stride).floor();
     let mut last = start;
     for cell in line_walk(start, target) {
         if cell.x < 0 || cell.x >= world.width() {
@@ -251,7 +256,7 @@ pub(crate) fn step_projectile_among(
         }
         last = cell;
     }
-    projectile.pos += projectile.vel;
+    projectile.pos += stride;
     ProjectileStep::Flying
 }
 
