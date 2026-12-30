@@ -83,28 +83,28 @@ kGHkkkHk
 .kk...k.
 
 sprite weapon_sand_bomb 10 10 1
-..kskkdk..
-...ksdk...
-..kqqqqk..
-.ksskkdBk.
-ksBssfdddk
-ksssddddfk
-ksdBfddeek
-kddddeefek
-.kdfeeeek.
-..kkeekk..
+..kk..kk..
+.ksskkssk.
+..kssssk..
+...kffk...
+..kssddk..
+.kswddddk.
+ksdwdddeek
+kdddddeeek
+.kdddeeek.
+..kkkkkk..
 
 sprite weapon_water_bomb 10 10 1
-..kkkkkk..
-.kuuuuuvk.
-.kuwwvvvk.
-kuuuvvvvvk
-kuuvvvvxxk
-kuuvvvuxxk
-kvvuvxxxxk
-.kvvkkxxk.
-..kkvxkk..
-...kxkxk..
+....kk....
+...kxxk...
+...kuvk...
+..kuuuvk..
+.kuwwuuvk.
+.kuwuuvvk.
+.kuuuuvvk.
+.kvvvvvxk.
+..kvvvxk..
+...kkkk...
 
 sprite weapon_teleporter 10 10 1
 ..........
@@ -119,44 +119,44 @@ kookkkkook
 .kkkkkkkk.
 
 sprite weapon_lava_cocktail 8 12 1
-.....l..
-..kkkz..
-.kwuzwz.
-.kwuzyz.
-.kwuvk..
-.kkkkk..
-.kwwwuk.
-.kwyyyk.
-.kyzzlk.
-.kzzwlk.
+...y....
+..yzy...
+...lk...
+..kssk..
+..kuuk..
+..kuvk..
+.kuuuvk.
+kuwuuvvk
+kzzzzzlk
+kyzzzllk
+.kzzllk.
 ..kkkk..
-........
 
 sprite weapon_acid_flask 8 12 1
 ...kk...
-..kcck..
-...kk...
-..kwnk..
-..kkkk..
-.kwmmnk.
-.kbbGGk.
-kbbGGGHk
-kbGwGHHk
-kGGGHHHk
-.kGHHHk.
-..kkkk..
+..kppk..
+..kuuk..
+..kwuk..
+..kuuk..
+.kuuuuk.
+.kuuuuk.
+kuuuuuuk
+kbwGGHHk
+bbGGGHHH
+bbGGGHHH
+kkkkkkkk
 
 sprite weapon_rock_wall 12 10 1
+...kkkkkk...
+..kgwwgggk..
+..kghhhhik..
+..kiiiiiik..
 .kkkkkkkkkk.
-kjggggggjggk
-kjwhhghhjwhk
-kjhhihhhjhhi
-kjiiiiiijiik
-kgggjggggggk
-khhhjwhhghhk
-khhhjhhihhhk
-kiiijiiiiiik
-.kkkkkkkkkk.
+kggggkgggggk
+kghhikghhhik
+kghhikghhhik
+kiiiikiiiiik
+.kkkk.kkkkk.
 
 sprite weapon_grapple 14 10 1
 ..........kk..
@@ -307,18 +307,18 @@ kqykksyyzzk.
 ....kkkk....
 
 sprite weapon_napalm 12 12 1
-...k....k...
-..knkkkknk..
-..knmmmmnk..
-..kzlllltk..
-..kzlllltk..
-..kyyyyyyk..
-..kzlllltk..
-..kzlllltk..
-..kyyyyyyk..
-..kzlllltk..
-..kzlllltk..
-...kkkkkk...
+..kkkkk.kk..
+.kRRRRRkmmk.
+.kRkkRRkook.
+.kRRRRRRTTk.
+.kwTRRTRTTk.
+.kwRTTRRTTk.
+.kRRTTRRTTk.
+.kRTRRTRTTk.
+.kRRRRRRTTk.
+.kTTTTTTTTk.
+..kkkkkkkk..
+............
 
 sprite weapon_sheep 16 12 1
 ....kRRk........
