@@ -11,20 +11,44 @@ use sf_game::mapgen::generate_scene;
 use sf_game::{
     BuildCanvas, Buttons, Command, Game, GameEvent, GameSettings, TerrainMode, TickInput,
 };
-use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress};
+use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress, decompress_within};
 use sf_profile::Name;
 use sf_sim::World;
 
 const LEAD_LIMIT: u64 = 120;
+const MAX_PLAYERS: u8 = 8;
+const MIN_MATCH_PLAYERS: u8 = 2;
+const HIGHEST_POSITION: u64 = u64::MAX / 2;
+
+fn map_limit(width: i32, height: i32) -> usize {
+    1 + 2 * width as usize * height as usize
+}
 
 fn drawn_world(settings: &GameSettings, map: &[u8], seed: u64) -> Option<World> {
     let (width, height) = settings.grid_size();
     let mut world = World::new(width, height, seed);
-    world
-        .decode_materials(world.bounds(), &decompress(map).ok()?)
-        .ok()?;
+    let materials = decompress_within(map, map_limit(width, height)).ok()?;
+    world.decode_materials(world.bounds(), &materials).ok()?;
     world.wake_all();
     Some(world)
+}
+
+fn makes_a_lobby(players: &[LobbyPlayer]) -> bool {
+    let mut taken = 0u8;
+    (1..=usize::from(MAX_PLAYERS)).contains(&players.len())
+        && players.iter().all(|player| {
+            let fresh = player.index < MAX_PLAYERS && taken & (1 << player.index) == 0;
+            if fresh {
+                taken |= 1 << player.index;
+            }
+            fresh && sanitize_name(&player.name) == player.name
+        })
+}
+
+fn same_table(loaded: &Game, current: &Game) -> bool {
+    loaded.settings() == current.settings()
+        && loaded.player_count() == current.player_count()
+        && loaded.world().bounds() == current.world().bounds()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +79,7 @@ pub struct ClientSession<T: Transport> {
     link: Link,
     astray: bool,
     check: Option<(u64, u64)>,
+    host_played: u64,
     departed: Vec<u8>,
     events: Vec<TransportEvent>,
     chat: Vec<(u8, String)>,
@@ -80,6 +105,7 @@ impl<T: Transport> ClientSession<T> {
             link: Link::new(0, 0, 0),
             astray: false,
             check: None,
+            host_played: 0,
             departed: Vec::new(),
             events: Vec::new(),
             chat: Vec::new(),
@@ -161,7 +187,7 @@ impl<T: Transport> ClientSession<T> {
             return;
         }
         self.link.mark_sent(self.now_ms, end);
-        timeline.forget_before(self.link.agreed());
+        timeline.forget_before(self.link.agreed().min(self.host_played));
         let report = timeline.report(&self.link, self.check.take(), self.now_ms);
         self.send_fast(&Message::Report(report));
     }
@@ -173,6 +199,7 @@ impl<T: Transport> ClientSession<T> {
         let Some(timeline) = &mut self.timeline else {
             return;
         };
+        self.host_played = self.host_played.max(report.played);
         match timeline.merge(report.first, &report.runs) {
             Merge::Agreed(upto) => {
                 self.link.agree(upto);
@@ -250,17 +277,29 @@ impl<T: Transport> ClientSession<T> {
     }
 
     fn load_resync(&mut self, epoch: u32, seq: u64, writer: u8, seed: u64, state: &[u8]) {
-        let loaded = self
-            .game()
-            .and_then(|game| delta::rebuild(&decompress(state).ok()?, &game.map_from(seed)))
+        let (Some(current), Some(index)) = (&self.timeline, self.index) else {
+            return self.fail("resynchronisation hors partie");
+        };
+        if usize::from(writer) >= current.game().player_count()
+            || !(current.base()..=HIGHEST_POSITION).contains(&seq)
+        {
+            return self.fail("resynchronisation hors limites");
+        }
+        let loaded = decompress(state)
+            .ok()
+            .and_then(|delta| delta::rebuild(&delta, &current.game().map_from(seed)))
             .and_then(|state| Game::load(&state).ok());
-        let (Some(game), Some(index)) = (loaded, self.index) else {
+        let Some(game) = loaded else {
             return self.fail("resynchronisation illisible");
         };
+        if !same_table(&game, current.game()) {
+            return self.fail("resynchronisation incompatible");
+        }
         let departed = self.departed.clone();
         self.timeline = Some(Timeline::new(game, index, seq, writer, departed));
         self.link = Link::new(epoch, seq, self.now_ms);
         self.check = None;
+        self.host_played = seq;
         self.astray = false;
         self.resynced = true;
     }
@@ -379,8 +418,14 @@ impl<T: Transport> ClientSession<T> {
                 self.phase = ClientPhase::Rejected(reason);
             }
             (ClientPhase::Lobby, Message::LobbyState { settings, players }) => {
-                self.settings = Some(settings);
-                self.players = players;
+                if settings != settings.sanitized() {
+                    self.fail("réglages hors limites");
+                } else if makes_a_lobby(&players) {
+                    self.settings = Some(settings);
+                    self.players = players;
+                } else {
+                    log::warn!("salon incohérent ignoré");
+                }
             }
             (
                 ClientPhase::Lobby,
@@ -419,19 +464,30 @@ impl<T: Transport> ClientSession<T> {
             (ClientPhase::Playing, Message::Ping { nonce }) => {
                 self.send_fast(&Message::Pong { nonce });
             }
-            (ClientPhase::Playing, Message::Departed { player }) => {
-                self.departed.push(player);
-                if let Some(timeline) = &mut self.timeline {
-                    timeline.mark_departed(player);
-                }
-            }
-            (_, Message::Chat { from, text }) => {
-                let text = sanitize_chat(&text);
-                if !text.is_empty() {
-                    self.chat.push((from, text));
-                }
-            }
+            (ClientPhase::Playing, Message::Departed { player }) => self.mark_departed(player),
+            (_, Message::Chat { from, text }) => self.hear_chat(from, &text),
             (_, other) => log::warn!("message inattendu de l'hôte: {other:?}"),
+        }
+    }
+
+    fn is_another_player(&self, index: u8) -> bool {
+        self.index != Some(index) && self.players.iter().any(|player| player.index == index)
+    }
+
+    fn mark_departed(&mut self, player: u8) {
+        if !self.is_another_player(player) || self.departed.contains(&player) {
+            return;
+        }
+        self.departed.push(player);
+        if let Some(timeline) = &mut self.timeline {
+            timeline.mark_departed(player);
+        }
+    }
+
+    fn hear_chat(&mut self, from: u8, text: &str) {
+        let text = sanitize_chat(text);
+        if self.is_another_player(from) && !text.is_empty() {
+            self.chat.push((from, text));
         }
     }
 
@@ -443,9 +499,12 @@ impl<T: Transport> ClientSession<T> {
         seconds: u32,
         seed: u64,
     ) {
-        if index >= player_count {
-            log::warn!("indice de joueur invalide: {index} sur {player_count}");
-            return;
+        if settings != settings.sanitized()
+            || seconds != settings.build_seconds
+            || !(MIN_MATCH_PLAYERS..=settings.max_players).contains(&player_count)
+            || index >= player_count
+        {
+            return self.fail("construction hors limites");
         }
         self.canvas = Some(BuildCanvas::new(
             &settings,
@@ -465,7 +524,9 @@ impl<T: Transport> ClientSession<T> {
         let Some(settings) = self.settings.clone() else {
             return self.fail("réglages manquants au début du match");
         };
-        if index >= player_count || player_count > settings.max_players {
+        if index >= player_count
+            || !(MIN_MATCH_PLAYERS..=settings.max_players).contains(&player_count)
+        {
             return self.fail("numéro de joueur invalide");
         }
         let players = usize::from(player_count);
@@ -490,5 +551,37 @@ impl<T: Transport> ClientSession<T> {
     fn fail(&mut self, reason: &str) {
         log::warn!("{reason}");
         self.phase = ClientPhase::Over;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_net::{MemoryNetwork, MemoryTransport};
+
+    fn second_player() -> ClientSession<MemoryTransport> {
+        let network = MemoryNetwork::new(1);
+        let _host = network.host();
+        let mut client = ClientSession::new(network.join(), "Zoé");
+        client.index = Some(1);
+        client.players = (0..3)
+            .map(|index| LobbyPlayer {
+                peer: u16::from(index),
+                index,
+                name: "Zoé".to_string(),
+                skin: [0; SKIN_BYTES],
+            })
+            .collect();
+        client.phase = ClientPhase::Playing;
+        client
+    }
+
+    #[test]
+    fn only_another_known_player_departs_and_only_once() {
+        let mut client = second_player();
+        for player in [1, 9, 2, 2, 0, 2] {
+            client.handle_message(HOST, Message::Departed { player });
+        }
+        assert_eq!(client.departed, [2, 0]);
     }
 }

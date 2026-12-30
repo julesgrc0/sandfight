@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 use sf_net::{
     FRAGMENT_HEADER, Fragmenter, MAX_PACKET, Reassembler, WireError, compress, decompress,
+    decompress_within,
 };
 
 fn fragment_packet(id: u32, index: u16, count: u16, chunk: &[u8]) -> Vec<u8> {
@@ -180,4 +181,21 @@ proptest! {
         let _ = reassembler.push(&data);
         let _ = decompress(&data);
     }
+}
+
+#[test]
+fn an_announced_size_beyond_the_limit_is_refused_before_allocating() {
+    let announced = 60 * 1024 * 1024u32;
+    let mut forged = vec![1];
+    forged.extend_from_slice(&announced.to_le_bytes());
+    forged.resize(20, 0);
+    assert_eq!(
+        decompress_within(&forged, 1024 * 1024),
+        Err(WireError::TooLarge(announced as usize))
+    );
+    assert_eq!(
+        decompress_within(&[0, 1, 2, 3], 2),
+        Err(WireError::TooLarge(3))
+    );
+    assert_eq!(decompress_within(&[0, 1, 2, 3], 3), Ok(vec![1, 2, 3]));
 }

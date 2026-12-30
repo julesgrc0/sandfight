@@ -165,6 +165,9 @@ fn names_are_sanitized() {
     assert_eq!(sanitize_name(""), "Joueur");
     assert_eq!(sanitize_name("<>"), "Joueur");
     assert_eq!(sanitize_name("Jean-Luc_2 ç"), "Jean-Luc_2 ç");
+    let cut = sanitize_name("abcdefghijklmno pq");
+    assert_eq!(cut, "abcdefghijklmno");
+    assert_eq!(sanitize_name(&cut), cut);
 }
 
 #[test]

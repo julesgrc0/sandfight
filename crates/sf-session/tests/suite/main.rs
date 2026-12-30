@@ -4,6 +4,7 @@ mod departures;
 mod failure;
 mod generated;
 mod handover;
+mod hostile_host;
 mod lobby;
 mod lockstep;
 mod nearby;

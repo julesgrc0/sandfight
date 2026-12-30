@@ -40,4 +40,5 @@ pub use signaling::{
 pub use transport::{HOST, PeerId, Transport, TransportEvent};
 pub use wire::{
     FRAGMENT_HEADER, Fragmenter, MAX_PACKET, Reassembler, WireError, compress, decompress,
+    decompress_within,
 };

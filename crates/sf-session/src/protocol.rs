@@ -137,11 +137,12 @@ fn is_name_char(c: char) -> bool {
 
 pub fn sanitize_name(raw: &str) -> String {
     let kept: String = raw.chars().filter(|&c| is_name_char(c)).collect();
-    let name: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
+    let cut: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
+    let name = cut.trim_end();
     if name.is_empty() {
         DEFAULT_NAME.to_string()
     } else {
-        name
+        name.to_string()
     }
 }
 
