@@ -1499,9 +1499,9 @@ impl Bot {
     fn drill_buttons(&self, game: &Game) -> Buttons {
         if !self.turn.tunneling {
             return if self.turn.drill_ticks <= BOT_DRILL_TICKS {
-                Buttons::DOWN
+                Buttons::DOWN | Buttons::FIRE
             } else {
-                Buttons::FIRE
+                Buttons::empty()
             };
         }
         let Some(unit) = active_unit(game) else {
@@ -1511,11 +1511,13 @@ impl Bot {
             return Buttons::empty();
         }
         if game.phase_ticks_left() <= TUNNEL_REST_TICKS {
-            return Buttons::FIRE;
+            return Buttons::empty();
         }
         Environment::new(game, game.world())
             .tunnel_heading(unit)
-            .map_or(Buttons::FIRE, heading_buttons)
+            .map_or(Buttons::empty(), |heading| {
+                heading_buttons(heading) | Buttons::FIRE
+            })
     }
 
     fn plan_retreat(&self, game: &Game, sheep_fuse: Option<u32>) -> Vec<Buttons> {

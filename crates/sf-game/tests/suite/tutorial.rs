@@ -186,7 +186,9 @@ fn the_drill_opens_the_way_to_the_cave() {
     let mut pupil = Pupil::facing(WeaponKind::Drill);
     pupil.walk_to(340);
     pupil.fire();
-    pupil.until(Buttons::DOWN, |course| course.outcome().is_some());
+    pupil.until(Buttons::FIRE | Buttons::DOWN, |course| {
+        course.outcome().is_some()
+    });
     pupil.wins();
 }
 

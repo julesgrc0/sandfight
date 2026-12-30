@@ -4,23 +4,23 @@ use crate::battle_view::{
 use crate::draw_stats;
 use crate::interp::pixel_offset;
 use crate::parachute::{sway, sway_ticks};
+use crate::shot_fx::{Muzzle, vehicle_muzzle};
 use crate::sprite_atlas::Sprite;
 use crate::ui::UiResources;
+use crate::vehicle_rest::{Rest, ground_rest};
 use raylib::prelude::*;
 use sf_assets::skin::HEAD_ROOM;
 use sf_assets::{SpriteId, Team};
-use sf_core::IRect;
+use sf_game::tuning::TURRET_ROW;
 use sf_game::{
     Facing, Game, GameEvent, Phase, SHELL_RADIUS, Unit, Vehicle, VehicleKind, VehicleMotion,
 };
-use sf_sim::{Material, World};
+use sf_sim::World;
 
 pub const LEAN_MAX_DEGREES: f32 = 25.0;
 pub const HELICOPTER_LEAN_DEGREES: f32 = 12.0;
 pub const SMOKE_BELOW_HP: i32 = 40;
 const HELICOPTER_LEAN_SPEED: f32 = 1.8;
-const LEAN_END_COLUMNS: i32 = 4;
-const LEAN_REACH: i32 = 12;
 const ROTOR_TICKS: u64 = 3;
 const LIGHT_TICKS: u64 = 24;
 const TANK_TURRET_TOP: i32 = -16;
@@ -46,23 +46,71 @@ const SMOKE_TICKS: u64 = 36;
 const SMOKE_RISE_CELLS: f32 = 10.0;
 const DAMAGE_RISE_CELLS: i32 = 7;
 
-pub fn tank_lean(world: &World, rect: IRect) -> f32 {
-    let floor = rect.max_y + 1;
-    let surface = |x: i32| {
-        (floor..floor + LEAN_REACH)
-            .find(|&y| world.is_blocking(x, y) && world.material(x, y) != Material::Leaves)
-            .unwrap_or(floor + LEAN_REACH)
+pub fn resting_target(world: &World, vehicle: &Vehicle) -> Rest {
+    match (vehicle.kind, vehicle.motion) {
+        (VehicleKind::Tank, VehicleMotion::Grounded) => {
+            ground_rest(world, vehicle.rect(), LEAN_MAX_DEGREES)
+        }
+        (VehicleKind::Helicopter, VehicleMotion::Grounded) => {
+            ground_rest(world, vehicle.rect(), HELICOPTER_LEAN_DEGREES)
+        }
+        (VehicleKind::Helicopter, VehicleMotion::Flying) => Rest {
+            lean: helicopter_lean(vehicle.vel.x.to_f32()),
+            sink: 0.0,
+        },
+        _ => Rest::default(),
+    }
+}
+
+pub fn shown_muzzle(vehicle: &Vehicle, rest: Rest, recoil: f32) -> Muzzle {
+    let rect = vehicle.rect();
+    let rig = placed_rig(
+        vehicle,
+        (rect.min_x as f32, rect.min_y as f32),
+        1.0,
+        rest,
+        recoil,
+    );
+    let upright = Rig {
+        mirrored: false,
+        ..rig
     };
-    let under = |from: i32| {
-        let rows: i32 = (from..from + LEAN_END_COLUMNS).map(surface).sum();
-        rows as f32 / LEAN_END_COLUMNS as f32
+    let sim = vehicle.muzzle();
+    let turret = (vehicle.center().x, rect.min_y + TURRET_ROW);
+    let (dx, dy) = ((sim.x - turret.0) as f32, (sim.y - turret.1) as f32);
+    let (mount_x, mount_y) = cells(TANK_BARREL_MOUNT);
+    let tip = upright.point((mount_x + dx, mount_y + dy));
+    let mut muzzle = vehicle_muzzle(vehicle);
+    let (sin, cos) = rest.lean.to_radians().sin_cos();
+    let (x, y) = muzzle.aim;
+    muzzle.at = (tip.x, tip.y);
+    muzzle.aim = (x * cos - y * sin, x * sin + y * cos);
+    muzzle
+}
+
+fn placed_rig(
+    vehicle: &Vehicle,
+    (left, top): (f32, f32),
+    zoom: f32,
+    rest: Rest,
+    recoil: f32,
+) -> Rig {
+    let (width, height) = vehicle.kind.size();
+    let drop = match vehicle.kind {
+        VehicleKind::Tank => height as f32,
+        VehicleKind::Helicopter => height as f32 / 2.0,
     };
-    let right_end = rect.max_x + 1 - LEAN_END_COLUMNS;
-    let drop = under(right_end) - under(rect.min_x);
-    let span = (right_end - rect.min_x) as f32;
-    drop.atan2(span)
-        .to_degrees()
-        .clamp(-LEAN_MAX_DEGREES, LEAN_MAX_DEGREES)
+    let mirrored = vehicle.facing == Facing::Left;
+    let kick = if mirrored { recoil } else { -recoil };
+    Rig {
+        pivot: Vector2::new(
+            left + ((width / 2) as f32 + kick) * zoom,
+            top + (drop + rest.sink) * zoom,
+        ),
+        zoom,
+        lean: rest.lean,
+        mirrored,
+    }
 }
 
 pub fn helicopter_lean(speed: f32) -> f32 {
@@ -337,19 +385,19 @@ impl BattleView {
             });
             let ahead = pixel_offset(lead, zoom);
             let base = to_screen((rect.min_x, rect.min_y));
-            let origin = (base.0 + ahead.0, base.1 + ahead.1);
-            let mirrored = vehicle.facing == Facing::Left;
-            let mut rig = rig_of(vehicle.kind, origin, zoom);
-            rig.mirrored = mirrored;
-            rig.lean = match (vehicle.kind, vehicle.motion) {
-                (VehicleKind::Tank, VehicleMotion::Grounded) => tank_lean(game.world(), rect),
-                (VehicleKind::Helicopter, VehicleMotion::Flying) => {
-                    helicopter_lean(vehicle.vel.x.to_f32())
-                }
-                _ => 0.0,
-            };
-            let recoil = frame.effects.recoil_of(vehicle.id) * zoom;
-            rig.pivot.x += if mirrored { recoil } else { -recoil };
+            let level = (base.0 + ahead.0, base.1 + ahead.1);
+            let rest = frame
+                .effects
+                .rest_of(vehicle.id)
+                .unwrap_or_else(|| resting_target(game.world(), vehicle));
+            let rig = placed_rig(
+                vehicle,
+                (level.0 as f32, level.1 as f32),
+                zoom,
+                rest,
+                frame.effects.recoil_of(vehicle.id),
+            );
+            let origin = (level.0, level.1 + (rest.sink * zoom).round() as i32);
             let pose = Pose {
                 team: vehicle_team(vehicle, game.units(), self.teams()),
                 aim_degrees: vehicle.aim_tenths as f32 / 10.0,
@@ -427,34 +475,32 @@ impl BattleView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_core::IRect;
-    use sf_sim::{Material, World};
-
-    fn ground(surface: impl Fn(i32) -> i32) -> World {
-        let mut world = World::new(120, 100, 1);
-        for x in 0..120 {
-            for y in surface(x)..100 {
-                world.place(x, y, Material::Rock);
-            }
-        }
-        world
-    }
-
-    fn standing(bottom: i32) -> IRect {
-        IRect::from_pos_size(40, bottom - 12, 24, 13)
-    }
-
     #[test]
-    fn the_tank_leans_with_the_ground() {
-        let flat = ground(|_| 60);
-        assert_eq!(tank_lean(&flat, standing(59)), 0.0);
-        let rising = ground(|x| 60 - (x - 52) / 4);
-        let up = tank_lean(&rising, standing(56));
-        assert!(up < -10.0 && up > -18.0, "{up}");
-        let sinking = ground(|x| 60 + (x - 52) / 4);
-        assert_eq!(tank_lean(&sinking, standing(56)), -up);
-        let cliff = ground(|x| 60 - (x - 52).max(-4));
-        assert_eq!(tank_lean(&cliff, standing(51)), -LEAN_MAX_DEGREES);
+    fn the_cannon_flashes_at_the_end_of_the_barrel_as_shown() {
+        let mut game = crate::test_game::game_in_action();
+        game.spawn_vehicle(VehicleKind::Tank, sf_core::IVec2 { x: 60, y: 40 });
+        let mut tank = game.vehicles()[0].clone();
+        for facing in [Facing::Right, Facing::Left] {
+            tank.facing = facing;
+            let level = shown_muzzle(&tank, Rest::default(), 0.0);
+            assert!((level.at.0 - tank.muzzle().x as f32).abs() < 0.01);
+            assert!((level.at.1 - tank.muzzle().y as f32).abs() < 0.01);
+            assert_eq!(level.aim, vehicle_muzzle(&tank).aim);
+            let sunk = Rest {
+                lean: 0.0,
+                sink: 3.0,
+            };
+            assert_eq!(shown_muzzle(&tank, sunk, 0.0).at.1, level.at.1 + 3.0);
+        }
+        tank.facing = Facing::Right;
+        let level = shown_muzzle(&tank, Rest::default(), 0.0);
+        let tipped = Rest {
+            lean: 20.0,
+            sink: 0.0,
+        };
+        let down = shown_muzzle(&tank, tipped, 0.0);
+        assert!(down.at.1 > level.at.1 + 2.0, "{:?} {:?}", down.at, level.at);
+        assert!(down.aim.1 > level.aim.1);
     }
 
     #[test]

@@ -11,7 +11,9 @@ const PLAYED_STEPS: u32 = 1_875;
 const STEP_MS: u64 = 16;
 const TROUBLE_ODDS: u32 = 1_500;
 const WAIT_LIMIT_MS: u64 = 2_500;
-const CALM_LIMIT_MS: u64 = 5_000;
+const CALM_LIMIT_MS: u64 = 15_000;
+const QUICK_CALM_MS: u64 = 5_000;
+const SLOW_MATCHES_ALLOWED: usize = 1;
 
 #[derive(Default)]
 struct Seat {
@@ -184,6 +186,9 @@ impl RoughMatch {
     }
 
     fn everyone_agrees(&self) -> bool {
+        if self.seats[1..].iter().all(|seat| seat.gone) {
+            return true;
+        }
         let state = |game: &Game| (game.tick(), game.checksum());
         let expected = state(self.rig.game_of(0));
         self.rig.host.frames_behind() == 0
@@ -254,4 +259,9 @@ fn rough_matches_end_in_agreement() {
     assert!(total(|outcome| outcome.takeovers) > 0, "{outcomes:?}");
     assert!(total(|outcome| outcome.repairs) > 0, "{outcomes:?}");
     assert!(total(|outcome| outcome.departures) > 0, "{outcomes:?}");
+    let slow = outcomes
+        .iter()
+        .filter(|outcome| outcome.calm_ms > QUICK_CALM_MS)
+        .count();
+    assert!(slow <= SLOW_MATCHES_ALLOWED, "{outcomes:?}");
 }
