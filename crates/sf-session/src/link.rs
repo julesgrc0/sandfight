@@ -9,6 +9,7 @@ const RETURN_LAG: u64 = 60;
 const KEPT_BEATS: u64 = 900;
 const KEPT_WHILE_RESTORING: u64 = 3_600;
 const RESTORE_EVERY_MS: u64 = 1_000;
+const VOTE_REPAIR_EVERY_MS: u64 = 2_000;
 const LONGEST_UPDATE_GAP_MS: u64 = 1_000;
 
 pub(crate) fn absence_ms(last_update_ms: u64, now_ms: u64) -> u64 {
@@ -66,6 +67,11 @@ impl Link {
             .is_none_or(|at| now_ms.saturating_sub(at) >= RESTORE_EVERY_MS)
     }
 
+    pub(crate) fn may_repair_a_vote(&self, now_ms: u64) -> bool {
+        self.restored_ms
+            .is_none_or(|at| now_ms.saturating_sub(at) >= VOTE_REPAIR_EVERY_MS)
+    }
+
     pub(crate) fn epoch(&self) -> u32 {
         self.epoch
     }
@@ -110,12 +116,12 @@ impl Link {
         self.urgent = true;
     }
 
-    pub(crate) fn claim(&mut self, tick: u64, checksum: u64) {
-        self.claim = Some((tick, checksum));
+    pub(crate) fn claim(&mut self, at: u64, checksum: u64) {
+        self.claim = Some((at, checksum));
     }
 
-    pub(crate) fn due_claim(&mut self, tick: u64) -> Option<(u64, u64)> {
-        self.claim.take_if(|(claimed, _)| *claimed < tick)
+    pub(crate) fn due_claim(&mut self, played: u64) -> Option<(u64, u64)> {
+        self.claim.take_if(|(claimed, _)| *claimed <= played)
     }
 
     pub(crate) fn is_reachable(&self, now_ms: u64) -> bool {
@@ -308,12 +314,21 @@ mod tests {
     }
 
     #[test]
-    fn a_claim_waits_until_its_tick_is_played() {
+    fn a_claim_waits_until_its_position_is_played() {
         let mut link = new_link();
         link.claim(60, 9);
+        assert_eq!(link.due_claim(59), None);
+        assert_eq!(link.due_claim(60), Some((60, 9)));
         assert_eq!(link.due_claim(60), None);
-        assert_eq!(link.due_claim(61), Some((60, 9)));
-        assert_eq!(link.due_claim(61), None);
+    }
+
+    #[test]
+    fn repairs_asked_by_a_vote_wait_two_seconds() {
+        let mut link = new_link();
+        assert!(link.may_repair_a_vote(0));
+        link.restore(10, 5_000);
+        assert!(!link.may_repair_a_vote(6_999));
+        assert!(link.may_repair_a_vote(7_000));
     }
 
     #[test]

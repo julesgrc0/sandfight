@@ -1,5 +1,5 @@
 use super::*;
-use sf_lang::tr;
+use sf_lang::{fill, tr};
 
 impl App {
     pub(super) fn dispatch(&mut self, event: ScreenEvent) {
@@ -663,11 +663,21 @@ impl App {
         };
         buttons.push(MenuButton::new(tr(quit)).icon(Icon::LogOut));
         events.push(ScreenEvent::Abandon);
+        let note = self
+            .run
+            .as_ref()
+            .and_then(|run| run.source.as_ref())
+            .and_then(MatchSource::table_code)
+            .map(|code| fill(tr("Code de table : {0}"), &[&code]));
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let clicked = self
-            .ui
-            .draw_buttons(&mut d, screen, scale, tr("Pause"), &buttons);
+        let title = tr("Pause");
+        let clicked = match &note {
+            Some(note) => self
+                .ui
+                .draw_noted_menu(&mut d, screen, scale, title, note, &buttons),
+            None => self.ui.draw_buttons(&mut d, screen, scale, title, &buttons),
+        };
         draw_veil(&mut d, screen, veil);
         drop(d);
         let chosen = clicked.and_then(|index| events.get(index).cloned());

@@ -27,6 +27,13 @@ impl MatchSource {
         }
     }
 
+    pub fn table_code(&self) -> Option<String> {
+        match self {
+            MatchSource::Online(online) => online.table_code(),
+            MatchSource::Local(_) | MatchSource::Course(_) => None,
+        }
+    }
+
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
         match self {
             MatchSource::Local(local) => local.game_mut().drain_events(),

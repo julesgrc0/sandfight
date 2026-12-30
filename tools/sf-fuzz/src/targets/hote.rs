@@ -1,8 +1,8 @@
-use super::recording::{session, small_settings};
+use super::recording::{HOST_SEED, TABLE_SEED, session, small_settings};
 use super::{kind, label, pack, unpack};
 use crate::engine::Target;
 use sf_net::{HOST, MemoryNetwork, MemoryTransport, Transport};
-use sf_session::HostSession;
+use sf_session::{HostSession, Identity};
 
 const STEP_MS: u64 = 16;
 const FAST_LIMIT: usize = 1163;
@@ -42,7 +42,8 @@ fn pump(
 fn run(input: &[u8]) -> u64 {
     let (flags, messages) = unpack(input);
     let network = MemoryNetwork::new(5);
-    let mut host = HostSession::new(network.host(), small_settings(), "Hote", 9);
+    let mut host = HostSession::new(network.host(), small_settings(), "Hote", TABLE_SEED)
+        .with_identity(Identity::from_seed(HOST_SEED));
     let mut raw = network.join();
     let mut now = 0;
     pump(&network, &mut host, &mut raw, &mut now, 3);
@@ -67,4 +68,14 @@ fn run(input: &[u8]) -> u64 {
         host.players().len(),
         host.game().is_some()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_signed_recording_reaches_the_match() {
+        assert_eq!(run(&corpus()[0]), label("Playing:2:true"));
+    }
 }

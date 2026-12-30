@@ -1,6 +1,6 @@
 use sf_game::{GameSettings, MapSize, TerrainMode, TickInput};
 use sf_net::{HOST, MemoryNetwork, MemoryTransport, PeerId, Transport, TransportEvent};
-use sf_session::{ClientPhase, ClientSession, HostPhase, HostSession};
+use sf_session::{ClientPhase, ClientSession, HostPhase, HostSession, Identity};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -8,6 +8,9 @@ use std::sync::OnceLock;
 const STEP_MS: u64 = 16;
 const STEPS: u64 = 700;
 const PLAYED_TICKS: u32 = 150;
+pub const HOST_SEED: [u8; 32] = [1; 32];
+pub const GUEST_SEED: [u8; 32] = [2; 32];
+pub const TABLE_SEED: u64 = 5;
 
 pub struct Recording {
     pub to_host: Vec<Vec<u8>>,
@@ -71,8 +74,10 @@ fn record() -> Recording {
         inner: network.join(),
         log: to_host.clone(),
     };
-    let mut host = HostSession::new(host_transport, small_settings(), "Hote", 5);
-    let mut client = ClientSession::new(client_transport, "Joueur");
+    let mut host = HostSession::new(host_transport, small_settings(), "Hote", TABLE_SEED)
+        .with_identity(Identity::from_seed(HOST_SEED));
+    let mut client = ClientSession::new(client_transport, "Joueur")
+        .with_identity(Identity::from_seed(GUEST_SEED));
     let mut now = 0;
     let mut played = 0;
     for _ in 0..STEPS {

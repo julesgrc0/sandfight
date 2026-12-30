@@ -316,6 +316,10 @@ impl Game {
         self.phase_limit.saturating_sub(self.phase_elapsed)
     }
 
+    pub fn player_count(&self) -> usize {
+        self.player_count
+    }
+
     pub fn settings(&self) -> &GameSettings {
         &self.settings
     }

@@ -202,6 +202,9 @@ Adicionar
 Aléatoire
 Sortear
 
+Aléa indisponible : partie impossible
+Sem sorteio: sem jogo online
+
 Alt droit
 Alt direito
 
@@ -535,6 +538,12 @@ Coquetel de lava
 Code ou lien
 Código ou link
 
+Code de table : {0}
+Código da mesa: {0}
+
+Désaccord répété avec l'hôte
+Divergência repetida com host
+
 Colis piégé
 Pacote-bomba
 
@@ -570,6 +579,9 @@ Conexão lenta: chegue mais perto
 
 Connexion lente : vérifiez le code
 Conexão lenta: confira o código
+
+Connexion refusée : identité invalide
+Recusado: identidade inválida
 
 connexion perdue
 conexão perdida
@@ -1152,6 +1164,9 @@ O funil
 
 L'hôte a quitté la partie
 O anfitrião saiu do jogo
+
+Hôte non fiable : partie arrêtée
+Anfitrião suspeito: fim
 
 La brèche
 A brecha

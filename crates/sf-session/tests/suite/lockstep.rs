@@ -276,14 +276,14 @@ const SYNCHRONISED_WEAPONS: [WeaponKind; 7] = [
     WeaponKind::Drill,
 ];
 
-struct Watch {
-    rig: Rig,
+pub(crate) struct Watch {
+    pub(crate) rig: Rig,
     checksums: Checksums,
     compared: u32,
 }
 
 impl Watch {
-    fn start() -> Watch {
+    pub(crate) fn start() -> Watch {
         Watch::start_with(settings())
     }
 
@@ -314,7 +314,7 @@ impl Watch {
         self.rig.tick();
     }
 
-    fn run(&mut self, ticks: u32) {
+    pub(crate) fn run(&mut self, ticks: u32) {
         for _ in 0..ticks {
             self.tick();
             self.compared += self.checksums.compare(&self.rig, SAMPLE_INTERVAL);
@@ -337,12 +337,12 @@ impl Watch {
         self.run(10);
     }
 
-    fn press(&mut self, button: Buttons) {
+    pub(crate) fn press(&mut self, button: Buttons) {
         self.send(button, Vec::new());
         self.send(Buttons::empty(), Vec::new());
     }
 
-    fn open_split(&mut self) {
+    pub(crate) fn open_split(&mut self) {
         self.send(
             Buttons::empty(),
             vec![Command::SelectWeapon(WeaponKind::TimePill)],
@@ -351,7 +351,7 @@ impl Watch {
         assert_eq!(self.stage(), Some(TimeStage::First));
     }
 
-    fn end_action(&mut self, next: TimeStage) {
+    pub(crate) fn end_action(&mut self, next: TimeStage) {
         self.run(70);
         self.send(Buttons::empty(), vec![Command::SkipTurn]);
         self.until(|game| {
@@ -432,7 +432,7 @@ impl Watch {
         assert_eq!(self.stage(), None);
     }
 
-    fn assert_identical(&mut self) {
+    pub(crate) fn assert_identical(&mut self) {
         self.rig.pump(500);
         let host = self.rig.host.game().unwrap();
         for client in &self.rig.clients {
@@ -536,6 +536,7 @@ fn the_largest_split_fits_in_a_message() {
         writer: 3,
         seed: u64::MAX,
         state: compress(&sf_session::delta::describe(&game.save(), &[])),
+        digest: [u8::MAX; 32],
     };
     let bytes = encode(&message);
     assert_eq!(MAX_MESSAGE, MAX_REASSEMBLED);

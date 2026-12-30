@@ -39,8 +39,13 @@ const UNTRANSLATED_ACCENTS: [&str; 6] = [
 
 const UNTRANSLATED_FILES: [&str; 3] = ["fit_audit.rs", "test_game.rs", "profiling.rs"];
 
-const PLAYER_ERRORS: [&str; 26] = [
+const PLAYER_ERRORS: [&str; 31] = [
     "Version différente",
+    "Connexion refusée : identité invalide",
+    "Hôte non fiable : partie arrêtée",
+    "Désaccord répété avec l'hôte",
+    "Aléa indisponible : partie impossible",
+    "Code de table : {0}",
     "Salon plein",
     "Partie déjà commencée",
     "délai de connexion dépassé",
