@@ -12,6 +12,8 @@ pub(super) fn read_input(rl: &RaylibHandle) -> FrameInput {
         right_down: rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_RIGHT),
         right_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_RIGHT),
         right_released: rl.is_mouse_button_released(MouseButton::MOUSE_BUTTON_RIGHT),
+        middle_down: rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_MIDDLE),
+        middle_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_MIDDLE),
         pressed: ALL_KEYS
             .iter()
             .copied()
