@@ -391,7 +391,9 @@ mod tests {
         assert!(framing.level <= 6);
         assert_below_the_bar(&game, framing, screen);
         assert!(screen_row(&game, framing, screen, 70 + 12) <= screen.1);
-        let plane = game.flyovers()[0].center_x(game.tick(), 160) as f32;
+        let plane = framed_plane(&game)
+            .expect("bomber")
+            .center_x(game.tick(), 160) as f32;
         let quarter = screen.0 as f32 / framing.level as f32 / 4.0;
         assert_eq!(
             framing.focus.0,

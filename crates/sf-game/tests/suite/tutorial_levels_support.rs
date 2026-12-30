@@ -114,7 +114,7 @@ fn the_easy_strike_drifts_past() {
 #[test]
 fn napalm_runs_over_the_slope() {
     let mut pupil = Pupil::medium(WeaponKind::Napalm);
-    call_twice(&mut pupil, 360, 408, 105);
+    call_twice(&mut pupil, 360, 396, 105);
     pupil.wins();
 }
 
@@ -142,7 +142,7 @@ fn two_bombs_open_the_deep_fortress() {
 #[test]
 fn the_bomb_is_called_before_taking_shelter() {
     let mut pupil = Pupil::hard(WeaponKind::AtomicBomb);
-    call(&mut pupil, 440, 100);
+    call(&mut pupil, 441, 100);
     pupil.retreat(Buttons::LEFT);
     pupil.wins();
 }

@@ -299,8 +299,13 @@ impl Game {
 
     fn flyovers_consistent(&self) -> bool {
         let columns = -PLANE_MARGIN..=self.world.width() + PLANE_MARGIN;
+        let span = self.world.width() + 2 * PLANE_MARGIN;
+        let travelled = -span..=2 * span;
         self.flyovers.iter().all(|flyover| {
             flyover.started <= self.tick
+                && travelled.contains(&flyover.slow_from)
+                && travelled.contains(&flyover.slow_to)
+                && flyover.slow_from <= flyover.slow_to
                 && flyover
                     .released_at
                     .is_none_or(|at| (flyover.started..=self.tick).contains(&at))
@@ -690,6 +695,8 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
     }
     hasher.write_u64(flyover.started);
     hasher.write_u8(u8::from(flyover.from_left));
+    hasher.write_i32(flyover.slow_from);
+    hasher.write_i32(flyover.slow_to);
     hasher.write_u32(flyover.cargo.len() as u32);
     for item in &flyover.cargo {
         match *item {

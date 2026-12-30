@@ -3,12 +3,11 @@ use crate::game::Game;
 use crate::objects::CrateKind;
 use crate::projectile::{Load, Projectile};
 use crate::tuning::{
-    AIRSTRIKE_SPEED, ATOMIC_FALL_SPEED, BOMBER_HEIGHT, BOMBER_SPEED, CRATE_SIZE, HAULER_SPEED,
-    RELEASE_OPEN_TICKS, UNIT_HEIGHT, UNIT_WIDTH, airstrike_start_y, cargo_bay_row, cargo_top,
-    jet_top,
+    AIRSTRIKE_SPEED, ATOMIC_FALL_SPEED, BOMBER_HEIGHT, CRATE_SIZE, RELEASE_OPEN_TICKS, UNIT_HEIGHT,
+    UNIT_WIDTH, airstrike_start_y, cargo_bay_row, cargo_top, jet_top,
 };
 use crate::tuning::{
-    PLANE_APPROACH_MIN, PLANE_MARGIN, STRIKE_SPEED, SUPPLY_SPEED, TRANSPORT_SPEED,
+    PLANE_APPROACH_MIN, PLANE_BRAKE_CELLS, PLANE_MARGIN, PLANE_RAMP_TICKS, PLANE_RECOVER_CELLS,
 };
 use crate::unit::Motion;
 use crate::vehicle::VehicleKind;
@@ -25,16 +24,36 @@ pub enum FlyoverKind {
     Hauler,
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Pace {
+    pub cruise: i64,
+    pub slow: i64,
+}
+
 impl FlyoverKind {
-    pub fn speed(self) -> i32 {
-        match self {
-            FlyoverKind::Transport => TRANSPORT_SPEED,
-            FlyoverKind::Supply => SUPPLY_SPEED,
-            FlyoverKind::Strike { .. } => STRIKE_SPEED,
-            FlyoverKind::Bomber { .. } => BOMBER_SPEED,
-            FlyoverKind::Hauler => HAULER_SPEED,
+    pub fn pace(self) -> Pace {
+        let (cruise, slow) = match self {
+            FlyoverKind::Transport => (300, 200),
+            FlyoverKind::Supply => (300, 120),
+            FlyoverKind::Strike { .. } => (400, 200),
+            FlyoverKind::Bomber { .. } => (300, 150),
+            FlyoverKind::Hauler => (250, 100),
+        };
+        Pace { cruise, slow }
+    }
+}
+
+fn first_tick(limit: u64, arrived: impl Fn(u64) -> bool) -> u64 {
+    let (mut low, mut high) = (0, limit);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if arrived(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
         }
     }
+    low
 }
 
 pub(crate) fn entry_from_left(width: i32, first: i32, last: i32) -> bool {
@@ -65,6 +84,8 @@ pub struct Flyover {
     pub from_left: bool,
     pub cargo: Vec<Cargo>,
     pub released_at: Option<u64>,
+    pub slow_from: i32,
+    pub slow_to: i32,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -80,20 +101,71 @@ pub struct Emerging {
 }
 
 impl Flyover {
+    fn travel(&self, elapsed: u64) -> i64 {
+        let Pace { cruise, slow } = self.kind.pace();
+        let elapsed = elapsed as i64;
+        if self.slow_from >= self.slow_to {
+            return cruise * elapsed;
+        }
+        let ramp = PLANE_RAMP_TICKS;
+        let lost = |ticks: i64| (cruise - slow) * ticks * ticks / (2 * ramp);
+        let ramp_length = (cruise + slow) * ramp / 2;
+        let brake_from = i64::from(self.slow_from) * 100 - ramp_length;
+        let (braking_at, braking_from, slow_at, slow_start) = if brake_from >= 0 {
+            let at = brake_from / cruise;
+            let from = cruise * at;
+            (at, from, at + ramp, from + ramp_length)
+        } else {
+            (0, 0, 0, 0)
+        };
+        if elapsed <= braking_at {
+            return cruise * elapsed;
+        }
+        if elapsed <= slow_at {
+            let into = elapsed - braking_at;
+            return braking_from + cruise * into - lost(into);
+        }
+        let left = (i64::from(self.slow_to) * 100 - slow_start).max(0);
+        let recover_at = slow_at + (left + slow - 1) / slow;
+        if elapsed <= recover_at {
+            return slow_start + slow * (elapsed - slow_at);
+        }
+        let recover_from = slow_start + slow * (recover_at - slow_at);
+        let into = elapsed - recover_at;
+        if into <= ramp {
+            return recover_from + slow * into + lost(into);
+        }
+        recover_from + ramp_length + cruise * (into - ramp)
+    }
+
+    fn ticks_to(&self, hundredths: i64) -> u64 {
+        let limit = (hundredths.max(0) / self.kind.pace().slow + 1) as u64;
+        first_tick(limit, |elapsed| self.travel(elapsed) >= hundredths)
+    }
+
     pub fn duration(&self, width: i32) -> u64 {
-        let span = (width + 2 * PLANE_MARGIN) as u32;
-        u64::from(span.div_ceil(self.kind.speed() as u32))
+        self.ticks_to(i64::from(width + 2 * PLANE_MARGIN) * 100)
+    }
+
+    pub fn center_hundredths(&self, tick: u64, width: i32) -> i64 {
+        let elapsed = tick.saturating_sub(self.started).min(self.duration(width));
+        let span = i64::from(width + 2 * PLANE_MARGIN) * 100;
+        let travel = self.travel(elapsed).min(span);
+        if self.from_left {
+            i64::from(-PLANE_MARGIN) * 100 + travel
+        } else {
+            i64::from(width + PLANE_MARGIN) * 100 - travel
+        }
     }
 
     pub fn center_x(&self, tick: u64, width: i32) -> i32 {
-        let elapsed = tick.saturating_sub(self.started).min(self.duration(width)) as i64;
-        let span = i64::from(width) + 2 * i64::from(PLANE_MARGIN);
-        let travel = (elapsed * i64::from(self.kind.speed())).min(span) as i32;
-        if self.from_left {
-            -PLANE_MARGIN + travel
+        let hundredths = self.center_hundredths(tick, width);
+        let cells = if self.from_left {
+            hundredths.div_euclid(100)
         } else {
-            width + PLANE_MARGIN - travel
-        }
+            -(-hundredths).div_euclid(100)
+        };
+        cells as i32
     }
 
     pub fn finished(&self, tick: u64, width: i32) -> bool {
@@ -111,13 +183,17 @@ impl Flyover {
     }
 
     pub fn release_tick(&self, width: i32, x: i32) -> u64 {
-        let travel = if self.from_left {
+        let cells = self.cells_to(width, x).max(0);
+        let elapsed = self.ticks_to(i64::from(cells) * 100);
+        self.started + elapsed.min(self.duration(width))
+    }
+
+    fn cells_to(&self, width: i32, x: i32) -> i32 {
+        if self.from_left {
             x + PLANE_MARGIN
         } else {
             width + PLANE_MARGIN - x
-        };
-        let elapsed = u64::from((travel.max(0) as u32).div_ceil(self.kind.speed() as u32));
-        self.started + elapsed.min(self.duration(width))
+        }
     }
 
     pub fn reached(&self, tick: u64, width: i32, x: i32) -> bool {
@@ -145,13 +221,24 @@ impl Game {
             let x = i64::from(self.cargo_x(item));
             [if from_left { x } else { -x }, 0, 0, 0]
         });
-        self.flyovers.push(Flyover {
+        let mut flyover = Flyover {
             kind,
             started: self.tick,
             from_left,
             cargo,
             released_at: None,
-        });
+            slow_from: 0,
+            slow_to: 0,
+        };
+        let width = self.world.width();
+        if let (Some(first), Some(last)) = (flyover.cargo.first(), flyover.cargo.last()) {
+            let travel = |item| flyover.cells_to(width, self.cargo_x(item));
+            (flyover.slow_from, flyover.slow_to) = (
+                travel(first) - PLANE_BRAKE_CELLS,
+                travel(last) + PLANE_RECOVER_CELLS,
+            );
+        }
+        self.flyovers.push(flyover);
         self.events.push(GameEvent::FlyoverStarted { kind });
     }
 
