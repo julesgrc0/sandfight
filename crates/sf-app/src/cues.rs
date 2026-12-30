@@ -101,10 +101,11 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
 
 fn shot_cue(vehicles: &[Vehicle], id: u8) -> Option<Sfx> {
     let vehicle = vehicles.iter().find(|vehicle| vehicle.id == id)?;
-    Some(match vehicle.kind {
-        VehicleKind::Tank => Sfx::Cannon,
-        VehicleKind::Helicopter => Sfx::MachineGun,
-    })
+    match vehicle.kind {
+        VehicleKind::Tank => Some(Sfx::Cannon),
+        VehicleKind::Helicopter => Some(Sfx::MachineGun),
+        VehicleKind::Borer => None,
+    }
 }
 
 fn lock_cue(buildings: &[Building], id: u8) -> Option<Sfx> {

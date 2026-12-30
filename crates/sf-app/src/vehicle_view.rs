@@ -48,7 +48,7 @@ const DAMAGE_RISE_CELLS: i32 = 7;
 
 pub fn resting_target(world: &World, vehicle: &Vehicle) -> Rest {
     match (vehicle.kind, vehicle.motion) {
-        (VehicleKind::Tank, VehicleMotion::Grounded) => {
+        (VehicleKind::Tank | VehicleKind::Borer, VehicleMotion::Grounded) => {
             ground_rest(world, vehicle.rect(), LEAN_MAX_DEGREES)
         }
         (VehicleKind::Helicopter, VehicleMotion::Grounded) => {
@@ -97,7 +97,7 @@ fn placed_rig(
 ) -> Rig {
     let (width, height) = vehicle.kind.size();
     let drop = match vehicle.kind {
-        VehicleKind::Tank => height as f32,
+        VehicleKind::Tank | VehicleKind::Borer => height as f32,
         VehicleKind::Helicopter => height as f32 / 2.0,
     };
     let mirrored = vehicle.facing == Facing::Left;
@@ -253,7 +253,7 @@ fn spinning(vehicle: &Vehicle) -> bool {
 fn rig_of(kind: VehicleKind, origin: (i32, i32), zoom: f32) -> Rig {
     let (width, height) = kind.size();
     let drop = match kind {
-        VehicleKind::Tank => height as f32,
+        VehicleKind::Tank | VehicleKind::Borer => height as f32,
         VehicleKind::Helicopter => height as f32 / 2.0,
     };
     Rig {
@@ -269,10 +269,10 @@ fn rig_of(kind: VehicleKind, origin: (i32, i32), zoom: f32) -> Rig {
 
 fn roof_rows(vehicle: &Vehicle) -> i32 {
     match (vehicle.kind, vehicle.motion, vehicle.driver) {
-        (VehicleKind::Tank, VehicleMotion::Parachute, _) => 15,
+        (VehicleKind::Tank | VehicleKind::Borer, VehicleMotion::Parachute, _) => 15,
         (VehicleKind::Helicopter, VehicleMotion::Parachute, _) => 14,
-        (VehicleKind::Tank, _, Some(_)) => 7,
-        (VehicleKind::Tank, _, None) => 3,
+        (VehicleKind::Tank | VehicleKind::Borer, _, Some(_)) => 7,
+        (VehicleKind::Tank | VehicleKind::Borer, _, None) => 3,
         (VehicleKind::Helicopter, _, _) => 2,
     }
 }
@@ -310,7 +310,7 @@ impl BattleView {
         players: &[u8],
     ) {
         match kind {
-            VehicleKind::Tank => {
+            VehicleKind::Tank | VehicleKind::Borer => {
                 let barrel = self.first_frame(SpriteId::TankBarrel, 0, 0);
                 rig.barrel(d, barrel, cells(TANK_BARREL_MOUNT), pose.aim_degrees);
                 let body = self.first_frame(SpriteId::TankBody, pose.tracks, pose.team);

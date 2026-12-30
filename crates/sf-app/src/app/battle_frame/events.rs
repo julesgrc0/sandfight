@@ -171,7 +171,9 @@ pub(in crate::app) fn apply_event(
                         let recoil = sinks.effects.recoil_of(vehicle);
                         (shown_muzzle(fired, rest, recoil), ShotFx::Launcher)
                     }
-                    VehicleKind::Helicopter => (vehicle_muzzle(fired), ShotFx::Gunshot),
+                    VehicleKind::Helicopter | VehicleKind::Borer => {
+                        (vehicle_muzzle(fired), ShotFx::Gunshot)
+                    }
                 };
                 sinks.particles.shoot(&muzzle, fx, graphics.particles);
             }

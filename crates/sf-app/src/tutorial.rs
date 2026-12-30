@@ -93,6 +93,7 @@ pub fn vehicle_name(kind: VehicleKind) -> &'static str {
     match kind {
         VehicleKind::Tank => "Char",
         VehicleKind::Helicopter => "Hélicoptère",
+        VehicleKind::Borer => "Foreuse",
     }
 }
 
