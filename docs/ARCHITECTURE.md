@@ -171,6 +171,7 @@ La manette à l'écran garde ses boutons ; ceux sans effet sont au repos (45 % d
 - raylib traite tous les événements avant l'image : chaque plateforme retient les appuis (`take_touch_downs`) et `with_missed_taps` les rejoue.
 - `controls.rs` retient un bouton pressé et tenu jusqu'au prochain tick simulé : un appui sur une image sans tick n'est pas perdu.
 - Zones de réponse élargies autour de la croix et des boutons ; un bouton disparu absorbe les appuis 0,5 s (`PadMemory`).
+- Losange comme sur une manette : Carré à gauche, Rond à droite, Triangle en haut, Croix en bas.
 - Marges d'encoche : `platform::safe_insets`, bornées à 15 % ; Android par `GameActivity`, iOS par SDL, web par `env(safe-area-inset-*)`.
 
 ## États d'une unité
