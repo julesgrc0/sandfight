@@ -3,8 +3,9 @@ use sf_sim::{Material, World};
 
 pub const LEAN_DEGREES_PER_SECOND: f32 = 120.0;
 pub const SINK_CELLS_PER_SECOND: f32 = 24.0;
-const LEAN_END_COLUMNS: i32 = 4;
-const LEAN_REACH: i32 = 12;
+const LEAN_END_COLUMNS: i32 = 5;
+const LEAN_REACH: i32 = 24;
+const LEAN_VOID_DEGREES: f32 = 25.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rest {
@@ -25,6 +26,14 @@ pub fn ground_rest(world: &World, rect: IRect, max_lean: f32) -> Rest {
     let under =
         |from: i32| (from..from + LEAN_END_COLUMNS).map(gap).sum::<f32>() / LEAN_END_COLUMNS as f32;
     let right_end = rect.max_x + 1 - LEAN_END_COLUMNS;
+    let over_void = [rect.min_x, right_end]
+        .into_iter()
+        .any(|from| (from..from + LEAN_END_COLUMNS).any(|x| gap(x) >= LEAN_REACH as f32));
+    let max_lean = if over_void {
+        max_lean.min(LEAN_VOID_DEGREES)
+    } else {
+        max_lean
+    };
     let drop = under(right_end) - under(rect.min_x);
     let span = (right_end - rect.min_x) as f32;
     let lean = drop.atan2(span).to_degrees().clamp(-max_lean, max_lean);
@@ -76,6 +85,7 @@ impl VehicleRests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vehicle_view::LEAN_MAX_DEGREES;
 
     const FLOOR: i32 = 60;
 
@@ -118,15 +128,19 @@ mod tests {
 
     #[test]
     fn a_tank_on_a_slope_touches_it_everywhere() {
-        let slope = 20.0_f32.to_radians().tan();
-        for side in [1.0, -1.0] {
-            let world = ground(|x| (FLOOR as f32 + side * slope * (x - 52) as f32).round() as i32);
-            let rect = resting(&world);
-            let rest = ground_rest(&world, rect, 25.0);
-            assert!((rest.lean - side * 20.0).abs() < 2.0, "{rest:?}");
-            for x in rect.min_x..=rect.max_x {
-                let gap = tracks_gap(&world, rect, rest, x);
-                assert!(gap.abs() < 1.0, "{x} {gap} {rest:?}");
+        for degrees in [10.0_f32, 20.0, 30.0, 40.0] {
+            let slope = degrees.to_radians().tan();
+            for side in [1.0, -1.0] {
+                let world = ground(|x| {
+                    (FLOOR as f32 + side * slope * (x as f32 + 0.5 - 52.0)).round() as i32
+                });
+                let rect = resting(&world);
+                let rest = ground_rest(&world, rect, LEAN_MAX_DEGREES);
+                assert!((rest.lean - side * degrees).abs() < 2.0, "{rest:?}");
+                for x in rect.min_x..=rect.max_x {
+                    let gap = tracks_gap(&world, rect, rest, x);
+                    assert!(gap.abs() < 1.0, "{degrees} {x} {gap} {rest:?}");
+                }
             }
         }
     }
@@ -147,8 +161,9 @@ mod tests {
     fn a_tank_on_a_cliff_edge_touches_it() {
         let world = ground(|x| if x < 52 { FLOOR } else { 100 });
         let rect = resting(&world);
-        let rest = ground_rest(&world, rect, 25.0);
+        let rest = ground_rest(&world, rect, LEAN_MAX_DEGREES);
         assert_eq!(rest.lean, 25.0);
+        assert_eq!(ground_rest(&world, rect, 12.0).lean, 12.0);
         assert!(tracks_gap(&world, rect, rest, 51).abs() < 1.0, "{rest:?}");
     }
 
