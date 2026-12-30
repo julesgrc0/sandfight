@@ -61,26 +61,26 @@ kzzzzzzonnomk.
 ..kk..........
 
 sprite weapon_mine 12 6 1
-...kkttkk...
-.kkgkttkhkk.
-kmkghkkhikmk
-knykkyykkynk
-knnkiiiiknnk
-koookkkkoook
+...k.kk.k...
+..kmkRRkmk..
+..kmmRRmmk..
+.knnnnnnnnk.
+kooooooooook
+.kkkkkkkkkk.
 
 sprite weapon_radio 8 12 1
 ..k.....
+.kRk....
 .kmk....
 .kmk....
-.kmk....
-.kkkkkk.
-kmmmmmmk
-knbbnwnk
-knnnnnnk
-knknknnk
-koooolok
-kooooook
-.kkkkkk.
+.kmkkkk.
+kGGGGGGk
+kGRHmmHk
+kGHHHHHk
+kGHkkkHk
+kGHHHHHk
+kGHkkkHk
+.kk...k.
 
 sprite weapon_sand_bomb 10 10 1
 ..kskkdk..
@@ -181,21 +181,21 @@ kzzzzzxxxxxk
 ..kkkkkkkk..
 
 sprite weapon_atomic_bomb 10 16 1
-..kkkkk...
-.kkkmkkk..
-.kmkkkkk..
-.kkkkkkk..
-.kkggggk..
-.kgggghhk.
-.kgwwhhhk.
-kgggghhhhk
-kykkyykkyk
-kkkyykkyyk
-kghhhhiiik
-khhhhiiiik
-.khhlliik.
-.khhiiiik.
-..kiiiik..
+.kk.kk.kk.
+kmmknnkook
+kmmknnkook
+kmmooooook
+kmmooooook
+.kknnnokk.
+.knwnnnok.
+.kmwmnnok.
+.kkkyyykk.
+.kkyyykkk.
+.kyyykkkyk
+konnnnnook
+.knnnnnok.
+.konnnook.
+..kooook..
 ...kkkk...
 
 sprite weapon_xray 18 8 1
@@ -280,30 +280,30 @@ knnnnnnnnnnnnnnk
 
 sprite weapon_blessed_grenade 12 12 1
 .....kk.....
-....kwwk....
-...kwwwwk...
-....kwwk....
-...kyyyzk...
-..kywyyyzk..
-..kywyyyzk..
-.kzeeeeeezk.
-..kyyyyyzk..
-..kzzyzzzk..
+....kyyk....
+...kyyzzk...
+...kkyzkk...
+..kyywyyzk..
+.kyywyyyzzk.
+.kssssssssk.
+.kddddddddk.
+.kyyyyyzzzk.
+..kyyyzzzk..
 ...kzzzzk...
 ....kkkk....
 
 sprite weapon_banana 12 12 1
-............
-.........k..
-........kzk.
-.........kqk
-........kyqk
-........kyyk
-........kyyk
-.kkk.kkkyyzk
-kqyykyyyyyk.
-.kzzyyyyzzk.
-..kkzzzzkk..
+........k...
+.......kqk..
+.......kqqk.
+.......kyzk.
+......ksyzk.
+.k....ksyzk.
+kqk..ksyzzk.
+kqykksyyzzk.
+.kyyssyyzk..
+.kzzyyyzzk..
+..kkzzzzk...
 ....kkkk....
 
 sprite weapon_napalm 12 12 1
@@ -321,17 +321,17 @@ sprite weapon_napalm 12 12 1
 ...kkkkkk...
 
 sprite weapon_sheep 16 12 1
-................
-...kkkk.kk......
-..kwwwwkwwkkkk..
-.kwwwwwwwwkjjjk.
-.kwwwwwwwwkjwjk.
-.kBwwwwwwwkjjjk.
-.kBBwwwwwwwkkk..
-..kBBBBBBBk.....
-...kkkkkkk......
-...kj..kj.......
-...kj..kj.......
+....kRRk........
+..kkkRRwkkk.....
+.kwwwwwwwwwkkk..
+kwwwwwwwwwjjjjk.
+kwwwwwwwwwjjwjk.
+kgwwwwwwwwjjjjk.
+.kgwwwwwwwjjjjk.
+..kggggggggkkk..
+..kjggggggk.....
+..kjjkkjjk......
+..kjjkkjjk......
 ...kk..kk.......
 
 sprite weapon_homing_missile 18 8 1
