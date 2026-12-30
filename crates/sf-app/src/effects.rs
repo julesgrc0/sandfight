@@ -1,7 +1,9 @@
 use crate::anim::ease_out_cubic;
+use crate::vehicle_rest::{Rest, VehicleRests};
+use crate::vehicle_view::resting_target;
 use sf_core::IVec2;
 use sf_game::tuning::SHOCK_TICKS;
-use sf_game::{UNIT_HEIGHT, UNIT_WIDTH};
+use sf_game::{Game, UNIT_HEIGHT, UNIT_WIDTH};
 
 pub const RING_SECONDS: f32 = 0.2;
 pub const SHAKE_SECONDS: f32 = 1.0 / 6.0;
@@ -341,6 +343,7 @@ pub struct Effects {
     recoils: Vec<Recoil>,
     turret_aims: Vec<(u8, (i32, i32))>,
     live_water: Vec<(Vec<IVec2>, f32)>,
+    rests: VehicleRests,
 }
 
 impl Default for Effects {
@@ -366,6 +369,7 @@ impl Effects {
             recoils: Vec::new(),
             turret_aims: Vec::new(),
             live_water: Vec::new(),
+            rests: VehicleRests::default(),
         }
     }
 
@@ -506,6 +510,18 @@ impl Effects {
 
     pub fn live_water(&self) -> impl Iterator<Item = &[IVec2]> {
         self.live_water.iter().map(|(cells, _)| cells.as_slice())
+    }
+
+    pub fn settle_vehicles(&mut self, game: &Game, dt: f32, smooth: bool) {
+        let targets = game
+            .vehicles()
+            .iter()
+            .map(|vehicle| (vehicle.id, resting_target(game.world(), vehicle)));
+        self.rests.settle(targets, dt, smooth);
+    }
+
+    pub fn rest_of(&self, vehicle: u8) -> Option<Rest> {
+        self.rests.of(vehicle)
     }
 
     pub fn recoil_of(&self, vehicle: u8) -> f32 {

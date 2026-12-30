@@ -1,6 +1,7 @@
 use super::*;
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
+use crate::vehicle_view::{resting_target, shown_muzzle};
 use sf_core::IVec2;
 use sf_game::tuning::{FORT_LIFT, FORT_WIDTH, GIRDER_LENGTH};
 use sf_game::{Load, WeaponKind};
@@ -114,16 +115,19 @@ pub(in crate::app) fn apply_event(
         GameEvent::VehicleFired { vehicle, .. } => {
             let fired = game.vehicles().iter().find(|v| v.id == vehicle);
             if let Some(fired) = fired {
-                let fx = match fired.kind {
+                let (muzzle, fx) = match fired.kind {
                     VehicleKind::Tank => {
                         sinks.effects.recoil(vehicle);
-                        ShotFx::Launcher
+                        let rest = sinks
+                            .effects
+                            .rest_of(vehicle)
+                            .unwrap_or_else(|| resting_target(game.world(), fired));
+                        let recoil = sinks.effects.recoil_of(vehicle);
+                        (shown_muzzle(fired, rest, recoil), ShotFx::Launcher)
                     }
-                    VehicleKind::Helicopter => ShotFx::Gunshot,
+                    VehicleKind::Helicopter => (vehicle_muzzle(fired), ShotFx::Gunshot),
                 };
-                sinks
-                    .particles
-                    .shoot(&vehicle_muzzle(fired), fx, graphics.particles);
+                sinks.particles.shoot(&muzzle, fx, graphics.particles);
             }
         }
         GameEvent::Beam { from, to, .. } => {

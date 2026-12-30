@@ -73,6 +73,8 @@ impl App {
             0
         };
         run.effects.advance(world_dt);
+        run.effects
+            .settle_vehicles(game, world_dt, graphics.animations);
         run.particles.advance(world_dt);
         run.ripples.advance(world_dt);
         let ripple_mode = RippleMode {
