@@ -291,8 +291,8 @@ impl BattleView {
         zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
-        let side = zoom.round().max(1.0) as i32;
         for grain in particles.grains() {
+            let side = (zoom * f32::from(grain.size)).round().max(1.0) as i32;
             let at = to_screen((grain.x.floor() as i32, grain.y.floor() as i32));
             d.draw_rectangle(
                 at.0,

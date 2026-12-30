@@ -147,7 +147,7 @@ fn image_operations() {
 
 #[test]
 fn palette_rules() {
-    assert_eq!(PALETTE.len(), 32);
+    assert_eq!(PALETTE.len(), 34);
     for (index, (key, color)) in PALETTE.iter().enumerate() {
         assert!(key.is_ascii_alphabetic(), "{key}");
         assert_eq!(color.a, 255);

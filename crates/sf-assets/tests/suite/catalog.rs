@@ -709,6 +709,38 @@ fn every_weapon_card_is_distinct() {
 }
 
 #[test]
+fn the_fist_is_red() {
+    let catalog = Catalog::load();
+    let neutral: Vec<Pixel> = ['k', 'w', 'g']
+        .into_iter()
+        .map(|key| Pixel::Color(palette_color(key).expect("palette key")))
+        .collect();
+    for id in [SpriteId::WeaponFist, SpriteId::HeldFist, SpriteId::CardFist] {
+        for (index, frame) in catalog.sprite(id).frames.iter().enumerate() {
+            let inked: Vec<Pixel> = frame
+                .iter()
+                .copied()
+                .filter(|pixel| *pixel != Pixel::Clear && !neutral.contains(pixel))
+                .collect();
+            let red = inked
+                .iter()
+                .filter(|pixel| {
+                    matches!(pixel, Pixel::Color(color)
+                        if u16::from(color.r) > 2 * u16::from(color.g)
+                            && u16::from(color.r) > 2 * u16::from(color.b))
+                })
+                .count();
+            assert!(
+                red * 5 >= inked.len() * 3,
+                "{} {index}: {red}/{}",
+                id.name(),
+                inked.len()
+            );
+        }
+    }
+}
+
+#[test]
 fn every_frame_has_ink() {
     let catalog = Catalog::load();
     for id in SpriteId::ALL {
@@ -866,7 +898,12 @@ fn held_sprites_fit_in_the_hands() {
         let sprite = catalog.sprite(id);
         assert!(sprite.width <= 28 && sprite.height <= 16, "{}", id.name());
         for (frame, pixels) in sprite.frames.iter().enumerate() {
-            let gloved = ['B', 'C']
+            let glove = if id == SpriteId::HeldFist {
+                ['R', 'l']
+            } else {
+                ['B', 'C']
+            };
+            let gloved = glove
                 .into_iter()
                 .all(|key| pixels.contains(&Pixel::Color(palette_color(key).unwrap())));
             assert!(gloved, "{} {frame}", id.name());

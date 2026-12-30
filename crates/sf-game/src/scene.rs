@@ -18,15 +18,15 @@ const ICE_PROBE_DEPTH: i32 = 4;
 const SCAN_SALT: u32 = 0xDEC4;
 const CAVE_DECOR_SALT: u32 = 0xDEC5;
 const CAVE_KIND_SALT: u32 = 0xDEC6;
-const CAVE_GAP_MIN: u32 = 9;
-const CAVE_GAP_MAX: u32 = 20;
+const CAVE_GAP_MIN: u32 = 26;
+const CAVE_GAP_MAX: u32 = 58;
 const CAVE_HEADROOM: i32 = 4;
 const CAVE_COVER: i32 = 8;
-const CAVE_SPACING: i32 = 3;
-const CAVE_LINE_REACH: i32 = 2;
+const CAVE_SPACING: i32 = 10;
+const CAVE_LINE_REACH: i32 = 12;
 const SUPPORT_SALT: u32 = 0xDEC7;
 const FURNISH_SALT: u32 = 0xDEC8;
-const SUPPORT_GAP: (i32, u32) = (8, 3);
+const SUPPORT_GAP: (i32, u32) = (16, 5);
 const SUPPORT_INSET: i32 = 2;
 const TILT_REACH: i32 = 3;
 const TILT_MAX: f64 = 45.0;
@@ -323,14 +323,14 @@ fn is_timbered(world: &World, x: i32, y: i32) -> bool {
 
 fn furnishing(roll: u32) -> Option<DecorKind> {
     match roll % 100 {
-        0..30 => Some(DecorKind::Rails),
-        30..45 => Some(DecorKind::Lantern),
-        45..55 => Some(DecorKind::MineCart),
-        55..65 => Some(DecorKind::Barrel),
-        65..75 => Some(DecorKind::BrokenCrate),
-        75..83 => Some(DecorKind::Pickaxe),
-        83..88 => Some(DecorKind::Helmet),
-        88..93 => Some(DecorKind::Shovel),
+        0..20 => Some(DecorKind::Rails),
+        20..30 => Some(DecorKind::Lantern),
+        30..36 => Some(DecorKind::MineCart),
+        36..42 => Some(DecorKind::Barrel),
+        42..48 => Some(DecorKind::BrokenCrate),
+        48..53 => Some(DecorKind::Pickaxe),
+        53..56 => Some(DecorKind::Helmet),
+        56..60 => Some(DecorKind::Shovel),
         _ => None,
     }
 }
@@ -577,9 +577,9 @@ mod tests {
             .filter(|sprite| sprite.kind == DecorKind::MineSupport)
             .map(|sprite| sprite.x)
             .collect();
-        assert!(supports.len() >= 19, "{supports:?}");
+        assert!(supports.len() >= 9, "{supports:?}");
         for pair in supports.windows(2) {
-            assert!((8..=10).contains(&(pair[1] - pair[0])), "{supports:?}");
+            assert!((16..=20).contains(&(pair[1] - pair[0])), "{supports:?}");
         }
         let furnished = sprites.iter().filter(|sprite| {
             matches!(
@@ -818,8 +818,36 @@ mod tests {
         let sprites = scatter(&world, 11);
         assert_eq!(sprites, scatter(&world, 11));
         let count = underground(&sprites).count() as i32;
-        assert!((width / 20..=width / 9).contains(&count), "{count}");
+        assert!((width / 62..=width / 24).contains(&count), "{count}");
         assert!(underground(&sprites).all(|sprite| sprite.y == 36));
+    }
+
+    #[test]
+    fn stacked_galleries_do_not_pile_decor_up() {
+        let width = 1000;
+        let mut world = World::new(width, 50, 1);
+        for x in 0..width {
+            world.place(x, 20, Material::Grass);
+            for y in 21..50 {
+                world.place(x, y, Material::Dirt);
+            }
+            for y in (30..36).chain(38..44) {
+                world.place(x, y, Material::Empty);
+            }
+        }
+        for seed in 0..8 {
+            let sprites = scatter(&world, seed);
+            let buried: Vec<&DecorSprite> = underground(&sprites).collect();
+            assert!(buried.iter().any(|sprite| sprite.y == 36));
+            for (index, first) in buried.iter().enumerate() {
+                for second in &buried[index + 1..] {
+                    assert!(
+                        (first.x - second.x).abs() >= 10 || (first.y - second.y).abs() > 12,
+                        "{seed} {first:?} {second:?}"
+                    );
+                }
+            }
+        }
     }
 
     const ROCK_KINDS: [DecorKind; 10] = [
