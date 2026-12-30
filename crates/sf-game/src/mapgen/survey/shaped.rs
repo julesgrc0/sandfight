@@ -5,6 +5,7 @@ use crate::settings::{GameSettings, MapSize, TerrainMode};
 use crate::skyline::{SHAPE_BOTTOM_PERCENT, SHAPE_TOP_PERCENT, Skyline};
 use sf_sim::Material;
 use std::cell::OnceCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const SEEDS: u64 = 3;
 const REST_TICKS: u32 = 300;
@@ -99,20 +100,25 @@ fn survey_lines(size: MapSize) {
         decor::no_wood_or_leaves_touches_water,
     ];
     let mut tally = Tally::default();
+    let mut failures = Vec::new();
     for line in LINES {
         for seed in 0..SEEDS {
-            eprintln!("{size:?} {seed} {line:?}");
             let map = draft_of(size, seed, line);
             for check in checks {
-                check(&map, &mut tally);
+                if catch_unwind(AssertUnwindSafe(|| check(&map, &mut tally))).is_err() {
+                    failures.push(format!("{size:?} {seed} {line:?}"));
+                }
             }
             let mut world = map.world().clone();
             for _ in 0..REST_TICKS {
                 world.step();
             }
-            assert!(world.is_settled(), "{size:?} {seed} {line:?}");
+            if !world.is_settled() {
+                failures.push(format!("water moves {size:?} {seed} {line:?}"));
+            }
         }
     }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]

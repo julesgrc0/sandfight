@@ -278,12 +278,13 @@ impl App {
             return Some(ScreenEvent::Pause);
         }
         let screen = screen_size(&self.rl);
-        let ui = layout(
-            screen,
-            run.settings.materials.len(),
-            self.coarse,
-            self.panel_view,
-        );
+        let skyline = run.settings.terrain == TerrainMode::Shaped;
+        let slots = if skyline {
+            SKYLINE_SLOTS
+        } else {
+            run.settings.materials.len()
+        };
+        let ui = layout(screen, slots, self.coarse, self.panel_view);
         let viewport_size = viewport_screen(&ui);
         let now_ms = self.now_ms();
         let online_phase = match run.source.as_ref() {
@@ -364,7 +365,7 @@ impl App {
             input.left_down |= input.actions_down.contains(&Action::Fire);
             input.left_pressed |= input.actions_pressed.contains(&Action::Fire);
         }
-        let (ui, gesture) = self.scroll_panel(screen, run.settings.materials.len(), &input);
+        let (ui, gesture) = self.scroll_panel(screen, slots, &input);
         let viewport_size = viewport_screen(&ui);
         let over_ui = ui.over_ui(input.mouse) || ui.over_floating(input.mouse) || gesture.captured;
         let viewport_mouse = (
@@ -415,15 +416,16 @@ impl App {
             Some(canvas),
         ) = (stroke, canvas_of(&mut run.build, &mut run.source))
         {
-            canvas.stroke(
-                IVec2 {
-                    x: from.0,
-                    y: from.1,
-                },
-                IVec2 { x: to.0, y: to.1 },
-                radius,
-                mat,
-            );
+            let from = IVec2 {
+                x: from.0,
+                y: from.1,
+            };
+            let to = IVec2 { x: to.0, y: to.1 };
+            if canvas.is_skyline() {
+                canvas.trace(from, to);
+            } else {
+                canvas.stroke(from, to, radius, mat);
+            }
             if input.left_pressed
                 && let Some(audio) = &self.audio
             {
@@ -465,7 +467,34 @@ impl App {
             player: current as u8,
             seconds_left,
             budget,
+            skyline,
         };
+        let guides = skyline.then(|| {
+            let height = run.settings.grid_size().1;
+            let row = |row: i32| {
+                run.camera
+                    .cell_to_screen((zone.min_x, row), viewport_size)
+                    .1
+                    + ui.viewport.y
+            };
+            let left = run
+                .camera
+                .cell_to_screen((zone.min_x, zone.min_y), viewport_size)
+                .0
+                + ui.viewport.x;
+            let right = run
+                .camera
+                .cell_to_screen((zone.max_x + 1, zone.min_y), viewport_size)
+                .0
+                + ui.viewport.x;
+            SkylineGuides {
+                left,
+                width: right - left,
+                sea: row(sea_level(height)),
+                limits: [SHAPE_TOP_PERCENT, SHAPE_BOTTOM_PERCENT]
+                    .map(|percent| row(height * percent / 100)),
+            }
+        });
         let zoom = run.camera.zoom;
         let origin = run
             .camera
@@ -492,6 +521,9 @@ impl App {
         if let Some((x, y, w, h)) = visible_part(zone_pixels, &ui.viewport) {
             let mut clipped = d.begin_scissor_mode(x, y, w, h);
             run.grid.draw(&mut clipped, &run.camera, &ui.viewport);
+            if let Some(guides) = &guides {
+                self.ui.draw_skyline_guides(&mut clipped, guides, ui.scale);
+            }
         }
         let actions = self.ui.draw_build_panel(
             &mut d,
@@ -518,6 +550,10 @@ impl App {
                 }
                 BuildAction::Paint => run.brush.tool = Tool::Paint(run.material),
                 BuildAction::Erase => run.brush.tool = Tool::Erase,
+                BuildAction::Reshape => {
+                    canvas_of(&mut run.build, &mut run.source)?.reshape(now_ms ^ current as u64);
+                }
+                BuildAction::Level => canvas_of(&mut run.build, &mut run.source)?.level(),
                 BuildAction::SetBrush(radius) => run.brush.set_radius(radius),
                 BuildAction::Pause => return Some(ScreenEvent::Pause),
                 BuildAction::Done => match run.source.as_mut() {

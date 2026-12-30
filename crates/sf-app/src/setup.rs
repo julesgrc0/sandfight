@@ -62,6 +62,7 @@ pub enum SetupField {
     Lakes,
     Lava,
     Vegetation,
+    Drawing,
     BuildTime,
     Units,
     TurnTime,
@@ -84,7 +85,23 @@ pub const GENERATED_FIELDS: [SetupField; 10] = [
     SetupField::Lava,
     SetupField::Vegetation,
 ];
-pub const DRAWN_FIELDS: [SetupField; 2] = [SetupField::MapSize, SetupField::BuildTime];
+pub const DRAWN_FIELDS: [SetupField; 3] = [
+    SetupField::MapSize,
+    SetupField::Drawing,
+    SetupField::BuildTime,
+];
+pub const SHAPED_FIELDS: [SetupField; 9] = [
+    SetupField::MapSize,
+    SetupField::Drawing,
+    SetupField::BuildTime,
+    SetupField::Climate,
+    SetupField::Caves,
+    SetupField::Structures,
+    SetupField::Lakes,
+    SetupField::Lava,
+    SetupField::Vegetation,
+];
+const DRAWING_CHOICES: [TerrainMode; 2] = [TerrainMode::Drawn, TerrainMode::Shaped];
 pub const RULE_FIELDS: [SetupField; 7] = [
     SetupField::Units,
     SetupField::TurnTime,
@@ -108,6 +125,8 @@ pub struct LocalSetup {
     pub tab: SetupTab,
     pub seed: u64,
     pub open: Option<SetupField>,
+    #[serde(default)]
+    pub drawing: TerrainMode,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -177,6 +196,13 @@ fn climate_icon(climate: Climate) -> Icon {
     }
 }
 
+fn drawing_label(mode: TerrainMode) -> &'static str {
+    match mode {
+        TerrainMode::Shaped => mode.name_fr(),
+        TerrainMode::Drawn | TerrainMode::Generated => "Terrain libre",
+    }
+}
+
 fn plain(labels: impl IntoIterator<Item = String>) -> Vec<Choice> {
     labels
         .into_iter()
@@ -218,6 +244,7 @@ impl SetupField {
             SetupField::Lakes => "Lacs",
             SetupField::Lava => "Lave",
             SetupField::Vegetation => "Végétation",
+            SetupField::Drawing => "Dessin",
             SetupField::BuildTime => "Temps de dessin",
             SetupField::Units => "Unités par joueur",
             SetupField::TurnTime => "Temps par tour",
@@ -258,6 +285,7 @@ impl LocalSetup {
             tab: SetupTab::default(),
             seed: 0,
             open: None,
+            drawing: TerrainMode::Drawn,
         }
     }
 
@@ -274,7 +302,15 @@ impl LocalSetup {
     pub fn map_fields(&self) -> &'static [SetupField] {
         match self.settings.terrain {
             TerrainMode::Generated => &GENERATED_FIELDS,
-            TerrainMode::Drawn | TerrainMode::Shaped => &DRAWN_FIELDS,
+            TerrainMode::Drawn => &DRAWN_FIELDS,
+            TerrainMode::Shaped => &SHAPED_FIELDS,
+        }
+    }
+
+    pub fn full_width_fields(&self) -> usize {
+        match self.settings.terrain {
+            TerrainMode::Shaped => DRAWN_FIELDS.len(),
+            TerrainMode::Generated | TerrainMode::Drawn => 0,
         }
     }
 
@@ -305,6 +341,7 @@ impl LocalSetup {
             SetupField::Lakes => Icon::Droplets,
             SetupField::Lava => Icon::Flame,
             SetupField::Vegetation => Icon::TreePine,
+            SetupField::Drawing => Icon::Paintbrush,
             SetupField::BuildTime => Icon::Hammer,
             SetupField::Units => Icon::Users,
             SetupField::TurnTime => Icon::Timer,
@@ -334,6 +371,7 @@ impl LocalSetup {
             SetupField::Lakes => map.lakes.name_fr(),
             SetupField::Lava => map.lava.name_fr(),
             SetupField::Vegetation => map.vegetation.name_fr(),
+            SetupField::Drawing => drawing_label(self.drawing),
             SetupField::BuildTime => return seconds_label(settings.build_seconds),
             SetupField::Units => return settings.units_per_player.to_string(),
             SetupField::TurnTime => return seconds_label(settings.turn_seconds),
@@ -377,6 +415,12 @@ impl LocalSetup {
             SetupField::Lakes => plain(Lakes::ALL.map(|v| tr(v.name_fr()).to_string())),
             SetupField::Lava => plain(LavaPools::ALL.map(|v| tr(v.name_fr()).to_string())),
             SetupField::Vegetation => plain(Vegetation::ALL.map(|v| tr(v.name_fr()).to_string())),
+            SetupField::Drawing => with_icons(
+                DRAWING_CHOICES
+                    .map(drawing_label)
+                    .into_iter()
+                    .zip([Icon::Paintbrush, Icon::Mountain]),
+            ),
             SetupField::BuildTime => plain(BUILD_SECONDS_CHOICES.map(seconds_label)),
             SetupField::Units => plain(UNIT_CHOICES.map(|v| v.to_string())),
             SetupField::TurnTime => plain(TURN_SECONDS_CHOICES.map(seconds_label)),
@@ -410,6 +454,7 @@ impl LocalSetup {
             SetupField::Lakes => position(&Lakes::ALL, map.lakes),
             SetupField::Lava => position(&LavaPools::ALL, map.lava),
             SetupField::Vegetation => position(&Vegetation::ALL, map.vegetation),
+            SetupField::Drawing => position(&DRAWING_CHOICES, self.drawing),
             SetupField::BuildTime => position(&BUILD_SECONDS_CHOICES, settings.build_seconds),
             SetupField::Units => position(&UNIT_CHOICES, settings.units_per_player),
             SetupField::TurnTime => position(&TURN_SECONDS_CHOICES, settings.turn_seconds),
@@ -449,6 +494,12 @@ impl LocalSetup {
             SetupField::Lakes => pick(&mut map.lakes, &Lakes::ALL, index),
             SetupField::Lava => pick(&mut map.lava, &LavaPools::ALL, index),
             SetupField::Vegetation => pick(&mut map.vegetation, &Vegetation::ALL, index),
+            SetupField::Drawing => {
+                if let Some(&mode) = DRAWING_CHOICES.get(index) {
+                    self.drawing = mode;
+                    settings.terrain = mode;
+                }
+            }
             SetupField::BuildTime => {
                 pick(&mut settings.build_seconds, &BUILD_SECONDS_CHOICES, index)
             }
@@ -510,6 +561,9 @@ impl LocalSetup {
             SetupAction::Switch(_) | SetupAction::CopyLink => {}
             SetupAction::Terrain(mode) => {
                 self.settings.terrain = mode;
+                if mode.is_handmade() {
+                    self.drawing = mode;
+                }
                 self.open = None;
             }
             SetupAction::NewMap => self.seed = Rng::new(self.seed).next_u64(),
@@ -822,6 +876,27 @@ mod tests {
         setup.apply(SetupAction::Choose(SetupField::Seasons, 0));
         assert_eq!(setup.settings.seasons, SeasonMode::Auto);
         assert_eq!(setup.settings.sanitized().seasons, SeasonMode::Off);
+    }
+
+    #[test]
+    fn the_drawn_button_keeps_the_last_drawing() {
+        let mut setup = LocalSetup::new();
+        assert_eq!(setup.drawing, TerrainMode::Drawn);
+        setup.apply(SetupAction::Terrain(TerrainMode::Drawn));
+        assert_eq!(setup.map_fields(), DRAWN_FIELDS);
+        setup.apply(SetupAction::Choose(SetupField::Drawing, 1));
+        assert_eq!(setup.settings.terrain, TerrainMode::Shaped);
+        assert_eq!(setup.map_fields(), SHAPED_FIELDS);
+        assert_eq!(setup.value_label(SetupField::Drawing), "Forme de la carte");
+        assert!(setup.enabled(SetupField::Seasons));
+        setup.apply(SetupAction::Terrain(TerrainMode::Generated));
+        assert_eq!(setup.drawing, TerrainMode::Shaped);
+        assert!(!setup.map_fields().contains(&SetupField::Drawing));
+        setup.apply(SetupAction::Terrain(setup.drawing));
+        assert_eq!(setup.settings.terrain, TerrainMode::Shaped);
+        setup.apply(SetupAction::Choose(SetupField::Drawing, 0));
+        assert_eq!(setup.settings.terrain, TerrainMode::Drawn);
+        assert_eq!(setup.value_label(SetupField::Drawing), "Terrain libre");
     }
 
     #[test]

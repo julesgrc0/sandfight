@@ -316,6 +316,15 @@ pub fn touch_ui_scale(screen_px: (i32, i32), device_pixel_ratio: f32, touch: boo
     (ui_scale(css, true) as f32 * ratio).ceil() as i32
 }
 
+pub const SKYLINE_SLOTS: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkylinePanel {
+    pub hint: Rect,
+    pub reshape: Rect,
+    pub level: Rect,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub scale: i32,
@@ -341,6 +350,19 @@ impl Layout {
     pub fn build_pause(&self) -> Option<Rect> {
         self.fold?;
         Some(self.floating.map_or(self.tools[2], |bar| bar.pause))
+    }
+
+    pub fn skyline(&self) -> SkylinePanel {
+        let [first, second] = [self.materials[0], self.materials[SKYLINE_SLOTS - 1]];
+        let paused_here = self.build_pause() == Some(self.tools[2]);
+        SkylinePanel {
+            hint: Rect {
+                h: second.y + second.h - first.y,
+                ..span(first, second)
+            },
+            reshape: span(self.tools[0], self.tools[if paused_here { 1 } else { 2 }]),
+            level: self.brush_slider,
+        }
     }
 
     pub fn over_floating(&self, p: (f32, f32)) -> bool {
@@ -878,6 +900,27 @@ mod tests {
             layout((1280, 720), 10, false, PanelView::default()).build_pause(),
             None
         );
+    }
+
+    #[test]
+    fn the_skyline_panel_keeps_its_buttons_apart() {
+        for screen in PHONES {
+            for coarse in [false, true] {
+                let l = layout(screen, SKYLINE_SLOTS, coarse, PanelView::default());
+                let panel = l.skyline();
+                let timer_and_done = [l.timer, l.done];
+                let parts = [panel.hint, panel.reshape, panel.level];
+                for (index, part) in parts.iter().enumerate() {
+                    for other in parts.iter().skip(index + 1).chain(&timer_and_done) {
+                        assert!(!part.intersects(other), "{screen:?} {part:?} {other:?}");
+                    }
+                    if let Some(pause) = l.build_pause() {
+                        assert!(!part.intersects(&pause), "{screen:?} {part:?}");
+                    }
+                    assert!(part.x + part.w <= l.panel.w, "{screen:?} {part:?}");
+                }
+            }
+        }
     }
 
     #[test]

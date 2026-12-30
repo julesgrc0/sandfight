@@ -1,5 +1,7 @@
+use sf_core::IVec2;
+use sf_game::mapgen::sea_level;
 use sf_game::{
-    GameSettings, Landform, MapOptions, MapSize, SEA_MARGIN, SHAPE_BOTTOM_PERCENT,
+    BuildCanvas, GameSettings, Landform, MapOptions, MapSize, SEA_MARGIN, SHAPE_BOTTOM_PERCENT,
     SHAPE_TOP_PERCENT, SeasonMode, Skyline, TerrainMode, ZoneData, bot_zone_data, zone_rect,
 };
 use sf_sim::{Material, World};
@@ -169,4 +171,87 @@ fn shaped_settings_keep_an_island_with_seasons_and_an_open_sea() {
     assert!(!clean.is_underground());
     assert_eq!(clean.seasons, SeasonMode::Auto);
     assert_eq!(clean.sea_margin(), SEA_MARGIN);
+}
+
+fn rows_of(settings: &GameSettings, canvas: &BuildCanvas) -> Vec<i32> {
+    let zone = canvas.zone();
+    Skyline::of_zones(settings, 2, &[canvas.submit()]).rows()
+        [zone.min_x as usize..=zone.max_x as usize]
+        .to_vec()
+}
+
+#[test]
+fn a_skyline_canvas_starts_flat_and_refuses_the_brush() {
+    let settings = shaped(MapSize::Small);
+    let mut canvas = BuildCanvas::new(&settings, 2, 0, 1);
+    let flat = Skyline::flat(&settings).rows()[0];
+    assert!(canvas.is_skyline());
+    assert_eq!(canvas.remaining_budget(), None);
+    assert!(rows_of(&settings, &canvas).iter().all(|&row| row == flat));
+    let at = IVec2 { x: 10, y: 100 };
+    assert_eq!(canvas.stroke(at, at, 4, Material::Empty), 0);
+    let mut free = BuildCanvas::new(&GameSettings::default(), 2, 0, 1);
+    assert!(!free.is_skyline());
+    assert!(!free.trace(at, at));
+    assert_eq!(free.filled_cells(), 0);
+}
+
+#[test]
+fn a_fast_trace_leaves_no_gap_and_stays_in_the_zone() {
+    let settings = shaped(MapSize::Small);
+    let mut canvas = BuildCanvas::new(&settings, 2, 0, 1);
+    let zone = canvas.zone();
+    let (top, bottom) = bounds(&settings);
+    assert!(canvas.trace(IVec2 { x: -50, y: 80 }, IVec2 { x: 100, y: 155 }));
+    let rows = rows_of(&settings, &canvas);
+    for x in zone.min_x..=100 {
+        assert_eq!(rows[x as usize], 80 + 75 * (x + 50) / 150, "{x}");
+    }
+    assert!(canvas.trace(IVec2 { x: 100, y: -40 }, IVec2 { x: 900, y: 900 }));
+    let rows = rows_of(&settings, &canvas);
+    assert_eq!(rows[100], top);
+    assert_eq!(
+        rows[zone.max_x as usize],
+        -40 + 940 * (zone.max_x - 100) / 800
+    );
+    assert!(rows.iter().all(|row| (top..=bottom).contains(row)));
+    let outside = (zone.max_x + 1..settings.map_size.dimensions().0)
+        .all(|x| canvas.world().material(x, bottom) == Material::Empty);
+    assert!(outside);
+    assert!(!canvas.trace(IVec2 { x: 300, y: 80 }, IVec2 { x: 400, y: 80 }));
+}
+
+#[test]
+fn the_skyline_canvas_shows_earth_rock_and_sea() {
+    let settings = shaped(MapSize::Small);
+    let mut canvas = BuildCanvas::new(&settings, 2, 0, 1);
+    let height = MapSize::Small.dimensions().1;
+    let (_, bottom) = bounds(&settings);
+    let sea = sea_level(height);
+    canvas.trace(IVec2 { x: 0, y: bottom }, IVec2 { x: 20, y: bottom });
+    let world = canvas.world();
+    assert_eq!(world.material(5, sea - 1), Material::Empty);
+    assert_eq!(world.material(5, sea), Material::Water);
+    assert_eq!(world.material(5, bottom), Material::Dirt);
+    assert_eq!(world.material(5, height - 1), Material::Rock);
+}
+
+#[test]
+fn a_skyline_can_be_levelled_reshaped_and_redrawn() {
+    let settings = shaped(MapSize::Small);
+    let mut canvas = BuildCanvas::new(&settings, 2, 1, 1);
+    let flat = rows_of(&settings, &canvas);
+    canvas.reshape(5);
+    let drawn = canvas.submit();
+    let shaped_rows = rows_of(&settings, &canvas);
+    assert_ne!(shaped_rows, flat);
+    canvas.reshape(6);
+    assert_ne!(rows_of(&settings, &canvas), shaped_rows);
+    assert!(canvas.redraw(&drawn));
+    assert_eq!(rows_of(&settings, &canvas), shaped_rows);
+    canvas.level();
+    assert_eq!(rows_of(&settings, &canvas), flat);
+    canvas.reshape(5);
+    canvas.clear();
+    assert_eq!(rows_of(&settings, &canvas), flat);
 }

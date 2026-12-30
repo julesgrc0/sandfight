@@ -2,10 +2,10 @@ use crate::setup::{LocalSetup, MAX_SEATS, MIN_SEATS, Seat};
 use serde::{Deserialize, Serialize};
 use sf_core::IRect;
 use sf_game::launch::LaunchStep;
-use sf_game::mapgen::generate_scene;
+use sf_game::mapgen::{generate_scene, generate_shaped};
 use sf_game::stress::Script;
 use sf_game::{
-    Bot, Brains, BuildCanvas, Game, Personality, Phase, TerrainMode, TickInput, ZoneData,
+    Bot, Brains, BuildCanvas, Game, Personality, Phase, Skyline, TerrainMode, TickInput, ZoneData,
     assemble_world, bot_zone_data,
 };
 use std::sync::Arc;
@@ -201,10 +201,14 @@ impl HotSeatBuild {
         let started = clock();
         let (world, buried) = match self.setup.settings.terrain {
             TerrainMode::Generated => generate_scene(&self.setup.settings, seats.len(), self.seed),
-            TerrainMode::Drawn | TerrainMode::Shaped => (
+            TerrainMode::Drawn => (
                 assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed),
                 Vec::new(),
             ),
+            TerrainMode::Shaped => {
+                let skyline = Skyline::of_zones(&self.setup.settings, seats.len(), &self.zones);
+                generate_shaped(&self.setup.settings, seats.len(), &skyline, self.seed)
+            }
         };
         let ended = clock();
         record("world", started, ended);
@@ -353,6 +357,36 @@ mod tests {
         setup.settings.map_size = MapSize::Small;
         setup.settings.terrain = TerrainMode::Drawn;
         setup
+    }
+
+    fn shaped(seats: Vec<Seat>) -> LocalSetup {
+        let mut shaped = setup(seats);
+        shaped.settings.terrain = TerrainMode::Shaped;
+        shaped
+    }
+
+    #[test]
+    fn bots_and_humans_draw_the_skyline_of_one_natural_map() {
+        let setup = shaped(vec![Seat::Bot(BotLevel::Faible), Seat::Human]);
+        let mut build = HotSeatBuild::new(&setup, 11);
+        assert_eq!(build.current(), Some(1));
+        let canvas = build.canvas_mut().expect("canvas");
+        assert!(canvas.is_skyline());
+        canvas.reshape(3);
+        let local = build.into_match();
+        assert_eq!(local.game.world().width(), setup.settings.grid_size().0);
+        assert!(local.game.world().count(Material::Water) > 0);
+    }
+
+    #[test]
+    fn a_kept_skyline_is_resumed_as_it_was() {
+        let setup = shaped(vec![Seat::Human, Seat::Human]);
+        let mut build = HotSeatBuild::new(&setup, 11);
+        build.canvas_mut().expect("canvas").reshape(3);
+        build.tick();
+        let kept = build.keep();
+        let resumed = HotSeatBuild::resume(&setup, kept.clone()).expect("resumed");
+        assert_eq!(resumed.keep(), kept);
     }
 
     fn fire() -> TickInput {

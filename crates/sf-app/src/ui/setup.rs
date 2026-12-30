@@ -160,10 +160,10 @@ impl UiResources {
         let terrain = view.setup.settings.terrain;
         let modes = [
             (TerrainMode::Generated, tr("Générée"), Icon::Map),
-            (TerrainMode::Drawn, tr("Dessinée"), Icon::Paintbrush),
+            (view.setup.drawing, tr("Dessinée"), Icon::Paintbrush),
         ];
         for (rect, (mode, label, icon)) in panel.modes.iter().zip(modes) {
-            let emphasis = if mode == terrain {
+            let emphasis = if mode.is_handmade() == terrain.is_handmade() {
                 Emphasis::Selected
             } else {
                 Emphasis::Normal
