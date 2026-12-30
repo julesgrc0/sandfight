@@ -16,6 +16,7 @@ use crate::hud::{
     menu_weapon, power_label, team_bars, team_totals, timer_seconds, vehicle_readout, wind_bar,
 };
 use crate::hud_anim::{BarAnim, HudAnim};
+use crate::idle;
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, Rect as ViewRect};
 use crate::lightning::shock_look;
@@ -67,6 +68,7 @@ use std::cell::{Ref, RefCell};
 mod effects;
 mod flyovers;
 mod hud;
+mod idle_marks;
 mod labels;
 mod rope;
 mod units;
@@ -82,6 +84,8 @@ pub use flyovers::{
 };
 use hud::Overhead;
 pub use hud::{ChatMenuView, HudFrame};
+pub(crate) use idle_marks::draw_exhaust;
+use idle_marks::{draw_blink, draw_glint, draw_sweat};
 use labels::{OutlineStyle, draw_outlined, hp_label_style};
 pub(crate) use labels::{hp_label_rect, outlined, world_text_scale};
 pub use rope::{
@@ -464,12 +468,28 @@ impl BattleView {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
                 _ => (0.0, 0.0),
             };
-            let mirrored = unit.facing == Facing::Left;
+            let weary = unit.alive && idle::weary(unit.hp, game.settings().unit_hp);
+            let resting = id == SpriteId::UnitIdle;
+            let gaze = (resting && game.active_unit() != Some(unit.id))
+                .then(|| {
+                    let watched = game
+                        .active_unit()
+                        .and_then(|active| game.units().get(usize::from(active)))
+                        .map(|active| active.pos.x.floor());
+                    let still = frame.tracker.still_seconds(unit.id, tick);
+                    idle::gaze((unit.pos.x.floor(), watched), still, frame.animations)
+                })
+                .flatten();
+            let mirrored = gaze.unwrap_or(unit.facing) == Facing::Left;
             let pose_frame = match swing {
                 Some(swing) if id == SpriteId::UnitFall => load_frame(swing.frame, mirrored),
-                _ => skeleton
-                    .or(body_frame)
-                    .unwrap_or_else(|| self.animation(id, tick)),
+                _ => skeleton.or(body_frame).unwrap_or_else(|| {
+                    if resting {
+                        idle::breath(unit.id, frame.seconds, weary, frame.animations)
+                    } else {
+                        self.animation(id, tick)
+                    }
+                }),
             };
             let tremor = shock.map_or(0, |shock| shock.jitter) * zoom.round() as i32;
             let placement = Placement {
@@ -526,6 +546,17 @@ impl BattleView {
             }
             if let Some((weapon, held)) = in_hand.filter(|_| !behind) {
                 self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
+            }
+            let upright = matches!(id, SpriteId::UnitIdle | SpriteId::UnitHold);
+            if upright && arriving.is_none() {
+                if idle::blinking(unit.id, frame.seconds, frame.animations) {
+                    draw_blink(d, &placement, width);
+                }
+                if let Some(fallen) =
+                    idle::sweat_drop(unit.id, frame.seconds, weary, frame.animations)
+                {
+                    draw_sweat(d, &placement, width, fallen);
+                }
             }
             if active && game.charging() && game.selected_weapon().spec().aiming.charges() {
                 let center = origin.0 + (width as f32 * zoom / 2.0).round() as i32;

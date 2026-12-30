@@ -49,6 +49,7 @@ pub mod home;
 pub mod hotseat;
 pub mod hud;
 pub mod hud_anim;
+pub mod idle;
 pub mod input;
 pub mod interp;
 pub mod key_names;

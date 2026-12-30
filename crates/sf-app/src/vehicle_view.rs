@@ -1,7 +1,9 @@
 use crate::battle_view::{
-    BattleView, Placement, WorldFrame, hp_label_rect, marker_points, outlined, team_of,
+    BattleView, Placement, WorldFrame, draw_exhaust, hp_label_rect, marker_points, outlined,
+    team_of,
 };
 use crate::draw_stats;
+use crate::idle;
 use crate::interp::pixel_offset;
 use crate::parachute::{sway, sway_ticks};
 use crate::sprite_atlas::Sprite;
@@ -22,6 +24,7 @@ const HELICOPTER_LEAN_SPEED: f32 = 1.8;
 const LEAN_END_COLUMNS: i32 = 4;
 const LEAN_REACH: i32 = 12;
 const ROTOR_TICKS: u64 = 3;
+const IDLE_ROTOR_TICKS: u64 = 9;
 const LIGHT_TICKS: u64 = 24;
 const TANK_TURRET_TOP: i32 = -16;
 pub(crate) const TANK_BODY_AT: (i32, i32) = (-14, -12);
@@ -192,6 +195,11 @@ struct Pose {
     active: bool,
     tick: u64,
     rider: Option<u8>,
+    rotor_ticks: u64,
+}
+
+pub fn idle_engine(vehicle: &Vehicle) -> bool {
+    vehicle.driver.is_some() && vehicle.motion == VehicleMotion::Grounded
 }
 
 fn spinning(vehicle: &Vehicle) -> bool {
@@ -249,6 +257,7 @@ impl BattleView {
             active: false,
             tick: 0,
             rider: None,
+            rotor_ticks: ROTOR_TICKS,
         };
         self.draw_hull(d, kind, rig_of(kind, origin, zoom), &pose, &[]);
     }
@@ -273,7 +282,7 @@ impl BattleView {
             }
             VehicleKind::Helicopter => {
                 let spin = if pose.active {
-                    (pose.tick / ROTOR_TICKS) as usize
+                    (pose.tick / pose.rotor_ticks) as usize
                 } else {
                     0
                 };
@@ -350,13 +359,23 @@ impl BattleView {
             };
             let recoil = frame.effects.recoil_of(vehicle.id) * zoom;
             rig.pivot.x += if mirrored { recoil } else { -recoil };
+            let idling = idle_engine(vehicle);
+            let running = idling && vehicle.kind == VehicleKind::Tank;
+            if running {
+                rig.pivot.y -= idle::engine_shake(frame.seconds, frame.animations) * zoom;
+            }
             let pose = Pose {
                 team: vehicle_team(vehicle, game.units(), self.teams()),
                 aim_degrees: vehicle.aim_tenths as f32 / 10.0,
                 tracks: vehicle.pos.x.floor().rem_euclid(4) as usize,
-                active: spinning(vehicle),
+                active: spinning(vehicle) && (!idling || frame.animations),
                 tick,
                 rider: vehicle.driver,
+                rotor_ticks: if idling {
+                    IDLE_ROTOR_TICKS
+                } else {
+                    ROTOR_TICKS
+                },
             };
             let width = (rect.width() as f32 * zoom).round() as i32;
             let roof = origin.1 - (roof_rows(vehicle) as f32 * zoom).round() as i32;
@@ -368,6 +387,13 @@ impl BattleView {
                 self.draw_sprite(d, id, &Placement::neutral(swing.frame, at, zoom));
             }
             self.draw_hull(d, vehicle.kind, rig, &pose, &players);
+            if running {
+                let back = if mirrored { width } else { 0 };
+                let floor = (rect.height() as f32 * zoom).round() as i32;
+                let rear = (origin.0 + back, origin.1 + floor);
+                let time = (frame.seconds, frame.animations);
+                draw_exhaust(d, (rear, vehicle.facing), zoom, time);
+            }
             if vehicle.hp < SMOKE_BELOW_HP {
                 self.draw_smoke(d, tick, (origin.0 + width / 2, origin.1), zoom);
             }
