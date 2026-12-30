@@ -1245,9 +1245,10 @@ fn a_girder_unfolds_from_its_centre() {
         y: target.y,
     };
     assert_eq!(events.iter().filter(|event| **event == unfolded).count(), 1);
-    assert!(events.contains(&GameEvent::WallBuilt {
-        cells: BAR_CELLS as u32
-    }));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        GameEvent::WallBuilt { cells, .. } if *cells == BAR_CELLS as u32
+    )));
     assert!(
         !events
             .iter()

@@ -1,5 +1,6 @@
 use crate::anim::ease_out_cubic;
 use crate::building_fx::Barrels;
+use crate::staging::Staging;
 use crate::vehicle_rest::{Rest, VehicleRests};
 use crate::vehicle_view::resting_target;
 use sf_core::IVec2;
@@ -355,6 +356,7 @@ pub struct Effects {
     discharges: Vec<Discharge>,
     live_water: Vec<(Vec<IVec2>, f32)>,
     rests: VehicleRests,
+    staging: Staging,
 }
 
 impl Default for Effects {
@@ -382,6 +384,7 @@ impl Effects {
             discharges: Vec::new(),
             live_water: Vec::new(),
             rests: VehicleRests::default(),
+            staging: Staging::default(),
         }
     }
 
@@ -713,6 +716,15 @@ impl Effects {
             *age += dt;
         }
         self.live_water.retain(|&(_, age)| age < LIVE_WATER_SECONDS);
+        self.staging.advance(dt);
+    }
+
+    pub fn staging(&self) -> &Staging {
+        &self.staging
+    }
+
+    pub fn staging_mut(&mut self) -> &mut Staging {
+        &mut self.staging
     }
 
     pub fn rings(&self) -> Vec<Ring> {

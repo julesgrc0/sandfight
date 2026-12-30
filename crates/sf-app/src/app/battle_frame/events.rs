@@ -132,6 +132,7 @@ pub(in crate::app) fn apply_event(
             .particles
             .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
     }
+    event_fx::show(sinks.particles, sinks.effects, game, graphics, &event);
     match event {
         GameEvent::Drilled { x, y, dx, dy, .. } if graphics.particles != ParticleLevel::None => {
             let away = (-f32::from(dx), -f32::from(dy));

@@ -9,6 +9,7 @@ use crate::touch::PadLayout;
 
 mod camera;
 mod effects;
+mod event_fx;
 mod events;
 mod hud;
 mod inputs;

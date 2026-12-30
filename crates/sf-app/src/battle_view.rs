@@ -71,6 +71,7 @@ mod hud;
 mod idle_marks;
 mod labels;
 mod rope;
+mod staging;
 mod units;
 mod weapon_menu;
 
@@ -663,6 +664,7 @@ impl BattleView {
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);
         }
+        self.draw_waves(d, frame.effects.staging(), zoom, &to_screen);
         self.draw_bubbles(d, ui, frame, &scratch.overheads, &to_screen);
         for floater in frame.effects.floaters() {
             let (x, y) = to_screen((floater.x, floater.y.round() as i32));
