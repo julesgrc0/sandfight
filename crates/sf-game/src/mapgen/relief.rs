@@ -3,6 +3,7 @@ use super::{BEDROCK_ROWS, Biome, Canvas, Lake, Terrain, sea_level, soil_base, st
 use crate::map_options::{Lakes, MapOptions, Relief};
 use crate::skyline::shape_bounds;
 use crate::tuning::SKY_FRACTION;
+use crate::zones::zone_rect;
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
@@ -46,6 +47,8 @@ const LINE_WOBBLE: i32 = 4;
 const LAND_PERCENT: usize = 35;
 const LAND_HEIGHT: i32 = 6;
 const BUILD_RISE: i32 = 30;
+const CLIFF_SLOPE: i32 = 5;
+const JOIN_SLOPE: i32 = 3;
 
 fn scaled(value: i32, factor: i32) -> i32 {
     ((i64::from(value) * i64::from(factor)) >> 16) as i32
@@ -111,7 +114,11 @@ pub(crate) fn shape_within(
         })
         .collect();
     if options.relief == Relief::Steep {
-        ease_slopes(&mut raw, (height * band.steep_top / 100, bottom));
+        ease_slopes(
+            &mut raw,
+            (height * band.steep_top / 100, bottom),
+            STEEP_SLOPE,
+        );
     }
     let surface = smoothed(&raw);
     let mut terrain = Terrain::bare(biome, surface, inland);
@@ -138,7 +145,7 @@ pub(crate) fn follow(
     biome: Biome,
     line: &[i32],
     seed: u32,
-    height: i32,
+    (height, zones): (i32, usize),
     inland: (i32, i32),
 ) -> Terrain {
     let mut raw: Vec<i32> = line
@@ -151,7 +158,8 @@ pub(crate) fn follow(
         })
         .collect();
     keep_land(&mut raw, sea_level(height) - LAND_HEIGHT);
-    ease_slopes(&mut raw, shape_bounds(height));
+    join_zones(&mut raw, height, zones);
+    ease_slopes(&mut raw, shape_bounds(height), CLIFF_SLOPE);
     let mut terrain = Terrain::bare(biome, smoothed(&raw), inland);
     terrain.ceiling = height / SKY_FRACTION + BUILD_RISE;
     terrain
@@ -166,15 +174,35 @@ fn keep_land(raw: &mut [i32], shore: i32) {
     }
 }
 
-fn ease_slopes(raw: &mut [i32], (highest, lowest): (i32, i32)) {
+fn join_zones(raw: &mut [i32], height: i32, zones: usize) {
+    let width = raw.len() as i32;
+    for index in 1..zones {
+        let left = zone_rect(width, height, zones, index - 1);
+        let right = zone_rect(width, height, zones, index);
+        let border = right.min_x;
+        let middle = (raw[(border - 1) as usize] + raw[border as usize]) / 2;
+        for x in left.min_x..=right.max_x {
+            let distance = if x < border {
+                border - 1 - x
+            } else {
+                x - border
+            };
+            let reach = JOIN_SLOPE * distance;
+            let row = &mut raw[x as usize];
+            *row = (*row).clamp(middle - reach, middle + reach);
+        }
+    }
+}
+
+fn ease_slopes(raw: &mut [i32], (highest, lowest): (i32, i32), slope: i32) {
     for level in raw.iter_mut() {
         *level = (*level).clamp(highest, lowest);
     }
     for x in 1..raw.len() {
-        raw[x] = raw[x].max(raw[x - 1] - STEEP_SLOPE);
+        raw[x] = raw[x].max(raw[x - 1] - slope);
     }
     for x in (1..raw.len()).rev() {
-        raw[x - 1] = raw[x - 1].max(raw[x] - STEEP_SLOPE);
+        raw[x - 1] = raw[x - 1].max(raw[x] - slope);
     }
 }
 
@@ -355,10 +383,13 @@ pub(crate) fn fill_lakes(canvas: &mut Canvas, terrain: &Terrain) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tuning::MAX_STEP_UP;
 
     const SEEDS: u64 = 16;
     const MAX_STEP: i32 = 2;
     const SIZE: (i32, i32) = (640, 324);
+    const ZONES: usize = 2;
+    const DRIFT: i32 = 6;
 
     fn shaped(seed: u64, biome: Biome, options: &MapOptions) -> Terrain {
         let mut rng = Rng::new(seed);
@@ -377,6 +408,63 @@ mod tests {
             .lakes
             .iter()
             .any(|lake| x >= lake.left - BANK_REACH - 1 && x <= lake.right + BANK_REACH)
+    }
+
+    fn followed(line: &[i32], seed: u32) -> Terrain {
+        follow(
+            Biome::Temperate,
+            line,
+            seed,
+            (SIZE.1, ZONES),
+            (0, SIZE.0 - 1),
+        )
+    }
+
+    #[test]
+    fn a_drawn_mesa_keeps_its_top_and_its_walls() {
+        let zone = SIZE.0 / ZONES as i32;
+        let (first, last) = (zone / 3, 2 * zone / 3 - 1);
+        let (top, base) = (SIZE.1 * 25 / 100, SIZE.1 * 60 / 100);
+        let on_plateau = |x: i32| (first..=last).contains(&x);
+        let line: Vec<i32> = (0..SIZE.0)
+            .map(|x| if on_plateau(x) { top } else { base })
+            .collect();
+        for seed in 0..SEEDS as u32 {
+            let terrain = followed(&line, seed);
+            let level = (first..=last)
+                .filter(|&x| (terrain.surface_at(x) - top).abs() <= DRIFT)
+                .count();
+            let width = (last - first + 1) as usize;
+            assert!(level * 100 >= width * 55, "seed {seed}: {level} of {width}");
+            for x in 0..zone {
+                let inside = (x - first).min(last - x) + 1;
+                let ramp = if on_plateau(x) {
+                    top.max(base - CLIFF_SLOPE * inside)
+                } else {
+                    base
+                };
+                let gap = terrain.surface_at(x) - ramp;
+                assert!(gap <= DRIFT, "seed {seed} column {x}: {gap}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_zones_meet_on_a_walkable_ramp() {
+        let zone = SIZE.0 / ZONES as i32;
+        let (high, low) = (SIZE.1 * 25 / 100, SIZE.1 * 80 / 100);
+        let line: Vec<i32> = (0..SIZE.0)
+            .map(|x| if x < zone { high } else { low })
+            .collect();
+        for seed in 0..SEEDS as u32 {
+            let terrain = followed(&line, seed);
+            for x in 0..SIZE.0 - 1 {
+                let step = (terrain.surface_at(x + 1) - terrain.surface_at(x)).abs();
+                assert!(step <= MAX_STEP_UP, "seed {seed} column {x}: step {step}");
+            }
+            assert!((terrain.surface_at(zone / 3) - high).abs() <= DRIFT);
+            assert!((terrain.surface_at(SIZE.0 - zone / 3) - low).abs() <= DRIFT);
+        }
     }
 
     #[test]

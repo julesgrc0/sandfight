@@ -475,7 +475,11 @@ fn open_caves(
     best
 }
 
-fn dig_underground(settings: &GameSettings, skyline: Option<&Skyline>, seed: u64) -> Underground {
+fn dig_underground(
+    settings: &GameSettings,
+    skyline: Option<(&Skyline, usize)>,
+    seed: u64,
+) -> Underground {
     let settings = settings.sanitized();
     let options = settings.map;
     let (width, height) = settings.map_size.dimensions();
@@ -490,7 +494,9 @@ fn dig_underground(settings: &GameSettings, skyline: Option<&Skyline>, seed: u64
     let inland = island::inland_span(width, sea_seed, shore);
     let relief_seed = stage_seed(folded, SEED_RELIEF);
     let mut terrain = match skyline {
-        Some(line) => relief::follow(biome, line.rows(), relief_seed, height, inland),
+        Some((line, zones)) => {
+            relief::follow(biome, line.rows(), relief_seed, (height, zones), inland)
+        }
         None => relief::shape(
             &mut rng,
             biome,
@@ -587,7 +593,8 @@ fn shaped_draft(
     skyline: &Skyline,
     seed: u64,
 ) -> (Canvas, Terrain) {
-    furnish(player_count, dig_underground(settings, Some(skyline), seed))
+    let drawn = Some((skyline, player_count));
+    furnish(player_count, dig_underground(settings, drawn, seed))
 }
 
 fn drafted(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Terrain) {

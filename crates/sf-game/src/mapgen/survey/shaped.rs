@@ -20,9 +20,10 @@ enum Line {
     Sawtooth,
     Top,
     Bottom,
+    Mesa,
 }
 
-const LINES: [Line; 7] = [
+const LINES: [Line; 8] = [
     Line::Flat,
     Line::Hills,
     Line::Valley,
@@ -30,6 +31,7 @@ const LINES: [Line; 7] = [
     Line::Sawtooth,
     Line::Top,
     Line::Bottom,
+    Line::Mesa,
 ];
 
 fn triangle(x: i32, half: i32) -> i32 {
@@ -70,6 +72,8 @@ fn drawn(settings: &GameSettings, line: Line) -> Skyline {
         Line::Sawtooth => height * 45 / 100 + 3 * triangle(x, 14),
         Line::Top => 0,
         Line::Bottom => height,
+        Line::Mesa if (width / 6..width / 3).contains(&x) => height * 25 / 100,
+        Line::Mesa => height * 60 / 100,
     })
 }
 
