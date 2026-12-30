@@ -291,3 +291,107 @@ fn dragging_a_selection_is_one_step_and_restores_what_it_crossed() {
     assert_eq!(art(&editor), "1.w../.2.../...../.....");
     assert_eq!(editor.selection(), Some(IRect::new(0, 0, 0, 0)));
 }
+
+fn frames_marked() -> SpriteEditor {
+    let mut editor = editor();
+    for (frame, key) in ['w', 'k'].into_iter().enumerate() {
+        editor.set_frame(frame);
+        editor.set_ink(Ink::Key(key));
+        editor.stamp(&[(0, 0)]);
+    }
+    editor.set_frame(0);
+    editor
+}
+
+fn corner(editor: &mut SpriteEditor) -> Vec<char> {
+    let kept = editor.frame();
+    let keys = (0..editor.frame_count())
+        .map(|frame| {
+            editor.set_frame(frame);
+            match editor.pixel_at(0, 0) {
+                Some(Pixel::Color(color)) => palette_key(color).unwrap_or('?'),
+                _ => '.',
+            }
+        })
+        .collect();
+    editor.set_frame(kept);
+    keys
+}
+
+#[test]
+fn durations_start_at_the_usual_cadence_and_stay_unwritten() {
+    let mut editor = editor();
+    assert_eq!(editor.durations(), [8, 8]);
+    assert!(editor.sprite().timing.is_empty());
+    assert!(!editor.set_duration(0, 8));
+    assert!(editor.set_duration(1, 20));
+    assert_eq!(editor.sprite().timing, [8, 20]);
+    assert!(editor.set_duration(1, 8));
+    assert!(editor.sprite().timing.is_empty());
+    assert!(!editor.is_dirty());
+}
+
+#[test]
+fn a_duration_stays_between_1_and_120_and_can_be_given_to_every_frame() {
+    let mut editor = editor();
+    assert!(editor.set_duration(0, 0));
+    assert_eq!(editor.duration(0), 1);
+    assert!(editor.set_duration(0, 250));
+    assert_eq!(editor.duration(0), 120);
+    assert!(editor.set_all_durations(5));
+    assert_eq!(editor.sprite().timing, [5, 5]);
+    assert!(editor.undo());
+    assert_eq!(editor.durations(), [120, 8]);
+    assert!(editor.redo());
+    assert_eq!(editor.durations(), [5, 5]);
+}
+
+#[test]
+fn a_dragged_duration_is_one_undo_step() {
+    let mut editor = editor();
+    editor.begin_stroke();
+    editor.set_duration(0, 10);
+    editor.set_duration(0, 14);
+    assert!(editor.is_stroking());
+    editor.end_stroke();
+    assert_eq!(editor.history_len(), 1);
+    editor.undo();
+    assert!(editor.sprite().timing.is_empty());
+}
+
+#[test]
+fn frame_operations_keep_the_durations_aligned() {
+    let mut editor = frames_marked();
+    editor.set_duration(0, 3);
+    editor.set_duration(1, 30);
+    assert!(editor.duplicate_frame());
+    assert_eq!(editor.durations(), [3, 3, 30]);
+    assert!(editor.add_frame());
+    editor.set_duration(2, 9);
+    assert_eq!(editor.durations(), [3, 3, 9, 30]);
+    assert!(editor.delete_frame());
+    assert_eq!(editor.durations(), [3, 3, 30]);
+    editor.set_frame(2);
+    assert!(editor.move_frame(-1));
+    assert_eq!(editor.durations(), [3, 30, 3]);
+    assert_eq!(corner(&mut editor), ['w', 'k', 'w']);
+    while editor.undo() {}
+    assert!(editor.sprite().timing.is_empty());
+    assert_eq!(editor.frame_count(), 2);
+}
+
+#[test]
+fn a_frame_moves_to_any_place_with_its_duration() {
+    let mut editor = frames_marked();
+    editor.set_duration(1, 30);
+    editor.duplicate_frame();
+    assert_eq!(corner(&mut editor), ['w', 'w', 'k']);
+    assert!(editor.move_frame_to(2, 0));
+    assert_eq!(corner(&mut editor), ['k', 'w', 'w']);
+    assert_eq!(editor.durations(), [30, 8, 8]);
+    assert_eq!(editor.frame(), 0);
+    assert!(!editor.move_frame_to(1, 1));
+    assert!(!editor.move_frame_to(0, 3));
+    assert!(editor.undo());
+    assert_eq!(editor.durations(), [8, 8, 30]);
+}

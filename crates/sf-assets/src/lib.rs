@@ -26,8 +26,8 @@ pub use icons::{Icon, IconSet};
 pub use image::{Mask, Rgba, RgbaImage, compose_grid};
 pub use palette::{NEUTRAL_TEAM, PALETTE, Team, TeamColors, palette_color, palette_key};
 pub use sheet::{
-    FontSheet, IconSheet, Pixel, SheetError, SheetErrorKind, SheetSprite, SheetWriteError,
-    parse_font, parse_icons, parse_sprites, write_sprites,
+    FontSheet, IconSheet, MAX_FRAME_TICKS, Pixel, SheetError, SheetErrorKind, SheetSprite,
+    SheetWriteError, parse_font, parse_icons, parse_sprites, write_sprites,
 };
 
 pub const SOUNDS_FILE: &str = "data/sounds.sfx";

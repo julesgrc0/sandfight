@@ -2,6 +2,7 @@ mod history;
 mod paint;
 mod selection;
 mod shapes;
+mod timing;
 
 use history::{History, Stroke};
 use selection::Clipboard;
@@ -257,14 +258,17 @@ impl SpriteEditor {
         true
     }
 
-    fn edit_frames(&mut self, edit: impl FnOnce(&mut Vec<Vec<Pixel>>, usize) -> usize) {
+    fn edit_frames(
+        &mut self,
+        edit: impl FnOnce(&mut Vec<Vec<Pixel>>, &mut Vec<u8>, usize) -> usize,
+    ) {
         self.end_stroke();
         let before = self.sprite().clone();
         let current = self.frame;
-        let next = edit(
-            &mut self.files[self.file].sprites[self.sprite].frames,
-            current,
-        );
+        let mut durations = self.durations();
+        let sprite = &mut self.files[self.file].sprites[self.sprite];
+        let next = edit(&mut sprite.frames, &mut durations, current);
+        timing::store_durations(sprite, durations);
         self.frame = next;
         self.push_step(before, self.selection);
         self.revision += 1;
@@ -283,8 +287,9 @@ impl SpriteEditor {
             return false;
         }
         let size = self.sprite().frames[0].len();
-        self.edit_frames(|frames, current| {
+        self.edit_frames(|frames, durations, current| {
             frames.insert(current + 1, vec![Pixel::Clear; size]);
+            durations.insert(current + 1, durations[current]);
             current + 1
         });
         true
@@ -294,9 +299,10 @@ impl SpriteEditor {
         if !self.can_add_frame() {
             return false;
         }
-        self.edit_frames(|frames, current| {
+        self.edit_frames(|frames, durations, current| {
             let copy = frames[current].clone();
             frames.insert(current + 1, copy);
+            durations.insert(current + 1, durations[current]);
             current + 1
         });
         true
@@ -306,8 +312,9 @@ impl SpriteEditor {
         if !self.can_delete_frame() {
             return false;
         }
-        self.edit_frames(|frames, current| {
+        self.edit_frames(|frames, durations, current| {
             frames.remove(current);
+            durations.remove(current);
             current.min(frames.len() - 1)
         });
         true
@@ -318,9 +325,24 @@ impl SpriteEditor {
         if step == 0 || target < 0 || target as usize >= self.frame_count() {
             return false;
         }
-        self.edit_frames(|frames, current| {
+        self.edit_frames(|frames, durations, current| {
             frames.swap(current, target as usize);
+            durations.swap(current, target as usize);
             target as usize
+        });
+        true
+    }
+
+    pub fn move_frame_to(&mut self, from: usize, to: usize) -> bool {
+        if from == to || from >= self.frame_count() || to >= self.frame_count() {
+            return false;
+        }
+        self.edit_frames(|frames, durations, _| {
+            let frame = frames.remove(from);
+            frames.insert(to, frame);
+            let ticks = durations.remove(from);
+            durations.insert(to, ticks);
+            to
         });
         true
     }

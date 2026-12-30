@@ -1,7 +1,9 @@
 mod canvas;
 mod interact;
 mod layout;
+mod playback;
 mod preview;
+mod strip;
 mod timeline;
 mod toolbar;
 mod tools;
@@ -10,7 +12,6 @@ pub use crate::dev::sprite_editor::line_pixels;
 pub use canvas::{Canvas, MAX_ZOOM, MIN_ZOOM};
 pub use layout::{DialogLayout, SpriteLayout, dialog_layout, fitted, sprite_layout};
 pub(crate) use layout::{bounds, split_row, stepper};
-pub use preview::{animation_seconds_per_frame, preview_frame};
 
 use crate::dev::shortcuts::command_held;
 use crate::dev::sprite_editor::SpriteEditor;
@@ -22,7 +23,7 @@ use crate::list_scroll::{DragInput, ListDrag, scrolled};
 use crate::theme::theme;
 use crate::ui::UiResources;
 use crate::widget_style::Emphasis;
-use preview::DEFAULT_SPEED;
+use playback::{DEFAULT_SPEED, Mode};
 use raylib::prelude::*;
 use sf_assets::{Catalog, Icon, SpriteFile, Team};
 use toolbar::TOOLS;
@@ -74,6 +75,9 @@ pub struct SpriteView {
     playing: bool,
     speed: usize,
     clock: f32,
+    mode: Mode,
+    range: Option<(usize, usize)>,
+    timeline: timeline::Timeline,
     team: usize,
     look: Option<usize>,
     cache: Option<(u64, Catalog)>,
@@ -96,6 +100,9 @@ impl Default for SpriteView {
             playing: true,
             speed: DEFAULT_SPEED,
             clock: 0.0,
+            mode: Mode::default(),
+            range: None,
+            timeline: timeline::Timeline::default(),
             team: 0,
             look: None,
             cache: None,
@@ -145,10 +152,9 @@ impl SpriteView {
         self.draw_list(d, ui, editor, input, &layout, scale);
         let hint = self.draw_toolbar(d, ui, editor, input, &layout);
         self.draw_canvas(d, ui, editor, input, &layout, scale);
-        self.draw_frames(d, ui, editor, input, &layout);
+        let timeline_hint = self.draw_timeline(d, ui, editor, input, &layout, scale);
         self.draw_tools(d, ui, editor, input, &layout, scale);
         self.draw_preview(d, ui, editor, &layout, scale, context.seconds);
-        self.draw_playback(d, ui, &layout);
         self.draw_history(d, ui, editor, &layout, &mut events);
         if ui.icon_button(d, &layout.back, Icon::ArrowLeft, false, scale) {
             events.push(ViewEvent::Back);
@@ -169,7 +175,7 @@ impl SpriteView {
             scale,
             theme().text_dim,
         );
-        if let Some(hint) = hint {
+        if let Some(hint) = hint.or(timeline_hint) {
             Self::draw_hint(d, ui, hint, context.screen, scale);
         }
         d.gui_unlock();
@@ -187,6 +193,9 @@ impl SpriteView {
             editor.frame_count(),
             file_label(editor.file_path()),
         );
+        if self.mode == Mode::PingPong {
+            line.push_str("  aller-retour : aperçu seul, non enregistré");
+        }
         if !message.is_empty() {
             line.push_str("  ");
             line.push_str(message);
@@ -269,7 +278,7 @@ impl SpriteView {
         }
         if self.space_tap && !input.down.contains(&Key::Space) {
             self.space_tap = false;
-            self.playing = !self.playing;
+            self.toggle_playback(editor);
         }
     }
 

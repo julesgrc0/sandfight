@@ -1,4 +1,3 @@
-use crate::dev::sprite_editor::MAX_FRAMES;
 use crate::dialog::choice_layout;
 use crate::layout::Rect;
 use raylib::prelude::Rectangle;
@@ -14,6 +13,11 @@ pub(super) const TOOL_COUNT: usize = 8;
 pub(super) const OPTION_COUNT: usize = 10;
 const WIDE_OPTIONS: usize = 3;
 const WIDE_ROWS: i32 = 3;
+const SPEED_COUNT: usize = 4;
+const TRACK_ROWS: i32 = 2;
+const MODE_ROWS: i32 = 5;
+const DURATION_ROWS: i32 = 3;
+const ALL_ROWS: i32 = 4;
 const CARD_BORDER: i32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,10 +28,13 @@ pub struct SpriteLayout {
     pub back: Rect,
     pub readout: Rect,
     pub canvas: Rect,
-    pub thumbs: Rect,
-    pub thumb_size: i32,
-    pub thumb_gap: i32,
+    pub ruler: Rect,
+    pub track: Rect,
     pub frame_buttons: [Rect; 5],
+    pub shorter: Rect,
+    pub duration: Rect,
+    pub longer: Rect,
+    pub all_durations: Rect,
     pub swatches: Vec<Rect>,
     pub tools: [Rect; TOOL_COUNT],
     pub options: [Rect; OPTION_COUNT],
@@ -35,7 +42,11 @@ pub struct SpriteLayout {
     pub look: [Rect; 3],
     pub preview: Rect,
     pub play: Rect,
-    pub speeds: [Rect; 3],
+    pub mode: Rect,
+    pub range_start: Rect,
+    pub range_end: Rect,
+    pub range_clear: Rect,
+    pub speeds: [Rect; SPEED_COUNT],
     pub undo: Rect,
     pub redo: Rect,
     pub save: Rect,
@@ -49,9 +60,18 @@ impl SpriteLayout {
             self.back,
             self.readout,
             self.canvas,
-            self.thumbs,
+            self.ruler,
+            self.track,
+            self.shorter,
+            self.duration,
+            self.longer,
+            self.all_durations,
             self.preview,
             self.play,
+            self.mode,
+            self.range_start,
+            self.range_end,
+            self.range_clear,
             self.undo,
             self.redo,
             self.save,
@@ -74,15 +94,6 @@ impl SpriteLayout {
             y: self.preview.y + border,
             w: self.preview.w - 2 * border,
             h: self.preview.h - 2 * border,
-        }
-    }
-
-    pub fn thumb(&self, index: usize) -> Rect {
-        Rect {
-            x: self.thumbs.x + index as i32 * (self.thumb_size + self.thumb_gap),
-            y: self.thumbs.y,
-            w: self.thumb_size,
-            h: self.thumb_size,
         }
     }
 }
@@ -158,22 +169,51 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         h: row,
     };
     let button_row = bottom - row;
-    let mut frame_buttons = [Rect::default(); 5];
-    for (index, slot) in frame_buttons.iter_mut().enumerate() {
-        *slot = Rect {
-            x: center_x + index as i32 * (row + gap),
+    let transport_row = button_row - gap - row;
+    let mut frame_x = center_x;
+    let mut frame_slot = |w: i32| {
+        let rect = Rect {
+            x: frame_x,
             y: button_row,
-            w: row,
+            w,
             h: row,
         };
-    }
-    let thumb_size =
-        ((center_w - (MAX_FRAMES as i32 - 1) * gap) / MAX_FRAMES as i32).clamp(1, 2 * row);
-    let thumbs = Rect {
+        frame_x += w + gap;
+        rect
+    };
+    let frame_buttons = std::array::from_fn(|_| frame_slot(row));
+    let shorter = frame_slot(row);
+    let duration = frame_slot(DURATION_ROWS * row);
+    let longer = frame_slot(row);
+    let all_durations = frame_slot(ALL_ROWS * row);
+    let mut transport_x = center_x;
+    let mut transport_slot = |w: i32| {
+        let rect = Rect {
+            x: transport_x,
+            y: transport_row,
+            w,
+            h: row,
+        };
+        transport_x += w + gap;
+        rect
+    };
+    let play = transport_slot(row);
+    let mode = transport_slot(MODE_ROWS * row);
+    let range_start = transport_slot(2 * row);
+    let range_end = transport_slot(2 * row);
+    let range_clear = transport_slot(row);
+    let speeds = std::array::from_fn(|_| transport_slot(2 * row));
+    let track = Rect {
         x: center_x,
-        y: button_row - gap - thumb_size,
+        y: transport_row - gap - TRACK_ROWS * row,
         w: center_w,
-        h: thumb_size,
+        h: TRACK_ROWS * row,
+    };
+    let ruler = Rect {
+        x: center_x,
+        y: track.y - text - 2 * scale,
+        w: center_w,
+        h: text + 2 * scale,
     };
     let tools_top = top + row + gap;
     let tools = std::array::from_fn(|index| Rect {
@@ -204,7 +244,7 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         x: center_x,
         y: canvas_top,
         w: center_w,
-        h: thumbs.y - gap - canvas_top,
+        h: ruler.y - gap - canvas_top,
     };
     let swatch = (right_w - (SWATCH_COLUMNS - 1) * gap) / SWATCH_COLUMNS;
     let grid_w = SWATCH_COLUMNS * swatch + (SWATCH_COLUMNS - 1) * gap;
@@ -231,22 +271,8 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
     };
     let team = stepper(next_row(row), gap);
     let look = stepper(next_row(row), gap);
-    let preview_room = bottom - look[0].y - look[0].h - gap - 2 * (row + gap);
+    let preview_room = bottom - look[0].y - look[0].h - gap - (row + gap);
     let preview = next_row(preview_room.min(PREVIEW_HEIGHT * scale));
-    let play_area = next_row(row);
-    let play = Rect {
-        x: play_area.x,
-        y: play_area.y,
-        w: row,
-        h: row,
-    };
-    let speed_area = Rect {
-        x: play_area.x + row + gap,
-        y: play_area.y,
-        w: play_area.w - row - gap,
-        h: row,
-    };
-    let speed_rects = split_row(speed_area, 3, gap);
     let history = split_row(next_row(row), 3, gap);
     SpriteLayout {
         list,
@@ -255,10 +281,13 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         back,
         readout,
         canvas,
-        thumbs,
-        thumb_size,
-        thumb_gap: gap,
+        ruler,
+        track,
         frame_buttons,
+        shorter,
+        duration,
+        longer,
+        all_durations,
         swatches,
         tools,
         options,
@@ -266,7 +295,11 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         look,
         preview,
         play,
-        speeds: [speed_rects[0], speed_rects[1], speed_rects[2]],
+        mode,
+        range_start,
+        range_end,
+        range_clear,
+        speeds,
         undo: history[0],
         redo: history[1],
         save: history[2],
@@ -317,6 +350,8 @@ pub fn fitted(area: Rect, size: (i32, i32), largest: i32) -> (Rectangle, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dev::sprite_editor::MAX_FRAMES;
+    use crate::dev::sprite_view::strip::Strip;
 
     const SCREENS: [((i32, i32), i32); 3] = [((800, 600), 1), ((1280, 720), 2), ((1920, 1080), 2)];
     const FONT_HEIGHT: i32 = 11;
@@ -347,10 +382,6 @@ mod tests {
                 for other in &rects[index + 1..] {
                     assert!(!rect.intersects(other), "{screen:?} {rect:?} {other:?}");
                 }
-            }
-            for index in 0..MAX_FRAMES {
-                let thumb = layout.thumb(index);
-                assert!(thumb.x + thumb.w <= layout.thumbs.x + layout.thumbs.w);
             }
             assert!(layout.visible_rows >= 10);
             assert!(layout.canvas.w >= 200 && layout.canvas.h >= 200);
@@ -400,8 +431,9 @@ mod tests {
                 let preview = layout.preview_stage(scale);
                 let (shown, _) = fitted(preview, size, PREVIEW_ZOOM * scale);
                 assert!(contained(&preview, &shown), "{screen:?} {}", sprite.name);
+                let strip = Strip::new(layout.ruler, layout.track, &[8; MAX_FRAMES], 4 * scale, 0);
                 for index in 0..MAX_FRAMES {
-                    let thumb = layout.thumb(index);
+                    let thumb = strip.box_of(index);
                     let (shown, _) = fitted(thumb, size, thumb.w);
                     assert!(contained(&thumb, &shown), "{screen:?} {}", sprite.name);
                 }

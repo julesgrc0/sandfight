@@ -345,7 +345,7 @@ impl BattleView {
     }
 
     pub(crate) fn animation(&self, id: SpriteId, tick: u64) -> usize {
-        animation_frame(tick, self.frames(id, 0).len())
+        animation_frame(tick, self.catalog.timing(id), self.frames(id, 0).len())
     }
 
     pub fn draw_world(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &WorldFrame) {
@@ -576,7 +576,7 @@ impl BattleView {
             let placement = Placement {
                 mirrored: mirrors_to_the_left(projectile),
                 ..Placement::neutral(
-                    projectile_frame(id, tick, self.frames(id, 0).len()),
+                    projectile_frame(id, tick, self.catalog.timing(id), self.frames(id, 0).len()),
                     origin,
                     zoom,
                 )

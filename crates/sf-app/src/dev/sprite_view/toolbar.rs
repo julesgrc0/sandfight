@@ -188,11 +188,17 @@ impl SpriteView {
         let (anchor, text) = hint;
         let padding = 3 * scale;
         let width = ui.text_width(text, scale) + 2 * padding;
+        let height = ui.text_size(scale) + 2 * padding;
+        let below = anchor.y + anchor.h + scale;
         let card = Rect {
             x: anchor.x.min(screen.0 - width).max(0),
-            y: anchor.y + anchor.h + scale,
+            y: if anchor.y > screen.1 / 2 {
+                anchor.y - height - scale
+            } else {
+                below
+            },
             w: width,
-            h: ui.text_size(scale) + 2 * padding,
+            h: height,
         };
         d.draw_rectangle_rec(bounds(&card), color(theme().panel));
         d.draw_rectangle_lines_ex(bounds(&card), scale as f32, color(theme().accent));

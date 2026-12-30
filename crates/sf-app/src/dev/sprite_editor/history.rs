@@ -34,6 +34,10 @@ impl SpriteEditor {
         !self.history.future.is_empty()
     }
 
+    pub fn is_stroking(&self) -> bool {
+        self.stroke.is_some()
+    }
+
     pub fn begin_stroke(&mut self) {
         self.end_stroke();
         self.stroke = Some(Stroke {

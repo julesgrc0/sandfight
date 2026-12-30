@@ -101,3 +101,30 @@ fn styled_with_the_shipped_layers_matches_styled() {
         }
     }
 }
+
+#[test]
+fn write_sprites_keeps_timing_lines_and_adds_none() {
+    let text = "sprite a 1 1 2\ntiming 4 12\nk\n.\n\nsprite b 1 1 1\nk\n";
+    let sprites = parse_sprites(text).unwrap();
+    assert_eq!(write_sprites(&sprites).unwrap(), text);
+}
+
+#[test]
+fn the_catalog_gives_the_timing_of_each_sprite() {
+    let mut files = sprite_files();
+    let catalog = Catalog::from_files(&files);
+    for id in SpriteId::ALL {
+        assert!(catalog.timing(id).is_empty(), "{}", id.name());
+    }
+    let walk = files
+        .iter_mut()
+        .flat_map(|file| file.sprites.iter_mut())
+        .find(|sprite| sprite.name == SpriteId::UnitWalk.name())
+        .unwrap();
+    walk.timing = vec![5; walk.frames.len()];
+    let timing = walk.timing.clone();
+    assert_eq!(
+        Catalog::from_files(&files).timing(SpriteId::UnitWalk),
+        timing
+    );
+}
