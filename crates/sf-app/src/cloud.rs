@@ -9,6 +9,7 @@ pub const BULLET_WAKE_RADIUS: f32 = 3.0;
 pub const PLANE_WAKE_RADIUS: f32 = 10.0;
 const PUSH_SPEED: f32 = 14.0;
 const PUSH_ALONG: f32 = 0.15;
+const MAX_PUSHED_LENGTH: f32 = 12.0;
 const DRAG: f32 = 1.6;
 const RECALL_SECONDS: f32 = 2.5;
 const RECALL_RATE: f32 = 0.7;
@@ -66,9 +67,10 @@ impl CloudCell {
             -1.0
         };
         let speed = side * (1.0 - distance / wake.radius) * PUSH_SPEED / length;
+        let carry = PUSH_ALONG * length.min(MAX_PUSHED_LENGTH) / length;
         Some((
-            -along.1 * speed + along.0 * PUSH_ALONG,
-            along.0 * speed + along.1 * PUSH_ALONG,
+            -along.1 * speed + along.0 * carry,
+            along.0 * speed + along.1 * carry,
         ))
     }
 }
@@ -339,6 +341,31 @@ mod tests {
             / slow.len() as f32;
         assert!(gap < 0.3, "{gap}");
         assert_ne!(slow, places(&Split::new(ID)));
+    }
+
+    #[test]
+    fn a_long_beam_does_not_drag_the_cloud() {
+        let column = ORIGIN.0 + 13.5;
+        let shot = |length: f32| {
+            let mut split = Split::new(ID);
+            let bottom = ORIGIN.1 + 10.0;
+            split.push(
+                ORIGIN,
+                &wake(
+                    (column, bottom),
+                    (column, bottom - length),
+                    PROJECTILE_WAKE_RADIUS,
+                ),
+            );
+            settle(&mut split, 1.0);
+            places(&split)
+        };
+        for (long, short) in shot(400.0).iter().zip(shot(12.0)) {
+            assert!(
+                (long.0 - short.0).hypot(long.1 - short.1) < 0.01,
+                "{long:?} {short:?}"
+            );
+        }
     }
 
     #[test]
