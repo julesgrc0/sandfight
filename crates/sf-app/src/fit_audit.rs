@@ -15,8 +15,8 @@ use crate::key_names::KeyNames;
 use crate::language::LanguageChoice;
 use crate::layout::safe_area;
 use crate::layout::{
-    Insets, PAD, PanelView, Rect, SKYLINE_SLOTS, SWATCH_INSET, SWATCH_MARGIN,
-    fitted_material_label, layout, material_label_rect, ui_scale,
+    Insets, PAD, PanelView, Rect, SWATCH_INSET, SWATCH_MARGIN, fitted_material_label, layout,
+    material_label_rect, skyline_layout, ui_scale,
 };
 use crate::lesson_layout::{LessonTools, SAMPLE, lesson_screen, tool_text};
 use crate::level_picker::{constraints, picker_layout};
@@ -1142,7 +1142,7 @@ fn every_skyline_panel_label_fits() {
             ((667, 375), true),
             ((568, 320), true),
         ] {
-            let layout = layout(screen, SKYLINE_SLOTS, coarse, PanelView::default());
+            let layout = skyline_layout(screen, coarse, PanelView::default());
             audit.scale = layout.scale;
             let panel = layout.skyline();
             let what = format!("{screen:?} skyline");

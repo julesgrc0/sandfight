@@ -59,8 +59,8 @@ use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::language;
 use crate::layout::{
-    GestureStep, Insets, Layout, PanelGesture, PanelView, Rect as ViewRect, SKYLINE_SLOTS,
-    ScrollbarGrab, inset_layout, layout, ui_scale, wheel_scroll,
+    GestureStep, Insets, Layout, PanelContent, PanelGesture, PanelView, Rect as ViewRect,
+    ScrollbarGrab, content_layout, ui_scale, wheel_scroll,
 };
 use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;

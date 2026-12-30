@@ -111,12 +111,12 @@ impl App {
     fn scroll_panel(
         &mut self,
         screen: (i32, i32),
-        material_count: usize,
+        content: PanelContent,
         input: &FrameInput,
     ) -> (Layout, GestureStep) {
         let coarse = self.coarse;
         let insets = self.insets;
-        let make = |view: PanelView| inset_layout(screen, insets, material_count, coarse, view);
+        let make = |view: PanelView| content_layout(screen, insets, content, coarse, view);
         let ui = make(self.panel_view);
         let track = self
             .panel_grab
@@ -279,12 +279,18 @@ impl App {
         }
         let screen = screen_size(&self.rl);
         let skyline = run.settings.terrain == TerrainMode::Shaped;
-        let slots = if skyline {
-            SKYLINE_SLOTS
+        let content = if skyline {
+            PanelContent::Skyline
         } else {
-            run.settings.materials.len()
+            PanelContent::Brushes(run.settings.materials.len())
         };
-        let ui = layout(screen, slots, self.coarse, self.panel_view);
+        let ui = content_layout(
+            screen,
+            Insets::default(),
+            content,
+            self.coarse,
+            self.panel_view,
+        );
         let viewport_size = viewport_screen(&ui);
         let now_ms = self.now_ms();
         let online_phase = match run.source.as_ref() {
@@ -365,7 +371,7 @@ impl App {
             input.left_down |= input.actions_down.contains(&Action::Fire);
             input.left_pressed |= input.actions_pressed.contains(&Action::Fire);
         }
-        let (ui, gesture) = self.scroll_panel(screen, slots, &input);
+        let (ui, gesture) = self.scroll_panel(screen, content, &input);
         let viewport_size = viewport_screen(&ui);
         let over_ui = ui.over_ui(input.mouse) || ui.over_floating(input.mouse) || gesture.captured;
         let viewport_mouse = (
