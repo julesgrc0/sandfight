@@ -30,6 +30,7 @@ const ADJUST_SIZE: (f32, f32) = (156.0, 40.0);
 const TEST_TEXT_WIDTH: f32 = 128.0;
 const ADJUST_TEXT_WIDTH: f32 = 144.0;
 const ICON_UNITS: f32 = 16.0;
+const DUEL_BUTTON: i32 = 74;
 const MAP_SHAPE: (i32, i32) = (416, 216);
 const TOP_WEIGHTS: [i32; 9] = [9, 8, 7, 13, 10, 11, 14, 10, 7];
 
@@ -188,6 +189,21 @@ pub fn brain_layout(screen: (i32, i32), scale: i32, text: i32, panels: Panels) -
         problem,
         status,
     }
+}
+
+pub fn duel_cells(line: Rect, scale: i32) -> (Rect, Rect) {
+    let gap = GAP * scale;
+    let button = DUEL_BUTTON * scale;
+    let text = Rect {
+        w: line.w - button - gap,
+        ..line
+    };
+    let stop = Rect {
+        x: line.x + line.w - button,
+        w: button,
+        ..line
+    };
+    (text, stop)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -884,6 +900,7 @@ pub fn faulty_block(problem: &str) -> Option<(BotLevel, u16)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dev::brain_duel::{DuelState, IDENTICAL, duel_text};
     use crate::dev::brain_editor::BrainEditor;
     use crate::layout::ui_scale;
     use sf_assets::Font;
@@ -955,6 +972,43 @@ mod tests {
         assert_eq!(link_aspect(&link, None, &[(1, 0)]), LinkAspect::Trail);
         assert_eq!(link_aspect(&link, Some(3), &[(1, 0)]), LinkAspect::Trail);
         assert_eq!(link_aspect(&link, Some(2), &[(1, 0)]), LinkAspect::Lit);
+    }
+
+    #[test]
+    fn the_duel_line_holds_its_longest_text() {
+        let font = Font::load();
+        let tally = sf_game::duel::Tally {
+            wins: 100,
+            draws: 100,
+            ..sf_game::duel::Tally::default()
+        };
+        let texts = [
+            duel_text(BotLevel::Faible, DuelState::Done, 100, 100, &tally),
+            duel_text(BotLevel::Moyen, DuelState::Stopped, 100, 100, &tally),
+            "Duel Faible 100/100 : 100 victoires, 100 nuls, 100 % +/- 100 : Pas de différence nette"
+                .to_string(),
+            IDENTICAL.to_string(),
+        ];
+        for screen in SCREENS {
+            for panels in panels().into_iter().filter(|panels| panels.duel) {
+                let scale = ui_scale(screen, false);
+                let line = brain_layout(screen, scale, 11 * scale, panels)
+                    .duel
+                    .unwrap();
+                let (text, stop) = duel_cells(line, scale);
+                assert!(!text.intersects(&stop));
+                assert!(stop.x + stop.w <= line.x + line.w);
+                for shown in &texts {
+                    assert!(
+                        measure(&font)(shown) * scale <= text.w,
+                        "{screen:?} {shown}"
+                    );
+                }
+                for label in ["Arrêter", "Fermer"] {
+                    assert!(measure(&font)(label) * scale <= stop.w - 16 * scale);
+                }
+            }
+        }
     }
 
     #[test]

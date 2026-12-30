@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sf_assets::{CHAT_FILE, SOUNDS_FILE, Sfx, SynthParams, chat_data, write_sounds};
 use sf_game::{BrainError, Brains, SourceRef};
 
 use crate::chat_table;
+use crate::dev::brain_duel::{DUEL_MATCHES, DuelRun};
 use crate::dev::brain_editor::BrainEditor;
 use crate::dev::brain_input::BrainView;
 use crate::dev::brain_trial::BrainTrial;
@@ -126,6 +128,7 @@ pub fn save_brains(editor: &mut BrainEditor, assets: &Path) -> Result<(), String
 #[derive(Default)]
 pub struct DevSession {
     pub trial: Option<BrainTrial>,
+    pub duel: Option<DuelRun>,
     pub brains: Option<BrainEditor>,
     pub brain_view: BrainView,
     pub chat: Option<ChatEditor>,
@@ -275,7 +278,35 @@ impl DevSession {
         self.brain_view.refit();
     }
 
+    pub fn toggle_duel(&mut self, assets: &Path) {
+        if self.duel.take().is_some() {
+            return;
+        }
+        let Some((editor, brains)) = self
+            .brains
+            .as_ref()
+            .and_then(|editor| Some((editor, editor.brains()?)))
+        else {
+            return;
+        };
+        let disk = match load_brains(assets) {
+            Ok(disk) => disk,
+            Err(message) => {
+                self.status = format!("{message}, duel contre le cerveau embarqué");
+                Brains::shipped().as_ref().clone()
+            }
+        };
+        self.duel = Some(DuelRun::start(
+            editor.level(),
+            brains,
+            Arc::new(disk),
+            DUEL_MATCHES,
+        ));
+        self.brain_view.refit();
+    }
+
     pub fn end_brain_runs(&mut self) {
+        self.duel = None;
         self.trial = None;
     }
 
@@ -324,6 +355,8 @@ mod tests {
     use crate::dev::sprite_editor::Ink;
     use sf_assets::{SpriteFile, parse_sprites, write_sprites};
     use std::path::PathBuf;
+
+    use crate::dev::brain_duel::DuelState;
 
     fn scratch(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("sf_dev_{}_{name}", std::process::id()));
@@ -485,6 +518,29 @@ mod tests {
         session.toggle_trial();
         session.close();
         assert!(session.trial.is_none());
+    }
+
+    #[test]
+    fn the_duel_compares_with_the_file_and_stops_with_the_page() {
+        let (assets, file) = scratch_repository("duel");
+        std::fs::write(&file, Brains::shipped().to_json()).unwrap();
+        let mut session = DevSession::default();
+        session.open_brains(&assets);
+        session.toggle_duel(&assets);
+        assert_eq!(
+            session.duel.as_ref().map(DuelRun::state),
+            Some(DuelState::Identical)
+        );
+        session.toggle_duel(&assets);
+        assert!(session.duel.is_none());
+        assert!(session.brains.as_mut().unwrap().set_tuning("aim_noise", 30));
+        session.toggle_duel(&assets);
+        assert_eq!(
+            session.duel.as_ref().map(DuelRun::state),
+            Some(DuelState::Running)
+        );
+        session.close();
+        assert!(session.duel.is_none());
     }
 
     #[test]

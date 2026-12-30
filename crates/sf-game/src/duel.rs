@@ -175,12 +175,34 @@ pub fn duel(
     duel_within(config, brains, rivals, index, DUEL_TICK_LIMIT)
 }
 
+pub fn duel_unless(
+    config: DuelConfig,
+    brains: &Arc<Brains>,
+    rivals: &Arc<Brains>,
+    index: u32,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<MatchResult> {
+    let result = play(config, brains, rivals, index, DUEL_TICK_LIMIT, cancelled);
+    (!cancelled()).then_some(result)
+}
+
 pub fn duel_within(
     config: DuelConfig,
     brains: &Arc<Brains>,
     rivals: &Arc<Brains>,
     index: u32,
     tick_limit: u64,
+) -> MatchResult {
+    play(config, brains, rivals, index, tick_limit, &|| false)
+}
+
+fn play(
+    config: DuelConfig,
+    brains: &Arc<Brains>,
+    rivals: &Arc<Brains>,
+    index: u32,
+    tick_limit: u64,
+    cancelled: &dyn Fn() -> bool,
 ) -> MatchResult {
     let pair = index / 2;
     let subject = u8::from(index % 2 == 1);
@@ -204,7 +226,7 @@ pub fn duel_within(
         subject,
         ..Watch::default()
     };
-    while game.phase() != Phase::MatchOver && game.tick() < tick_limit {
+    while game.phase() != Phase::MatchOver && game.tick() < tick_limit && !cancelled() {
         let controlled = matches!(
             game.phase(),
             Phase::TurnIntro | Phase::Action | Phase::Retreat | Phase::TimeChoice

@@ -1,3 +1,4 @@
+pub mod brain_duel;
 pub mod brain_editor;
 pub mod brain_input;
 pub mod brain_layout;

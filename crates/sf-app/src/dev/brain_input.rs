@@ -87,6 +87,8 @@ pub enum BrainEvent {
     Back,
     OpenSource(SourceRef),
     ToggleTrial,
+    ToggleDuel,
+    StopDuel,
 }
 
 pub struct BrainView {

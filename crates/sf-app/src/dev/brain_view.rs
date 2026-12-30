@@ -2,12 +2,13 @@ use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
 use sf_game::{BotLevel, Personality};
 
+use crate::dev::brain_duel::{DuelRun, DuelState};
 use crate::dev::brain_editor::{BrainEditor, EditorNode};
 use crate::dev::brain_input::{Added, BrainEvent, BrainView, Drag, Tab};
 use crate::dev::brain_layout::{
     Area, BrainLayout, Camera, FONT_UNITS, Link, LinkAspect, Outlet, PANEL_WIDTH, Panels, Point,
-    Shape, TextLine, area_of, block_size, block_text, brain_layout, code_badge, faulty_block,
-    link_aspect, pixel_size, row_height, shape, trial_layout,
+    Shape, TextLine, area_of, block_size, block_text, brain_layout, code_badge, duel_cells,
+    faulty_block, link_aspect, pixel_size, row_height, shape, trial_layout,
 };
 use crate::dev::brain_panel::{Row, Sheet, Width, apply, block_sheet, character_sheet};
 use crate::dev::brain_text;
@@ -525,6 +526,25 @@ fn draw_trial(
     }
 }
 
+fn draw_duel(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    duel: &DuelRun,
+    line: Rect,
+    scale: i32,
+) -> Option<BrainEvent> {
+    let (text, button) = duel_cells(line, scale);
+    ui.draw_label(d, &duel.text(), &text, scale, theme().text);
+    let running = duel.state() == DuelState::Running;
+    let (label, event) = if running {
+        ("Arrêter", BrainEvent::StopDuel)
+    } else {
+        ("Fermer", BrainEvent::ToggleDuel)
+    };
+    ui.press(d, bounds(&button), (label, None), Emphasis::Normal, true)
+        .then_some(event)
+}
+
 fn draw_top(
     d: &mut impl RaylibDraw,
     ui: &UiResources,
@@ -562,6 +582,15 @@ fn draw_top(
     let cell = bounds(&layout.trial_buttons[0]);
     if ui.press(d, cell, ("Essayer", None), trying, true) {
         event = Some(BrainEvent::ToggleTrial);
+    }
+    let duelling = if layout.duel.is_some() {
+        Emphasis::Selected
+    } else {
+        normal
+    };
+    let cell = bounds(&layout.trial_buttons[1]);
+    if ui.press(d, cell, ("Duel", None), duelling, true) {
+        event = Some(BrainEvent::ToggleDuel);
     }
     let save = if editor.is_dirty() {
         Emphasis::Primary
@@ -618,6 +647,7 @@ pub fn frame(
     view: &mut BrainView,
     editor: &mut BrainEditor,
     mut trial: Option<&mut BrainTrial>,
+    duel: Option<&DuelRun>,
     context: &FrameContext,
 ) -> Vec<BrainEvent> {
     let idle = FrameInput::default();
@@ -627,7 +657,7 @@ pub fn frame(
     let text = ui.text_size(scale);
     let panels = Panels {
         trial: trial.is_some(),
-        duel: false,
+        duel: duel.is_some(),
     };
     let layout = brain_layout(context.screen, scale, text, panels);
     let mut events = Vec::new();
@@ -685,6 +715,9 @@ pub fn frame(
         events.push(BrainEvent::OpenSource(source));
     }
     events.extend(draw_top(d, ui, view, editor, &layout, scale));
+    if let Some((duel, line)) = duel.zip(layout.duel) {
+        events.extend(draw_duel(d, ui, duel, line, scale));
+    }
     if let Some((trial, band)) = trial.take().zip(layout.trial) {
         draw_trial(d, ui, editor, trial, shown, band, scale);
     }

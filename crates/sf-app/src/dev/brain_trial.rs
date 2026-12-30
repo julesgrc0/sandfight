@@ -394,6 +394,41 @@ mod tests {
     }
 
     #[test]
+    fn an_edited_brain_reaches_a_bot_at_its_next_turn() {
+        let (mut editor, test) = tested_editor();
+        let mut trial = trial(&editor);
+        run_until(&mut trial, |trial| {
+            trial
+                .player()
+                .is_some_and(|(_, _, step)| step == CodeStep::Plan)
+        });
+        let turn = trial.turn();
+        assert!(editor.select(test));
+        assert!(editor.delete_selected());
+        trial.set_brains(editor.brains().unwrap());
+        run_until(&mut trial, |trial| {
+            trial
+                .player()
+                .is_some_and(|(_, _, step)| step == CodeStep::Aim)
+        });
+        assert_eq!(trial.turn(), turn);
+        assert!(trial.trace(editor.nodes()).values.is_empty());
+        let walked = |trial: &BrainTrial| {
+            let player = trial.game().active_player().unwrap();
+            trial.local.bot(player).unwrap().path().contains(&test)
+        };
+        assert!(walked(&trial));
+        trial.next_turn();
+        run_until(&mut trial, |trial| trial.turn() > turn);
+        run_until(&mut trial, |trial| {
+            trial
+                .player()
+                .is_some_and(|(_, _, step)| step == CodeStep::Aim)
+        });
+        assert!(!walked(&trial));
+    }
+
+    #[test]
     fn the_trace_lights_the_way_through_the_shown_diagram() {
         let (mut editor, test) = tested_editor();
         let mut trial = trial(&editor);

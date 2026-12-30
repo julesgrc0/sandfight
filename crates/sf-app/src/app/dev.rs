@@ -242,6 +242,9 @@ impl App {
         let seconds = self.rl.get_frame_time();
         let escape = self.escape_pressed;
         let confirming = self.dev.confirm_leave;
+        if let Some(duel) = self.dev.duel.as_mut() {
+            duel.poll();
+        }
         self.stage_trial(screen, scale, confirming);
         let animations = self.settings.graphics.animations;
         let (events, choice) = {
@@ -250,6 +253,7 @@ impl App {
                 brain_view,
                 status,
                 trial,
+                duel,
                 ..
             } = &mut self.dev;
             let Some(editor) = brains.as_mut() else {
@@ -270,6 +274,7 @@ impl App {
                 brain_view,
                 editor,
                 trial.as_mut(),
+                duel.as_ref(),
                 &context,
             );
             if let Some((stage, trial)) = self.trial_stage.as_ref().zip(trial.as_ref()) {
@@ -309,6 +314,12 @@ impl App {
                     BrainEvent::OpenSource(source) => self.dev.open_source(&assets, source),
                     BrainEvent::Back => back = true,
                     BrainEvent::ToggleTrial => self.dev.toggle_trial(),
+                    BrainEvent::ToggleDuel => self.dev.toggle_duel(&assets),
+                    BrainEvent::StopDuel => {
+                        if let Some(duel) = self.dev.duel.as_mut() {
+                            duel.stop();
+                        }
+                    }
                 }
             }
             if back {

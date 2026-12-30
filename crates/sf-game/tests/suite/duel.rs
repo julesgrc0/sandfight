@@ -1,4 +1,4 @@
-use sf_game::duel::{DuelConfig, MatchResult, Outcome, Tally, duel, duel_within};
+use sf_game::duel::{DuelConfig, MatchResult, Outcome, Tally, duel, duel_unless, duel_within};
 use sf_game::{BotLevel, Brains, MapSize};
 use std::sync::Arc;
 
@@ -75,4 +75,15 @@ fn the_margin_narrows_with_more_decided_matches() {
     assert!(tally(200, 200).margin_percent() < tally(50, 50).margin_percent());
     assert!((tally(0, 0).win_percent() - 0.0).abs() < 0.001);
     assert!((tally(0, 0).margin_percent() - 100.0).abs() < 0.001);
+}
+
+#[test]
+fn a_cancelled_match_gives_no_result() {
+    let config = config(1);
+    let brains = Brains::shipped();
+    assert_eq!(duel_unless(config, brains, brains, 0, &|| true), None);
+    assert_eq!(
+        duel_unless(config, brains, brains, 0, &|| false),
+        Some(duel(config, brains, brains, 0))
+    );
 }

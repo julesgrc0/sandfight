@@ -39,7 +39,7 @@ impl App {
         }
         let panels = Panels {
             trial: true,
-            duel: false,
+            duel: self.dev.duel.is_some(),
         };
         let text = self.ui.text_size(scale);
         let Some(band) = brain_layout(screen, scale, text, panels).trial else {
