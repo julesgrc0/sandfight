@@ -1,30 +1,30 @@
 sprite weapon_rocket 18 8 1
-.kkk.........kkkk.
-kmnokkkkkkkkkmnnok
-kmnokwbbbyybkmnjok
-kmnokGGGGyyGkmnjok
-kmnokGGGGyyGkmnjok
-kmnokHHHHyzHkmnjok
-kmnokkkkkkkkkmnnok
-.kkk.........kkkk.
+.......kkkk.......
+.kk...kommokkk....
+kGGkkkkkkkkkGGkk..
+kHHkGGGGGGGGHHGRk.
+kHHkHHHHHHHHHHHRRk
+kHHkHHHHHHHHHHHTk.
+kHHkkkkookkkHHkk..
+.kk....kk...kk....
 
 sprite weapon_rifle 18 6 1
-..................
-.kkkkkkkkukkkkkki.
-kccckmwwmkmmmmmmmk
-kpppknnnkkoooooook
-kqqqkookiikkkkkkk.
-kqqqkkkkkkk.......
+.....kkkkkkk....k.
+.kkkkommmmmokkkkok
+kppppommmooooooook
+kppppoooooqqqkkkk.
+kqqqqkkkkkkkk.....
+.kkkk.............
 
 sprite weapon_grenade 8 8 1
-.kmwmmk.
-.knnnnm.
-.koooom.
-kbkkkkmk
-kbGGHGmk
-kGHHHHHk
-.kGHHHk.
-..kHHk..
+..kkk...
+.kymmk..
+kynnnmk.
+.kwHHHmk
+kGGHkHmk
+kGHHkHmk
+.kHHHHk.
+..kkkk..
 
 sprite weapon_fist 10 8 1
 ....kkkk..
@@ -37,17 +37,17 @@ kwkkllTkTk
 ....kkkk..
 
 sprite weapon_dynamite 6 12 1
-....k.
-...kek
-...kek
+...y..
+..yzy.
+..kek.
 .kkek.
-kssksk
-kcwltk
-kclltk
+kssssk
+kRTRTk
+kssssk
 keeeek
-kclltk
-kclltk
-kclltk
+kRTRTk
+kRTRTk
+kRTRTk
 .kkkk.
 
 sprite weapon_drill 14 8 1
@@ -223,16 +223,16 @@ kmmmmmmmmk
 .kkkkkkkk.
 
 sprite weapon_frag_grenade 10 10 1
-..kyyyyyk.
-..kzzzzzm.
-.kkrrrrrm.
-.kGkkkkkm.
-kGGGkHHHmk
-kGkkkkkkik
-kGHHkbiiik
-.kHHkiiik.
-.kHHkiiik.
-..kkiikk..
+.....kk...
+....kmmk..
+...kmmwnk.
+...kmnnok.
+....koook.
+...kpqkk..
+..kpqk....
+.kpqk.....
+kook......
+.kk.......
 
 sprite weapon_bubble 12 12 1
 ...kkkkkk...
@@ -257,14 +257,14 @@ kqkkkkkqrrrrrrrr
 .k.....kkkkkkkkk
 
 sprite weapon_machine_gun 18 8 1
-..................
-.kkkkkkkkkkkkkkkk.
-kpppmmmmmmmmmmmmik
-kqqqnnnnnknknknnik
-kqqqqqkihik.k.kkk.
-.kkkqqkhmhk.......
-...kqkkihik.......
-....k..kkk........
+.....k.........k..
+.kkkkokkkkkkkkkok.
+koommmmmmmmmmmmmmk
+koonnnnnnnnnokokok
+.kkoooooooook.k.k.
+...knnkkknok......
+...knnk.knok......
+....kk...kk.......
 
 sprite weapon_girder 16 10 1
 .kkkkkkkkkkkkkk.

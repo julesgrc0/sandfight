@@ -1,16 +1,16 @@
 sprite proj_rocket 12 6 2
-....kk......
-...klrkkkk..
-...zkkwwklk.
-.zzykmmmklrk
-...ktknnktk.
-....kkkkkk..
-....kk......
-...klrkkkk..
-.l.kkkwwklk.
-..yzkmmmklrk
-...ztknnktk.
-....kkkkkk..
+...kk....k..
+.ykGGkkkkRk.
+.zyGGGGGkRRk
+yzzHHHHHkRTk
+.ykHHkkkkTk.
+...kk....k..
+...kk....k..
+..yGGkkkkRk.
+.yzGGGGGkRRk
+yzzHHHHHkRTk
+..yHHkkkkTk.
+...kk....k..
 
 sprite proj_missile 6 12 2
 ..zl..
@@ -39,29 +39,29 @@ kllrtk
 ..kk..
 
 sprite proj_dynamite_lit 6 12 2
-..y...
-.ywy..
-.kyk..
-.kek..
-.kkek.
-kssksk
-kcwltk
-kclltk
-keeeek
-kclltk
-kclltk
-.kkkk.
-......
 ...y..
-..ywy.
-..kyk.
+..yzy.
+..kek.
 .kkek.
-kssksk
-kcwltk
-kclltk
+kssssk
+kRTRTk
+kssssk
 keeeek
-kclltk
-kclltk
+kRTRTk
+kRTRTk
+kRTRTk
+.kkkk.
+..y.y.
+...z..
+..kek.
+.kkek.
+kssssk
+kRTRTk
+kssssk
+keeeek
+kRTRTk
+kRTRTk
+kRTRTk
 .kkkk.
 
 sprite proj_mine_armed 12 6 2

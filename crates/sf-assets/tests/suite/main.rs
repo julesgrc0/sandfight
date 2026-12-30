@@ -8,3 +8,4 @@ mod skin;
 mod sounds;
 mod sprite_write;
 mod static_data;
+mod weapon_style;

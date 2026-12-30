@@ -60,6 +60,19 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 3. Ajouter la ligne au tableau `EXPECTED` et le total attendu dans `crates/sf-assets/tests/suite/catalog.rs`.
 4. Lancer `cargo test -p sf-assets`, puis `cargo xtask sheets` et regarder `sprites.png`.
 
+## Charte de dessin des armes
+
+1. Silhouette d'abord : l'arme se reconnaît en aplat noir, le trait qui l'identifie (chargeur, lunette, ogive, crochet) est exagéré.
+2. Armes longues, basses et pleines ; la longueur utilise toute la largeur du sprite.
+3. Contour `k` d'un pixel, continu, sans coin doublé ; flammes, halos, faisceaux et étincelles sans contour.
+4. Lumière en haut à gauche, trois tons par matière, un reflet `w` ou `m` de 2 à 4 pixels d'un seul tenant sur le métal et le verre.
+5. Matières : métal `m n o`, bois `p q` (clair `c d`), rouge `R T`, vert peint `G H`, verre et énergie `u v x`, feu `y z l`, corde et toile `s d e`.
+6. Au plus 10 couleurs par sprite, contour compris.
+7. Pas de pixel isolé, d'ombre en coussin, de bande d'un pixel le long du contour ni de tramage ; pentes régulières (1,1,1 ou 2,2,2).
+8. Une arme est le même objet sur la carte, l'objet, la main et le projectile ; la carte la montre en diagonale ou de trois quarts, plus détaillée.
+9. Les cases des gants (`B C D`) restent à leur place sur les trois images : repos, prête, tir (recul d'un pixel, éclat à la bouche).
+10. Le test `tests/suite/weapon_style.rs` contrôle les couleurs, les pixels isolés et le contour.
+
 ## Apparences saisonnières
 
 Les sprites ne sont pas dupliqués par saison : `look.rs` calcule le sprite d'un `Look` (quatre saisons et six fêtes) à partir du sprite de base, dans cet ordre : recoloration par paires de clés de palette (caisses, parachute, avions) ; calque `look_<apparence>_<sprite>` de `looks.sfs` (même taille, `.` garde le pixel de base) ; chapeau de neige en hiver, à Noël et au Nouvel An (premier pixel opaque de chaque colonne en `w`, le suivant en `m` si la colonne est paire et qu'il n'est pas `k`). Les soldats ne reçoivent aucun accessoire saisonnier (test `seasonal_looks_leave_the_unit_body_untouched`) ; leur apparence personnalisée (couleur, couvre-chef, visière, tenue, parachute) vient de `skins.sfs` et `skin.rs`. `changed_sprites(look)` liste les sprites touchés ; `BattleView::set_look` ne re-rend que ceux-là. Le ciel (4 bandes par look), l'eau (`water_colors`) et la palette du terrain (`RenderPalette` de sf-sim) suivent le même look. Détails : `docs/ARCHITECTURE.md`, section Thèmes du jour.
