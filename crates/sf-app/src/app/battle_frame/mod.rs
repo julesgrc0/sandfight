@@ -57,6 +57,25 @@ pub(super) struct FramePlan {
     pub(super) scene: Option<MissionScene>,
 }
 
+#[cfg(all(target_os = "emscripten", any(debug_assertions, feature = "profile")))]
+fn report_scene(run: &MatchRun, camera: &Camera, viewport: &ViewRect) {
+    let Some(MatchSource::Local(local)) = run.source.as_ref() else {
+        return;
+    };
+    let Some(state) = local.scene_state() else {
+        return;
+    };
+    let focus = (state.focus.x, state.focus.y);
+    let at = camera.cell_to_screen(focus, (viewport.w, viewport.h));
+    crate::web::publish_scene(&state, (at.0 + viewport.x, at.1 + viewport.y));
+}
+
+#[cfg(all(
+    not(target_os = "emscripten"),
+    any(debug_assertions, feature = "profile")
+))]
+fn report_scene(_run: &MatchRun, _camera: &Camera, _viewport: &ViewRect) {}
+
 impl App {
     pub(super) fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
         let mut part = sf_profile::phase(Name::Inputs);
@@ -156,6 +175,8 @@ impl App {
         part.next(END_OF_IMAGE);
         drop(raw);
         self.close_gestures(ticked.ran);
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        report_scene(run, &camera.view_camera, &plan.viewport);
         let mut outcome = camera.outcome;
         if pause_clicked {
             self.play_click();

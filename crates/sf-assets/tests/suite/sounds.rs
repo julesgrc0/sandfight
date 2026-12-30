@@ -58,6 +58,9 @@ const FINGERPRINTS: [(&str, u64); Sfx::ALL.len()] = [
     ("grenade_launcher", 0x7f87e6b0871a3d48),
     ("electric", 0x9837c2443a40b6ac),
     ("gust", 0x13347267a7c90522),
+    ("turret_lock", 0xf69bec890ca6e901),
+    ("turret_shot", 0xe1419de4153668f0),
+    ("tesla_charge", 0xfbb0e304e5f18278),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {

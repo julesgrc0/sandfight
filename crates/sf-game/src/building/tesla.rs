@@ -1,7 +1,8 @@
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::tuning::{
-    SHOCK_TICKS, TESLA_DAMAGE, TESLA_INTERVAL_TICKS, TESLA_WATER_CELLS, TESLA_WATER_SPARKS,
+    SHOCK_TICKS, TESLA_CHARGE_TICKS, TESLA_DAMAGE, TESLA_INTERVAL_TICKS, TESLA_REST_TICKS,
+    TESLA_WATER_CELLS, TESLA_WATER_SPARKS,
 };
 use crate::unit::Unit;
 use sf_core::{IRect, IVec2};
@@ -92,8 +93,12 @@ pub(crate) fn conducting(world: &World, from: IVec2, radius: i32) -> LiveWater {
     live
 }
 
+fn squared_distance(from: IVec2, at: IVec2) -> i64 {
+    i64::from(at.x - from.x).pow(2) + i64::from(at.y - from.y).pow(2)
+}
+
 fn within(from: IVec2, at: IVec2, radius: i32) -> bool {
-    i64::from(at.x - from.x).pow(2) + i64::from(at.y - from.y).pow(2) <= i64::from(radius).pow(2)
+    squared_distance(from, at) <= i64::from(radius).pow(2)
 }
 
 impl Game {
@@ -105,41 +110,84 @@ impl Game {
                 continue;
             }
             building.clock = building.clock.saturating_sub(1);
-            if fighting && building.clock == 0 && building.hp > 0 {
+            if !fighting {
+                building.aim = None;
+                building.charge = 0;
+            } else if building.clock == 0 && building.hp > 0 {
                 building.clock = TESLA_INTERVAL_TICKS;
-                self.discharge(index);
+                self.examine(index);
             }
         }
     }
 
-    fn discharge(&mut self, tower: usize) {
+    fn examine(&mut self, tower: usize) {
         let building = &self.buildings[tower];
         let (from, radius) = (building.center(), building.radius());
         let camp = self.camp_of(building.owner);
-        for target in self.unstruck(tower, |unit| {
+        let dry = self.unstruck(tower, |unit| {
             unit.player != camp && within(from, unit.center(), radius)
-        }) {
-            self.electrocute(tower, target, false);
-        }
+        });
         let world = &self.world;
-        let wading = self.unstruck(tower, |unit| {
+        let mut wet = self.unstruck(tower, |unit| {
             world.count_in_rect(unit.rect().expand(1), |material| {
                 material == Material::Water
             }) > 0
         });
-        if wading.is_empty() {
+        wet.retain(|target| !dry.contains(target));
+        let mut live = None;
+        if !wet.is_empty() {
+            let water = conducting(&self.world, from, radius);
+            wet.retain(|&target| water.touches(&self.world, self.units[target].rect()));
+            live = Some(water);
+        }
+        let nearest = dry
+            .iter()
+            .chain(&wet)
+            .map(|&target| self.units[target].center())
+            .min_by_key(|&at| squared_distance(from, at));
+        let (width, height) = (self.world.width(), self.world.height());
+        let building = &mut self.buildings[tower];
+        let Some(at) = nearest else {
+            building.aim = None;
+            building.charge = 0;
+            return;
+        };
+        if building.charge >= TESLA_CHARGE_TICKS {
+            building.aim = None;
+            building.charge = 0;
+            building.clock = TESLA_REST_TICKS;
+            self.discharge(tower, dry, wet, live);
             return;
         }
-        let live = conducting(&self.world, from, radius);
-        let victims: Vec<usize> = wading
-            .into_iter()
-            .filter(|&target| live.touches(&self.world, self.units[target].rect()))
-            .collect();
-        if victims.is_empty() {
-            return;
+        let aim = IVec2 {
+            x: at.x.clamp(0, width - 1),
+            y: at.y.clamp(0, height - 1),
+        };
+        building.aim = Some(aim);
+        building.charge = (building.charge + TESLA_INTERVAL_TICKS).min(TESLA_CHARGE_TICKS);
+        if building.charge == TESLA_INTERVAL_TICKS {
+            self.events.push(GameEvent::BuildingAimed {
+                id: building.id,
+                at: aim,
+            });
         }
+    }
+
+    fn discharge(
+        &mut self,
+        tower: usize,
+        dry: Vec<usize>,
+        wet: Vec<usize>,
+        live: Option<LiveWater>,
+    ) {
+        for target in dry {
+            self.electrocute(tower, target, false);
+        }
+        let Some(live) = live.filter(|_| !wet.is_empty()) else {
+            return;
+        };
         let cells = live.surface(&self.world);
-        for target in victims {
+        for target in wet {
             self.electrocute(tower, target, true);
         }
         self.events.push(GameEvent::WaterCharged { cells });
@@ -198,7 +246,10 @@ mod tests {
     use crate::game::Phase;
     use crate::input::{Buttons, TickInput};
     use crate::settings::{CrateRate, GameSettings};
-    use crate::tuning::{SHOCK_TICKS, TESLA_DAMAGE, TESLA_TURNS, TESLA_WATER_CELLS, UNIT_HEIGHT};
+    use crate::tuning::{
+        SHOCK_TICKS, TESLA_CHARGE_TICKS, TESLA_DAMAGE, TESLA_INTERVAL_TICKS, TESLA_TURNS,
+        TESLA_WATER_CELLS, UNIT_HEIGHT,
+    };
     use crate::unit::{Facing, Motion};
     use crate::weapon::WeaponKind;
     use sf_core::FxVec2;
@@ -207,6 +258,7 @@ mod tests {
     const TOWER: IVec2 = IVec2 { x: 196, y: 80 };
     const OWNER: usize = 0;
     const FOE: usize = 1;
+    const STRIKE_TICKS: u32 = TESLA_CHARGE_TICKS + 1;
 
     fn wired() -> Game {
         let mut map = World::new(600, 200, 1);
@@ -269,6 +321,49 @@ mod tests {
     }
 
     #[test]
+    fn the_tower_charges_before_it_strikes() {
+        let mut game = wired();
+        put(&mut game, FOE, 220);
+        strikes(&mut game, 1);
+        assert_eq!(
+            game.events,
+            vec![GameEvent::BuildingAimed {
+                id: 0,
+                at: game.units[FOE].center()
+            }]
+        );
+        assert_eq!(game.buildings[0].aim, Some(game.units[FOE].center()));
+        strikes(&mut game, TESLA_CHARGE_TICKS - 1);
+        assert_eq!(lost(&game, FOE), 0);
+        assert_eq!(game.buildings[0].charge, TESLA_CHARGE_TICKS);
+        strikes(&mut game, TESLA_INTERVAL_TICKS);
+        assert_eq!(lost(&game, FOE), TESLA_DAMAGE);
+        assert_eq!((game.buildings[0].charge, game.buildings[0].aim), (0, None));
+    }
+
+    #[test]
+    fn leaving_in_time_avoids_the_strike() {
+        let mut game = wired();
+        put(&mut game, FOE, 220);
+        strikes(&mut game, TESLA_CHARGE_TICKS - TESLA_INTERVAL_TICKS);
+        put(&mut game, FOE, 300);
+        strikes(&mut game, 100);
+        assert_eq!(lost(&game, FOE), 0);
+        assert_eq!((game.buildings[0].charge, game.buildings[0].aim), (0, None));
+    }
+
+    #[test]
+    fn the_end_of_the_turn_drops_the_charge() {
+        let mut game = wired();
+        put(&mut game, FOE, 220);
+        strikes(&mut game, 20);
+        assert!(game.buildings[0].charge > 0);
+        game.phase = Phase::Resolve;
+        strikes(&mut game, 1);
+        assert_eq!((game.buildings[0].charge, game.buildings[0].aim), (0, None));
+    }
+
+    #[test]
     fn each_foe_in_range_is_struck_once_a_turn() {
         let mut game = wired();
         put(&mut game, FOE, 220);
@@ -277,7 +372,7 @@ mod tests {
         assert_eq!(game.units[FOE].shocked_ticks, SHOCK_TICKS);
         assert_eq!(through_water(&game, FOE), Some(false));
         game.age_buildings();
-        strikes(&mut game, 20);
+        strikes(&mut game, 100);
         assert_eq!(lost(&game, FOE), 2 * TESLA_DAMAGE);
     }
 
@@ -287,7 +382,7 @@ mod tests {
         put(&mut game, OWNER, 180);
         put(&mut game, FOE, 220);
         game.units[FOE].shielded = true;
-        strikes(&mut game, 40);
+        strikes(&mut game, 100);
         assert_eq!((lost(&game, OWNER), lost(&game, FOE)), (0, 0));
         assert_eq!(game.units[FOE].shocked_ticks, 0);
     }
@@ -307,7 +402,7 @@ mod tests {
         put(&mut game, OWNER, 280);
         put(&mut game, FOE, 340);
         pool(&mut game, 215, 345);
-        strikes(&mut game, 1);
+        strikes(&mut game, STRIKE_TICKS);
         assert_eq!(lost(&game, OWNER), TESLA_DAMAGE);
         assert_eq!(lost(&game, FOE), TESLA_DAMAGE);
         assert_eq!(through_water(&game, FOE), Some(true));
@@ -323,7 +418,7 @@ mod tests {
         put(&mut game, FOE, 340);
         pool(&mut game, 215, 280);
         pool(&mut game, 300, 345);
-        strikes(&mut game, 40);
+        strikes(&mut game, 100);
         assert_eq!(lost(&game, FOE), 0);
     }
 
@@ -341,7 +436,7 @@ mod tests {
             let mut game = game.clone();
             put(&mut game, near, 260);
             put(&mut game, far, 560);
-            strikes(&mut game, 1);
+            strikes(&mut game, STRIKE_TICKS);
             (lost(&game, near), lost(&game, far))
         };
         assert_eq!(struck(FOE, 2), (TESLA_DAMAGE, 0));
@@ -377,6 +472,7 @@ mod tests {
         };
         game.step(&held);
         game.buildings[0].clock = 0;
+        game.buildings[0].charge = TESLA_CHARGE_TICKS;
         game.step(&held);
         assert!(game.units[FOE].shocked());
         assert!(!game.charging);
@@ -417,7 +513,7 @@ mod tests {
     fn a_shock_survives_saving_and_is_bounded_on_load() {
         let mut game = wired();
         put(&mut game, FOE, 220);
-        strikes(&mut game, 1);
+        strikes(&mut game, STRIKE_TICKS);
         let back = Game::load(&game.save()).unwrap();
         assert_eq!(back.units[FOE].shocked_ticks, SHOCK_TICKS);
         assert_eq!(back.buildings[0].struck, vec![FOE as u8]);

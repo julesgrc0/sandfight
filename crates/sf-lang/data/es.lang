@@ -28,9 +28,6 @@ Levanta un muro para subir
 {0} ({1} s)
 {0} ({1} s)
 
-{0} / {1} missions
-{0} / {1} misiones
-
 {0} min
 {0} min
 
@@ -267,9 +264,6 @@ Arcoíris
 
 Arme
 Arma
-
-Armes
-Armas
 
 Attends un peu, {rival} !
 ¡Ya verás, {rival}!
@@ -658,8 +652,8 @@ no se pudo crear el canal WebRTC
 Creuse un cratère
 Abre un cráter
 
-Creuser
-Cavar
+Maintenir pour creuser
+Mantén para cavar
 
 Creuser jusqu'à la grotte
 Cava hasta la cueva
@@ -769,8 +763,8 @@ Dos islas
 Développement
 Desarrollo
 
-Diriger la foreuse
-Dirige la taladradora
+Diriger la perceuse
+Dirige el taladro
 
 Dresser le mur
 Levanta el muro
@@ -946,7 +940,7 @@ Flecha arriba
 Forêt
 Bosque
 
-Foreuse
+Perceuse
 Taladro
 
 Forte
@@ -2209,6 +2203,9 @@ Edificios
 Tourelle
 Torreta
 
+Intercepté
+Interceptado
+
 Pas la place
 No hay sitio
 
@@ -2229,15 +2226,6 @@ Vehículos
 
 Niveau suivant
 Siguiente nivel
-
-Sans contrainte
-Sin restricciones
-
-1 munition
-1 munición
-
-{0} munitions
-{0} municiones
 
 Monter à bord
 Sube a bordo
@@ -2367,3 +2355,18 @@ Cruza el foso gracias al viento
 
 Détourner la roquette
 Desvía el cohete
+
+Une étoile en {0} ouvre ce niveau
+Una estrella en {0} abre este nivel
+
+Trois étoiles !
+¡Tres estrellas!
+
+{0} étoiles : en {1} tirs
+{0} estrellas: en {1} tiros
+
+{0} étoiles : en 1 tir
+{0} estrellas: en 1 tiro
+
+{0} étoiles : en {1} s
+{0} estrellas: en {1} s

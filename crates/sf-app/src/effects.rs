@@ -1,7 +1,10 @@
 use crate::anim::ease_out_cubic;
+use crate::building_fx::Barrels;
+use crate::vehicle_rest::{Rest, VehicleRests};
+use crate::vehicle_view::resting_target;
 use sf_core::IVec2;
 use sf_game::tuning::SHOCK_TICKS;
-use sf_game::{UNIT_HEIGHT, UNIT_WIDTH};
+use sf_game::{Game, UNIT_HEIGHT, UNIT_WIDTH};
 
 pub const RING_SECONDS: f32 = 0.2;
 pub const SHAKE_SECONDS: f32 = 1.0 / 6.0;
@@ -17,6 +20,7 @@ const LIVE_WATER_SECONDS: f32 = SHOCK_TICKS as f32 / 60.0;
 pub const WRECK_SHAKE: f32 = 6.0;
 const FLOATER_FADE_START: f32 = 0.6;
 const AIR_TRAIL_SECONDS: f32 = 0.5;
+pub const DISCHARGE_SECONDS: f32 = 0.75;
 const AIR_TRAIL_ALPHA: f32 = 0.35;
 const AIR_TRAIL_CELLS: (f32, f32) = (0.5, 1.5);
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
@@ -301,10 +305,18 @@ pub struct Floater<'a> {
     pub large: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Discharge {
+    pub from: (f32, f32),
+    pub unit: u8,
+    age: f32,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Struck {
     Unit(u8),
     Vehicle(u8),
+    Building(u8),
 }
 
 #[derive(Clone, Copy)]
@@ -339,8 +351,10 @@ pub struct Effects {
     shells: Vec<Shell>,
     pops: Vec<Pop>,
     recoils: Vec<Recoil>,
-    turret_aims: Vec<(u8, (i32, i32))>,
+    barrels: Barrels,
+    discharges: Vec<Discharge>,
     live_water: Vec<(Vec<IVec2>, f32)>,
+    rests: VehicleRests,
 }
 
 impl Default for Effects {
@@ -364,8 +378,10 @@ impl Effects {
             shells: Vec::new(),
             pops: Vec::new(),
             recoils: Vec::new(),
-            turret_aims: Vec::new(),
+            barrels: Barrels::default(),
+            discharges: Vec::new(),
             live_water: Vec::new(),
+            rests: VehicleRests::default(),
         }
     }
 
@@ -488,16 +504,28 @@ impl Effects {
         self.recoils.push(Recoil { vehicle, age: 0.0 });
     }
 
-    pub fn aim_turret(&mut self, id: u8, target: (i32, i32)) {
-        self.turret_aims.retain(|&(known, _)| known != id);
-        self.turret_aims.push((id, target));
+    pub fn hurt_building(&mut self, building: u8, x: i32, y: i32, amount: i32) {
+        self.show_damage(Struck::Building(building), x, y, amount);
     }
 
-    pub fn turret_aim(&self, id: u8) -> Option<(i32, i32)> {
-        self.turret_aims
-            .iter()
-            .find(|&&(known, _)| known == id)
-            .map(|&(_, target)| target)
+    pub(crate) fn watch_barrels(&mut self, game: &Game, animations: bool) -> u64 {
+        self.barrels.observe(game, animations)
+    }
+
+    pub(crate) fn barrels(&self) -> &Barrels {
+        &self.barrels
+    }
+
+    pub fn discharge(&mut self, from: (f32, f32), unit: u8) {
+        self.discharges.push(Discharge {
+            from,
+            unit,
+            age: 0.0,
+        });
+    }
+
+    pub fn discharges(&self) -> impl Iterator<Item = &Discharge> {
+        self.discharges.iter()
     }
 
     pub fn charge_water(&mut self, cells: &[IVec2]) {
@@ -506,6 +534,18 @@ impl Effects {
 
     pub fn live_water(&self) -> impl Iterator<Item = &[IVec2]> {
         self.live_water.iter().map(|(cells, _)| cells.as_slice())
+    }
+
+    pub fn settle_vehicles(&mut self, game: &Game, dt: f32, smooth: bool) {
+        let targets = game
+            .vehicles()
+            .iter()
+            .map(|vehicle| (vehicle.id, resting_target(game.world(), vehicle)));
+        self.rests.settle(targets, dt, smooth);
+    }
+
+    pub fn rest_of(&self, vehicle: u8) -> Option<Rest> {
+        self.rests.of(vehicle)
     }
 
     pub fn recoil_of(&self, vehicle: u8) -> f32 {
@@ -633,6 +673,11 @@ impl Effects {
             recoil.age += dt;
         }
         self.recoils.retain(|recoil| recoil.age < RECOIL_SECONDS);
+        for discharge in &mut self.discharges {
+            discharge.age += dt;
+        }
+        self.discharges
+            .retain(|discharge| discharge.age < DISCHARGE_SECONDS);
         for announcement in &mut self.announcements {
             announcement.age += dt;
         }

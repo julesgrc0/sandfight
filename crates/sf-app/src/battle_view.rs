@@ -16,6 +16,7 @@ use crate::hud::{
     menu_weapon, power_label, team_bars, team_totals, timer_seconds, vehicle_readout, wind_bar,
 };
 use crate::hud_anim::{BarAnim, HudAnim};
+use crate::idle;
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, Rect as ViewRect};
 use crate::lightning::shock_look;
@@ -24,7 +25,7 @@ use crate::look::Look;
 use crate::parachute::{
     canopy_visible, clearance, drawn_strength, load_frame, sway, sway_strength, sway_ticks,
 };
-use crate::particles::Particles;
+use crate::particles::{Grain, Particles};
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
 use crate::reactions::{Emote, Reactions, surroundings};
 use crate::reactions_view::{
@@ -67,6 +68,7 @@ use std::cell::{Ref, RefCell};
 mod effects;
 mod flyovers;
 mod hud;
+mod idle_marks;
 mod labels;
 mod rope;
 mod units;
@@ -82,6 +84,8 @@ pub use flyovers::{
 };
 use hud::Overhead;
 pub use hud::{ChatMenuView, HudFrame};
+pub(crate) use idle_marks::draw_exhaust;
+use idle_marks::{draw_blink, draw_glint, draw_sweat};
 use labels::{OutlineStyle, draw_outlined, hp_label_style};
 pub(crate) use labels::{hp_label_rect, outlined, world_text_scale};
 pub use rope::{
@@ -207,6 +211,7 @@ pub struct WorldFrame<'a> {
     pub effects: &'a Effects,
     pub tracker: &'a UnitTracker,
     pub particles: &'a Particles,
+    pub ambience: &'a [Grain],
     pub blend: Option<Blend<'a>>,
     pub light: bool,
     pub seconds: f32,
@@ -366,6 +371,8 @@ impl BattleView {
         let label_scale = world_text_scale(frame.scale);
         let mut scratch = self.scratch.borrow_mut();
         let scratch = &mut *scratch;
+        draw_stats::section(Category::Particles);
+        self.draw_grains(d, frame.ambience, zoom, &to_screen);
         draw_stats::section(Category::Effects);
         self.draw_ripples(d, frame.ripples, zoom, &to_screen);
         draw_stats::section(Category::Units);
@@ -377,6 +384,7 @@ impl BattleView {
         self.draw_warps(d, frame.effects, zoom, &to_screen);
         scratch.overheads.clear();
         scratch.labels.clear();
+        self.draw_foundations(d, frame, &to_screen);
         self.draw_buildings(d, ui, frame, &mut scratch.labels, &to_screen);
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
@@ -460,12 +468,33 @@ impl BattleView {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
                 _ => (0.0, 0.0),
             };
-            let mirrored = unit.facing == Facing::Left;
+            let weary = unit.alive && idle::weary(unit.hp, game.settings().unit_hp);
+            let resting = id == SpriteId::UnitIdle;
+            let gaze = (resting && game.active_unit() != Some(unit.id))
+                .then(|| {
+                    let watched = game
+                        .active_unit()
+                        .and_then(|active| game.units().get(usize::from(active)))
+                        .map(|active| active.pos.x.floor());
+                    let still = frame.tracker.still_seconds(unit.id, tick);
+                    idle::gaze(
+                        unit.id,
+                        (unit.pos.x.floor(), watched),
+                        still,
+                        frame.animations,
+                    )
+                })
+                .flatten();
+            let mirrored = gaze.unwrap_or(unit.facing) == Facing::Left;
             let pose_frame = match swing {
                 Some(swing) if id == SpriteId::UnitFall => load_frame(swing.frame, mirrored),
-                _ => skeleton
-                    .or(body_frame)
-                    .unwrap_or_else(|| self.animation(id, tick)),
+                _ => skeleton.or(body_frame).unwrap_or_else(|| {
+                    if resting {
+                        idle::breath(unit.id, frame.seconds, weary, frame.animations)
+                    } else {
+                        self.animation(id, tick)
+                    }
+                }),
             };
             let tremor = shock.map_or(0, |shock| shock.jitter) * zoom.round() as i32;
             let placement = Placement {
@@ -522,6 +551,17 @@ impl BattleView {
             }
             if let Some((weapon, held)) = in_hand.filter(|_| !behind) {
                 self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
+            }
+            let upright = matches!(id, SpriteId::UnitIdle | SpriteId::UnitHold);
+            if upright && arriving.is_none() {
+                if idle::blinking(unit.id, frame.seconds, frame.animations) {
+                    draw_blink(d, &placement, width);
+                }
+                if let Some(fallen) =
+                    idle::sweat_drop(unit.id, frame.seconds, weary, frame.animations)
+                {
+                    draw_sweat(d, &placement, width, fallen);
+                }
             }
             if active && game.charging() && game.selected_weapon().spec().aiming.charges() {
                 let center = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
@@ -597,6 +637,7 @@ impl BattleView {
             let placement = Placement::neutral(frame_index, origin, zoom);
             self.draw_turned(d, id, &placement, projectile_turn(projectile));
         }
+        self.draw_building_attacks(d, frame, &to_screen);
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);
         self.draw_air_trails(d, frame.effects, zoom, &to_screen);
@@ -617,7 +658,7 @@ impl BattleView {
             self.draw_crosshair(d, game, frame.reticle, zoom, &to_screen);
         }
         draw_stats::section(Category::Particles);
-        self.draw_grains(d, frame.particles, zoom, &to_screen);
+        self.draw_grains(d, frame.particles.grains(), zoom, &to_screen);
         draw_stats::section(Category::Effects);
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);

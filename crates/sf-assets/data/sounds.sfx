@@ -492,3 +492,35 @@ sustain_s 0.2
 decay_s 0.25
 lowpass_hz 700
 volume 0.14
+
+sound turret_lock
+wave sine
+freq_hz 900
+sustain_s 0.12
+decay_s 0.04
+arp_ratio 1.5
+arp_time_s 0.07
+volume 0.3
+
+sound turret_shot
+wave noise
+freq_hz 1800
+slide -6
+sustain_s 0.01
+decay_s 0.09
+punch 0.8
+lowpass_hz 6000
+highpass_hz 500
+volume 0.45
+
+sound tesla_charge
+wave saw
+freq_hz 80
+slide 3
+vibrato_depth 0.3
+vibrato_hz 30
+attack_s 0.1
+sustain_s 0.65
+decay_s 0.05
+lowpass_hz 4000
+volume 0.3

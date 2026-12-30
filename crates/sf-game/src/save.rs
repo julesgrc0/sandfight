@@ -1,4 +1,4 @@
-use crate::building::{Building, BuildingKind, Kit};
+use crate::building::{Building, BuildingKind, Kit, Prey};
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::mapgen;
@@ -7,8 +7,8 @@ use crate::projectile::{Load, Projectile};
 use crate::scene::MapScene;
 use crate::time_split::TimeStage;
 use crate::tuning::{
-    GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
-    ROPE_MAX_ANCHORS, SHOCK_TICKS, STAIRS_UNFOLD_TICKS,
+    DRILL_IDLE_TICKS, GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS, PLANE_MARGIN,
+    ROPE_MAX, ROPE_MAX_ANCHORS, SHOCK_TICKS, STAIRS_UNFOLD_TICKS,
 };
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::Vehicle;
@@ -16,7 +16,7 @@ use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 15;
+const SAVE_VERSION: u8 = 16;
 const HEALTH_CRATE_CODE: u8 = 255;
 const GIRDER_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + GIRDER_UNFOLD_TICKS;
 const STAIRS_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + STAIRS_UNFOLD_TICKS;
@@ -159,6 +159,7 @@ impl Game {
                 hasher.write_u8(drill.unit);
                 hasher.write_u8(drill.dx as u8);
                 hasher.write_u8(drill.dy as u8);
+                hasher.write_u32(drill.idle);
             }
             None => hasher.write_u8(0),
         }
@@ -298,8 +299,13 @@ impl Game {
 
     fn flyovers_consistent(&self) -> bool {
         let columns = -PLANE_MARGIN..=self.world.width() + PLANE_MARGIN;
+        let span = self.world.width() + 2 * PLANE_MARGIN;
+        let travelled = -span..=2 * span;
         self.flyovers.iter().all(|flyover| {
             flyover.started <= self.tick
+                && travelled.contains(&flyover.slow_from)
+                && travelled.contains(&flyover.slow_to)
+                && flyover.slow_from <= flyover.slow_to
                 && flyover
                     .released_at
                     .is_none_or(|at| (flyover.started..=self.tick).contains(&at))
@@ -384,6 +390,15 @@ impl Game {
             .filter(|unit| unit.motion == Motion::Drilling)
             .map(|unit| unit.id);
         match self.drill {
+            Some(drill) if drill.idle > 0 => {
+                self.phase == Phase::Retreat
+                    && self.active_unit == Some(drill.unit)
+                    && usize::from(drill.unit) < self.units.len()
+                    && (-1..=1).contains(&drill.dx)
+                    && (-1..=1).contains(&drill.dy)
+                    && drill.idle <= DRILL_IDLE_TICKS
+                    && drilling.next().is_none()
+            }
             Some(drill) => {
                 self.phase == Phase::Retreat
                     && self.active_unit == Some(drill.unit)
@@ -651,6 +666,26 @@ fn write_building(hasher: &mut StateHasher, building: &Building) {
     for &unit in &building.struck {
         hasher.write_u8(unit);
     }
+    match building.aim {
+        Some(at) => {
+            hasher.write_u8(1);
+            hasher.write_i32(at.x);
+            hasher.write_i32(at.y);
+        }
+        None => hasher.write_u8(0),
+    }
+    hasher.write_u32(building.charge);
+    hasher.write_u32(building.shots.len() as u32);
+    for shot in &building.shots {
+        let (code, prey) = match shot.prey {
+            Prey::Unit(id) => (0, id),
+            Prey::Vehicle(id) => (1, id),
+        };
+        hasher.write_u8(code);
+        hasher.write_u8(prey);
+        hasher.write_u32(shot.ticks);
+        hasher.write_u32(shot.flight);
+    }
 }
 
 fn building_code(kind: BuildingKind) -> u8 {
@@ -680,6 +715,8 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
     }
     hasher.write_u64(flyover.started);
     hasher.write_u8(u8::from(flyover.from_left));
+    hasher.write_i32(flyover.slow_from);
+    hasher.write_i32(flyover.slow_to);
     hasher.write_u32(flyover.cargo.len() as u32);
     for item in &flyover.cargo {
         match *item {
@@ -777,8 +814,9 @@ mod tests {
     use crate::objects::CrateKind;
     use crate::projectile::{GirderLean, Load, Projectile};
     use crate::tuning::{
-        BULLET_TICKS, CLONE_MAX_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
-        ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS, TANK_TICKS_PER_CELL, VEHICLE_HP,
+        BULLET_TICKS, CLONE_MAX_TICKS, DRILL_IDLE_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS,
+        PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS,
+        TANK_TICKS_PER_CELL, VEHICLE_HP,
     };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
@@ -1091,6 +1129,7 @@ mod tests {
             unit: 0,
             dx: 1,
             dy: -1,
+            idle: 0,
         });
         game.units[0].motion = Motion::Drilling;
         assert!(Game::load(&game.save()).is_ok());
@@ -1100,9 +1139,18 @@ mod tests {
     #[test]
     fn load_rejects_a_drill_without_a_drilling_unit() {
         let game = drilling_game();
-        let changes: [fn(&mut Game); 6] = [
+        let changes: [fn(&mut Game); 7] = [
             |game| game.units[0].motion = Motion::Airborne,
             |game| game.units[1].motion = Motion::Drilling,
+            |game| {
+                game.units[0].motion = Motion::Airborne;
+                game.drill = Some(Drill {
+                    unit: 0,
+                    dx: 0,
+                    dy: 0,
+                    idle: DRILL_IDLE_TICKS + 1,
+                })
+            },
             |game| game.phase = Phase::Action,
             |game| game.active_unit = Some(1),
             |game| {
@@ -1110,6 +1158,7 @@ mod tests {
                     unit: 0,
                     dx: 2,
                     dy: 0,
+                    idle: 0,
                 })
             },
             |game| {
@@ -1117,6 +1166,7 @@ mod tests {
                     unit: 0,
                     dx: 0,
                     dy: -2,
+                    idle: 0,
                 })
             },
         ];

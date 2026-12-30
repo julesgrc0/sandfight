@@ -39,6 +39,7 @@ pub mod scene;
 pub mod season;
 pub mod settings;
 mod shield;
+pub mod showcase;
 pub mod spawn;
 pub mod stress;
 pub mod time_split;
@@ -64,12 +65,12 @@ pub use brain::{BrainError, Brains, LevelBrain, PersonaBrain, PersonalityTable, 
 pub use brain_graph::{
     Block, CodeStep, Compare, Dial, Fact, Graph, GraphError, Node, Policy, SourceRef, Walked,
 };
-pub use building::{Building, BuildingKind, Hunt, Kit};
+pub use building::{Building, BuildingKind, Hunt, Kit, Prey, Shot};
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;
 pub use event::GameEvent;
 pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
-pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind};
+pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind, Pace};
 pub use game::{Game, Phase};
 pub use input::{Buttons, Command, TickInput};
 pub use map_options::{

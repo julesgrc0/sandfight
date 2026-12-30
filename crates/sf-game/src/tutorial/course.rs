@@ -9,7 +9,7 @@ use crate::time_split::TimeStage;
 use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion};
-use crate::weapon::{Aiming, WeaponKind};
+use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
 
@@ -65,6 +65,8 @@ pub struct Course {
     quiet: u32,
     acting: bool,
     turns_begun: u8,
+    shots: u8,
+    spent_ticks: u32,
 }
 
 fn standing(world: &World, spot: Spot, (width, height): (i32, i32)) -> IVec2 {
@@ -178,6 +180,8 @@ impl Course {
             heading: Buttons::empty(),
             acting: true,
             turns_begun: 1,
+            shots: 0,
+            spent_ticks: 0,
         }
     }
 
@@ -223,9 +227,16 @@ impl Course {
             return;
         }
         let input = self.input(human);
+        let held = self.outcome.is_none()
+            && self.game.phase() == Phase::Action
+            && self.game.active_player() == Some(PUPIL);
+        self.spent_ticks += u32::from(held);
         let seen = self.game.events.len();
         self.game.step(&input);
         let fresh = self.game.events[seen..].to_vec();
+        if self.outcome.is_none() {
+            self.count_shots(&fresh);
+        }
         self.pass_idle_turns();
         self.hand_back_the_weapon();
         self.count_turns();
@@ -235,6 +246,27 @@ impl Course {
             .retain(|event| !matches!(event, GameEvent::RoundOver { .. }));
         if self.outcome.is_none() {
             self.outcome = self.judge(&fresh);
+        }
+    }
+
+    fn count_shots(&mut self, fresh: &[GameEvent]) {
+        let fired = fresh.iter().filter(|event| match **event {
+            GameEvent::WeaponFired { unit, weapon } => unit == PUPIL && self.pulled_for(weapon),
+            GameEvent::VehicleFired { unit, .. } => unit == PUPIL,
+            _ => false,
+        });
+        let count = u8::try_from(fired.count()).unwrap_or(u8::MAX);
+        self.shots = self.shots.saturating_add(count);
+    }
+
+    fn pulled_for(&self, weapon: WeaponKind) -> bool {
+        weapon.behavior() != Behavior::Burst || self.game.shots_left + 1 == weapon.spec().shots
+    }
+
+    pub fn stars(&self) -> u8 {
+        match self.outcome {
+            Some(Outcome::Lost(_)) => 0,
+            _ => self.mission.par.stars(self.shots, self.spent_ticks),
         }
     }
 
@@ -545,7 +577,7 @@ impl Course {
         match (self.game.phase(), self.pupil().motion) {
             (Phase::TimeChoice, _) => tip == Tip::Compare,
             (phase, Motion::Driving) => self.helps_aboard(phase, tip),
-            (_, Motion::Drilling) => tip == Tip::Dig,
+            _ if self.game.drill().is_some() => tip == Tip::Dig,
             (_, Motion::Roped) => matches!(tip, Tip::Swing | Tip::Reel | Tip::Release),
             (Phase::Retreat, _) => matches!(tip, Tip::Move | Tip::Jump),
             (Phase::Action, _) => match tip {

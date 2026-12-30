@@ -3,8 +3,8 @@ use sf_assets::Sfx;
 use sf_core::IVec2;
 use sf_game::tuning::BURST_INTERVAL_TICKS;
 use sf_game::{
-    BuildingKind, FlyoverKind, Game, GameEvent, Phase, Vehicle, VehicleKind, VehicleMotion,
-    WeaponKind,
+    Building, BuildingKind, FlyoverKind, Game, GameEvent, Phase, Vehicle, VehicleKind,
+    VehicleMotion, WeaponKind,
 };
 
 pub const LARGE_EXPLOSION_RADIUS: i32 = 14;
@@ -14,6 +14,7 @@ const ENGINE_TICKS: u64 = 12;
 const ROLLING_TICKS: u64 = 6;
 const ROTOR_TICKS: u64 = 15;
 const GUST_TICKS: u64 = 45;
+const DIG_TICKS: u64 = 8;
 
 pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
@@ -45,6 +46,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             } else {
                 Sfx::ExplosionLarge
             }),
+        GameEvent::Drilled { .. } => Some(Sfx::Dig),
         GameEvent::RopeHooked { .. } => Some(Sfx::GrappleHook),
         GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
         GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
@@ -57,7 +59,9 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         | GameEvent::StairsUnfolded { .. }
         | GameEvent::BuildingPlaced { .. }
         | GameEvent::FortRaised { .. } => Some(Sfx::Girder),
-        GameEvent::BuildingFired { .. } => Some(Sfx::MachineGun),
+        GameEvent::BuildingFired { .. } => Some(Sfx::TurretShot),
+        GameEvent::HuntStarted { .. } => Some(Sfx::RocketLaunch),
+        GameEvent::BuildingHit { .. } => Some(Sfx::GrenadeBounce),
         GameEvent::Intercepted { .. } => Some(Sfx::ExplosionSmall),
         GameEvent::Electrified { .. } => Some(Sfx::Electric),
         GameEvent::BuildingDamaged { .. } => Some(Sfx::GrenadeBounce),
@@ -103,10 +107,24 @@ fn shot_cue(vehicles: &[Vehicle], id: u8) -> Option<Sfx> {
     })
 }
 
-pub fn cues_for_tick(events: &[GameEvent], vehicles: &[Vehicle]) -> Vec<Sfx> {
+fn lock_cue(buildings: &[Building], id: u8) -> Option<Sfx> {
+    let building = buildings.iter().find(|building| building.id == id)?;
+    match building.kind {
+        BuildingKind::Turret => Some(Sfx::TurretLock),
+        BuildingKind::Tesla => Some(Sfx::TeslaCharge),
+        BuildingKind::Interceptor | BuildingKind::Fan => None,
+    }
+}
+
+pub fn cues_for_tick(
+    events: &[GameEvent],
+    vehicles: &[Vehicle],
+    buildings: &[Building],
+) -> Vec<Sfx> {
     let mut cues: Vec<Sfx> = Vec::new();
     let voiced = events.iter().filter_map(|event| match *event {
         GameEvent::VehicleFired { vehicle, .. } => shot_cue(vehicles, vehicle),
+        GameEvent::BuildingAimed { id, .. } => lock_cue(buildings, id),
         _ => cue_for(event),
     });
     for cue in voiced {
@@ -177,12 +195,17 @@ impl VehicleHum {
 #[derive(Default)]
 pub struct GunRattle {
     next: u64,
+    dig_at: u64,
 }
 
 impl GunRattle {
     pub fn spaced(&mut self, mut cues: Vec<Sfx>, tick: u64) -> Vec<Sfx> {
         let period = u64::from(BURST_INTERVAL_TICKS);
-        cues.retain(|&cue| cue != Sfx::MachineGun || beat(&mut self.next, tick, period));
+        cues.retain(|&cue| match cue {
+            Sfx::MachineGun => beat(&mut self.next, tick, period),
+            Sfx::Dig => beat(&mut self.dig_at, tick, DIG_TICKS),
+            _ => true,
+        });
         cues
     }
 }
@@ -206,6 +229,28 @@ mod tests {
     use crate::test_game::{game_in_action, park_beside_active, press};
     use sf_game::{BotLevel, CrateKind, TimeStage};
     use sf_game::{Buttons, TickInput};
+
+    #[test]
+    fn the_drill_grinds_at_a_steady_pace() {
+        let bit = GameEvent::Drilled {
+            unit: 0,
+            x: 0,
+            y: 0,
+            dx: 0,
+            dy: 1,
+        };
+        let mut rattle = GunRattle::default();
+        let heard = (0..24)
+            .step_by(4)
+            .filter(|&tick| {
+                !rattle
+                    .spaced(cues_for_tick(std::slice::from_ref(&bit), &[], &[]), tick)
+                    .is_empty()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(heard, [0, 8, 16]);
+        assert_eq!(cues_for_tick(&[], &[], &[]), []);
+    }
 
     #[test]
     fn turn_start_plays_the_jingle() {
@@ -446,6 +491,57 @@ mod tests {
     }
 
     #[test]
+    fn every_building_attack_has_its_sound() {
+        let at = sf_core::IVec2 { x: 0, y: 0 };
+        let building = |id, kind| Building {
+            id,
+            kind,
+            owner: 0,
+            pos: at,
+            facing: sf_game::Facing::Right,
+            hp: 50,
+            charges: 0,
+            turns_left: 0,
+            clock: 0,
+            alert: 0,
+            grounded: true,
+            struck: Vec::new(),
+            aim: None,
+            charge: 0,
+            shots: Vec::new(),
+        };
+        let buildings = [
+            building(0, BuildingKind::Turret),
+            building(1, BuildingKind::Tesla),
+        ];
+        let cue = |event: GameEvent| cues_for_tick(&[event], &[], &buildings);
+        assert_eq!(
+            cue(GameEvent::BuildingAimed { id: 0, at }),
+            [Sfx::TurretLock]
+        );
+        assert_eq!(
+            cue(GameEvent::BuildingAimed { id: 1, at }),
+            [Sfx::TeslaCharge]
+        );
+        assert_eq!(
+            cue(GameEvent::BuildingFired {
+                id: 0,
+                from: at,
+                to: at
+            }),
+            [Sfx::TurretShot]
+        );
+        assert_eq!(
+            cue(GameEvent::BuildingHit { id: 0, at }),
+            [Sfx::GrenadeBounce]
+        );
+        assert_eq!(
+            cue(GameEvent::HuntStarted { building: 0, at }),
+            [Sfx::RocketLaunch]
+        );
+    }
+
+    #[test]
     fn time_events_share_one_shift_per_tick() {
         let events = [
             GameEvent::TimeRewound {
@@ -453,7 +549,7 @@ mod tests {
             },
             GameEvent::FutureShown { index: 1 },
         ];
-        assert_eq!(cues_for_tick(&events, &[]), [Sfx::TimeShift]);
+        assert_eq!(cues_for_tick(&events, &[], &[]), [Sfx::TimeShift]);
         assert_eq!(
             cue_for(&GameEvent::TimePillTaken { unit: 0 }),
             Some(Sfx::TimeShift)
@@ -464,7 +560,7 @@ mod tests {
         );
         let hurt = GameEvent::UnitJumped { unit: 0 };
         assert_eq!(
-            cues_for_tick(&[hurt.clone(), hurt], &[]),
+            cues_for_tick(&[hurt.clone(), hurt], &[], &[]),
             [Sfx::Jump, Sfx::Jump]
         );
     }
@@ -474,7 +570,7 @@ mod tests {
         let mut game = game_in_action();
         game.spawn_vehicle(VehicleKind::Tank, sf_core::IVec2 { x: 10, y: 10 });
         game.spawn_vehicle(VehicleKind::Helicopter, sf_core::IVec2 { x: 60, y: 10 });
-        let cue = |event: GameEvent| cues_for_tick(&[event], game.vehicles());
+        let cue = |event: GameEvent| cues_for_tick(&[event], game.vehicles(), &[]);
         let (vehicle, unit) = (0, 0);
         let cases = [
             (

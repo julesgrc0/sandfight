@@ -80,6 +80,13 @@ pub enum GameEvent {
     DrillStarted {
         unit: u8,
     },
+    Drilled {
+        unit: u8,
+        x: i32,
+        y: i32,
+        dx: i8,
+        dy: i8,
+    },
     CloneSpawned {
         unit: u8,
     },
@@ -221,6 +228,14 @@ pub enum GameEvent {
         from: IVec2,
         to: IVec2,
     },
+    BuildingAimed {
+        id: u8,
+        at: IVec2,
+    },
+    BuildingHit {
+        id: u8,
+        at: IVec2,
+    },
     BuildingDamaged {
         id: u8,
         amount: i32,
@@ -239,6 +254,10 @@ pub enum GameEvent {
         x: i32,
         y: i32,
         building: u8,
+    },
+    HuntStarted {
+        building: u8,
+        at: IVec2,
     },
     BuildRefused {
         unit: u8,

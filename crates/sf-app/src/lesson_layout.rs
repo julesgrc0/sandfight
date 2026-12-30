@@ -162,6 +162,7 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
             measured: false,
             status_width: 0,
             pausable: true,
+            starred: false,
         };
     }
     PanelContent {
@@ -171,6 +172,7 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
         measured: true,
         status_width: 0,
         pausable: true,
+        starred: false,
     }
 }
 
