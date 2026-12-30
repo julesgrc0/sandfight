@@ -5,9 +5,9 @@ use sf_game::Personality;
 use crate::dev::brain_editor::{BrainEditor, EditorNode};
 use crate::dev::brain_input::{Added, BrainEvent, BrainView, Drag, Tab};
 use crate::dev::brain_layout::{
-    Area, BrainLayout, Camera, FONT_UNITS, Link, Outlet, PANEL_WIDTH, Panels, Point, Shape,
-    TextLine, area_of, block_size, block_text, brain_layout, code_badge, faulty_block, pixel_size,
-    row_height, shape,
+    Area, BrainLayout, Camera, FONT_UNITS, Link, LinkAspect, Outlet, PANEL_WIDTH, Panels, Point,
+    Shape, TextLine, area_of, block_size, block_text, brain_layout, code_badge, faulty_block,
+    link_aspect, pixel_size, row_height, shape,
 };
 use crate::dev::brain_panel::{Row, Sheet, Width, apply, block_sheet, character_sheet};
 use crate::dev::brain_text;
@@ -27,6 +27,7 @@ const ARROW: f32 = 8.0;
 const HANDLE: f32 = 3.5;
 const EDGE: f32 = 2.0;
 const QUIET_ALPHA: f32 = 0.45;
+const FADED_ALPHA: f32 = 0.18;
 
 pub fn panel_text_width(scale: i32) -> i32 {
     (PANEL_WIDTH - 2 * PANEL_PAD - 2 * BUTTON_PAD) * scale
@@ -112,10 +113,14 @@ impl Canvas<'_> {
         );
     }
 
-    fn link(&self, d: &mut impl RaylibDraw, link: &Link, target: bool) {
+    fn link(&self, d: &mut impl RaylibDraw, link: &Link, target: bool, aspect: LinkAspect) {
         let colors = theme();
         let (tint, thick) = if target {
             (colors.accent, 3.0 * EDGE)
+        } else if aspect == LinkAspect::Lit {
+            (colors.text, 1.5 * EDGE)
+        } else if aspect == LinkAspect::Faded {
+            (faded(colors.text_dim, FADED_ALPHA), EDGE / 2.0)
         } else if link.editable {
             (colors.text, EDGE)
         } else {
@@ -248,6 +253,7 @@ fn draw_diagram(
     view.sync(editor);
     let camera = view.camera(layout, scale);
     let target = view.highlighted(layout, scale);
+    let focus = view.focus(editor, layout, scale);
     let canvas = Canvas { ui, camera, scale };
     let colors = theme();
     let area = layout.canvas;
@@ -259,11 +265,11 @@ fn draw_diagram(
         .filter(|(level, _)| *level == editor.level())
         .map(|(_, id)| id);
     let mut clip = d.begin_scissor_mode(area.x, area.y, area.w, area.h);
-    let links = &view.wiring().links;
-    for editable in [false, true] {
-        for link in links.iter().filter(|link| link.editable == editable) {
-            canvas.link(&mut clip, link, target == Some((link.from, link.outlet)));
-        }
+    let mut links: Vec<&Link> = view.wiring().links.iter().collect();
+    links.sort_by_key(|link| (link_aspect(link, focus), link.editable));
+    for link in links {
+        let dropping = target == Some((link.from, link.outlet));
+        canvas.link(&mut clip, link, dropping, link_aspect(link, focus));
     }
     for node in editor.nodes() {
         let mark = if editor.selected() == Some(node.id) {
@@ -437,12 +443,10 @@ fn draw_top(
     }
     let normal = Emphasis::Normal;
     if ui.press(d, bounds(&layout.undo), ("Annuler", None), normal, true) {
-        view.cancel(editor);
-        editor.undo();
+        view.undo(editor);
     }
     if ui.press(d, bounds(&layout.redo), ("Rétablir", None), normal, true) {
-        view.cancel(editor);
-        editor.redo();
+        view.redo(editor);
     }
     let save = if editor.is_dirty() {
         Emphasis::Primary
@@ -513,7 +517,9 @@ pub fn frame(
         view.cancel(editor);
     } else {
         events.extend(view.keys(editor, input));
-        view.pointer_input(editor, &layout, input, scale);
+        if view.pointer_input(editor, &layout, input, scale) {
+            d.gui_lock();
+        }
         if input.left_pressed && layout.problem.contains(input.mouse) {
             view.show_problem(editor, &layout, scale);
         }

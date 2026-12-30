@@ -67,6 +67,21 @@ impl Draft {
         Draft { brains, graphs }
     }
 
+    fn touched(&self, other: &Draft) -> Vec<Option<BotLevel>> {
+        let mut touched: Vec<Option<BotLevel>> = LEVELS
+            .into_iter()
+            .filter(|&level| {
+                self.graphs[slot(level)] != other.graphs[slot(level)]
+                    || self.brains.level(level).tuning != other.brains.level(level).tuning
+            })
+            .map(Some)
+            .collect();
+        if self.brains.personalities != other.brains.personalities {
+            touched.push(None);
+        }
+        touched
+    }
+
     fn assemble(&self) -> Result<Brains, String> {
         let mut brains = self.brains.clone();
         for level in LEVELS {
@@ -445,6 +460,18 @@ impl BrainEditor {
             .push_back(std::mem::replace(&mut self.draft, draft));
         self.refresh();
         true
+    }
+
+    pub fn undo_touching(&mut self) -> Vec<Option<BotLevel>> {
+        let before = self.draft.clone();
+        self.undo();
+        before.touched(&self.draft)
+    }
+
+    pub fn redo_touching(&mut self) -> Vec<Option<BotLevel>> {
+        let before = self.draft.clone();
+        self.redo();
+        before.touched(&self.draft)
     }
 
     pub fn problem(&self) -> Option<String> {

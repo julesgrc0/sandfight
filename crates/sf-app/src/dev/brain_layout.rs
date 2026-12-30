@@ -6,7 +6,7 @@ use crate::dev::brain_text::{self, NO, YES};
 use crate::fit::fit_text;
 use crate::layout::Rect;
 
-pub const MIN_ZOOM: f32 = 0.5;
+pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 2.0;
 pub const FONT_UNITS: f32 = 11.0;
 pub const LINK_REACH: f32 = 8.0;
@@ -574,6 +574,21 @@ pub fn wiring(nodes: &[EditorNode]) -> Wiring {
     Wiring { links, outlets }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LinkAspect {
+    Faded,
+    Usual,
+    Lit,
+}
+
+pub fn link_aspect(link: &Link, focus: Option<u16>) -> LinkAspect {
+    match focus {
+        None => LinkAspect::Usual,
+        Some(id) if link.from == id || link.to == id => LinkAspect::Lit,
+        Some(_) => LinkAspect::Faded,
+    }
+}
+
 fn distance_to_segment(p: Point, a: Point, b: Point) -> f32 {
     let along = (b.0 - a.0, b.1 - a.1);
     let squared = along.0 * along.0 + along.1 * along.1;
@@ -859,6 +874,56 @@ mod tests {
             && rect.y >= 0
             && rect.x + rect.w <= screen.0
             && rect.y + rect.h <= screen.1
+    }
+
+    #[test]
+    fn a_focused_block_lights_its_links_and_fades_the_others() {
+        let link = Link {
+            from: 1,
+            outlet: 0,
+            to: 2,
+            points: Vec::new(),
+            editable: false,
+        };
+        assert_eq!(link_aspect(&link, None), LinkAspect::Usual);
+        assert_eq!(link_aspect(&link, Some(1)), LinkAspect::Lit);
+        assert_eq!(link_aspect(&link, Some(2)), LinkAspect::Lit);
+        assert_eq!(link_aspect(&link, Some(3)), LinkAspect::Faded);
+    }
+
+    #[test]
+    fn showing_everything_holds_a_spread_graph_of_sixty_four_blocks() {
+        let nodes: Vec<EditorNode> = (0..64)
+            .map(|index| EditorNode {
+                id: index + 1,
+                at: (i32::from(index % 8) * 210, i32::from(index / 8) * 120),
+                block: Block::Test {
+                    fact: Fact::Danger,
+                    compare: Compare::Below,
+                    value: 1,
+                },
+                next: vec![None, None],
+            })
+            .collect();
+        let all = bounding(&nodes, &Wiring::default());
+        for screen in SCREENS {
+            let scale = ui_scale(screen, false);
+            let canvas = brain_layout(screen, scale, 11 * scale, Panels::default()).canvas;
+            let camera = Camera::fitting(all, &canvas, scale);
+            for node in &nodes {
+                let area = area_of(node);
+                for corner in [(area.x, area.y), (area.x + area.w, area.y + area.h)] {
+                    let (x, y) = camera.to_screen(corner, scale);
+                    assert!(
+                        x >= canvas.x as f32
+                            && x <= (canvas.x + canvas.w) as f32
+                            && y >= canvas.y as f32
+                            && y <= (canvas.y + canvas.h) as f32,
+                        "{screen:?} {x} {y}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

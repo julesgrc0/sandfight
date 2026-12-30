@@ -247,14 +247,8 @@ impl BrainView {
                         self.notice = CODE_NOT_DELETED;
                     }
                 }
-                Key::Z if command && shift => {
-                    self.cancel(editor);
-                    editor.redo();
-                }
-                Key::Z if command => {
-                    self.cancel(editor);
-                    editor.undo();
-                }
+                Key::Z if command && shift => self.redo(editor),
+                Key::Z if command => self.undo(editor),
                 Key::S if command => event = Some(BrainEvent::Save),
                 _ => {}
             }
@@ -284,16 +278,47 @@ impl BrainView {
         self.drop_on_link(p)
     }
 
+    pub fn focus(&mut self, editor: &BrainEditor, layout: &BrainLayout, scale: i32) -> Option<u16> {
+        let hovered = layout
+            .canvas
+            .contains(self.pointer)
+            .then(|| self.camera(layout, scale).to_graph(self.pointer, scale))
+            .and_then(|p| block_at(&self.wired, p));
+        hovered.or(editor.selected())
+    }
+
+    pub fn undo(&mut self, editor: &mut BrainEditor) {
+        self.cancel(editor);
+        let touched = editor.undo_touching();
+        self.reveal(editor, &touched);
+    }
+
+    pub fn redo(&mut self, editor: &mut BrainEditor) {
+        self.cancel(editor);
+        let touched = editor.redo_touching();
+        self.reveal(editor, &touched);
+    }
+
+    fn reveal(&mut self, editor: &mut BrainEditor, touched: &[Option<BotLevel>]) {
+        if touched.contains(&self.tab.level()) {
+            return;
+        }
+        if let Some(&first) = touched.first() {
+            self.set_tab(editor, first.map_or(Tab::Characters, Tab::of));
+        }
+    }
+
     pub fn pointer_input(
         &mut self,
         editor: &mut BrainEditor,
         layout: &BrainLayout,
         input: &FrameInput,
         scale: i32,
-    ) {
+    ) -> bool {
         self.pointer = input.mouse;
+        let captured = self.drag.is_some() && !input.left_pressed;
         if self.tab.level().is_none() {
-            return;
+            return captured;
         }
         self.sync(editor);
         let camera = self.camera(layout, scale);
@@ -311,6 +336,7 @@ impl BrainView {
             self.release(editor, layout, input.mouse, scale);
         }
         self.sync(editor);
+        captured
     }
 
     fn press(&mut self, editor: &mut BrainEditor, layout: &BrainLayout, mouse: Point, scale: i32) {
@@ -498,7 +524,7 @@ mod tests {
                 .to_screen(graph, SCALE)
         }
 
-        fn frame(&mut self, mouse: Point, down: bool, pressed: bool) {
+        fn frame(&mut self, mouse: Point, down: bool, pressed: bool) -> bool {
             let input = FrameInput {
                 mouse,
                 left_down: down,
@@ -506,7 +532,7 @@ mod tests {
                 ..FrameInput::default()
             };
             self.view
-                .pointer_input(&mut self.editor, &self.layout, &input, SCALE);
+                .pointer_input(&mut self.editor, &self.layout, &input, SCALE)
         }
 
         fn drag(&mut self, from: Point, to: Point) {
@@ -578,6 +604,56 @@ mod tests {
         let elsewhere = (page.layout.panel.x as f32 + 5.0, 300.0);
         page.drag(button, elsewhere);
         assert_eq!(page.editor.nodes().len(), 12);
+    }
+
+    #[test]
+    fn a_drag_from_the_diagram_keeps_the_pointer_until_released() {
+        let mut page = Page::new();
+        let empty = (
+            page.layout.canvas.x as f32 + 3.0,
+            page.layout.canvas.y as f32 + 3.0,
+        );
+        let button = (
+            page.layout.save.x as f32 + 4.0,
+            page.layout.save.y as f32 + 4.0,
+        );
+        assert!(!page.frame(empty, true, true));
+        assert!(page.frame(button, true, false));
+        assert!(page.frame(button, false, false));
+        assert!(!page.frame(button, false, false));
+        assert!(!page.frame(button, true, true));
+        assert!(!page.frame(button, false, false));
+    }
+
+    #[test]
+    fn hovering_a_block_focuses_it_before_the_selected_one() {
+        let mut page = Page::new();
+        assert_eq!(page.view.focus(&page.editor, &page.layout, SCALE), None);
+        page.editor.select(1);
+        assert_eq!(page.view.focus(&page.editor, &page.layout, SCALE), Some(1));
+        let at = page.at(2);
+        let target = page.screen(at);
+        page.frame(target, false, false);
+        assert_eq!(page.view.focus(&page.editor, &page.layout, SCALE), Some(2));
+    }
+
+    #[test]
+    fn undo_and_redo_show_the_level_they_change() {
+        let mut page = Page::new();
+        page.view.set_tab(&mut page.editor, Tab::Fort);
+        assert!(page.editor.set_tuning("destinations", 1));
+        page.view.set_tab(&mut page.editor, Tab::Faible);
+        page.key(Key::Z, &[Key::LeftControl]);
+        assert_eq!(page.view.tab, Tab::Fort);
+        assert_eq!(page.editor.level(), BotLevel::Fort);
+        page.view.set_tab(&mut page.editor, Tab::Moyen);
+        page.view.redo(&mut page.editor);
+        assert_eq!(page.view.tab, Tab::Fort);
+        assert!(page.editor.set_character(Personality::Prudent, "cover", 3));
+        page.view.undo(&mut page.editor);
+        assert_eq!(page.view.tab, Tab::Characters);
+        page.view.undo(&mut page.editor);
+        assert_eq!(page.view.tab, Tab::Fort);
     }
 
     #[test]
