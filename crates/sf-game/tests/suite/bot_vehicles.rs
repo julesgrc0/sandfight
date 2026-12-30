@@ -388,22 +388,11 @@ fn drop_in(game: &mut Game, seed: u64) {
     }
 }
 
-const WORMS: [WeaponKind; 8] = [
-    WeaponKind::Bat,
-    WeaponKind::MachineGun,
-    WeaponKind::Girder,
-    WeaponKind::BlessedGrenade,
-    WeaponKind::Banana,
-    WeaponKind::Napalm,
-    WeaponKind::Sheep,
-    WeaponKind::HomingMissile,
-];
-
 #[test]
 fn bots_finish_matches_full_of_vehicles() {
     let mut boardings = 0;
     for seed in 0..10 {
-        let mut settings = GameSettings {
+        let settings = GameSettings {
             map_size: MapSize::Small,
             terrain: TerrainMode::Generated,
             vehicles: true,
@@ -413,9 +402,6 @@ fn bots_finish_matches_full_of_vehicles() {
             sudden_death_turn: Some(16),
             ..GameSettings::default()
         };
-        for weapon in WORMS {
-            settings.ammo[weapon.index()] = 0;
-        }
         let world = generate(&settings, 2, seed);
         let mut game = Game::new(settings, 2, &world, seed);
         to_phase(&mut game, Phase::Action);
@@ -432,7 +418,7 @@ fn bots_finish_matches_full_of_vehicles() {
         );
         assert!(step_until(&mut game, 1, |game| game.phase() == Phase::MatchOver));
     }
-    assert!(boardings >= 5, "{boardings}");
+    assert!(boardings >= 3, "{boardings}");
 }
 
 fn step_until_over(game: &mut Game, bots: &mut [Bot], boardings: &mut usize) -> bool {

@@ -15,7 +15,7 @@ use crate::bot_planner::{
 use crate::bot_reach::RetreatSearch;
 use crate::bot_terrain::{Environment, Posture, Threat, distance, flood_outlook};
 use crate::bot_time::{avoid_repeat, future_value, outlook};
-use crate::bot_weapons::{Blast, SHARD_PLAN_REACH};
+use crate::bot_weapons::{Blast, SCARCE_AMMO_VALUE, SHARD_PLAN_REACH, vehicle_rival_score};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
 use crate::input::{Buttons, Command, TickInput};
@@ -3131,4 +3131,21 @@ fn a_forecast_of_the_first_future_does_not_rewind() {
     });
     assert!(run.finished().is_some());
     assert_eq!(run.sim.phase(), Phase::TimeChoice);
+}
+
+#[test]
+fn a_vehicle_competes_with_what_a_scarce_shot_is_worth_spending() {
+    let lethal = 90;
+    let score = 60;
+    assert_eq!(vehicle_rival_score(score, -1, lethal), score);
+    assert_eq!(
+        vehicle_rival_score(score, 1, lethal),
+        score - SCARCE_AMMO_VALUE
+    );
+    assert_eq!(
+        vehicle_rival_score(score, 2, lethal),
+        score - SCARCE_AMMO_VALUE / 2
+    );
+    assert_eq!(vehicle_rival_score(10, 1, lethal), 0);
+    assert_eq!(vehicle_rival_score(lethal, 1, lethal), lethal);
 }

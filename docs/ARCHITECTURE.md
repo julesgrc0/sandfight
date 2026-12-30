@@ -329,6 +329,7 @@ stateDiagram-v2
 - Prévision (`bot_forecast.rs`) : tir et retraite joués sur une copie, par tranches ; un tir refusé est banni, 4 replanifications au plus.
 - Armes à part (`bot_worms.rs`), simulées avec les fonctions du jeu : la batte cherche la lave, l'acide, l'eau ou le bas de la carte, la mitraillette tire à courte portée en vue directe, la poutre abrite d'un tir ou franchit un trou, le missile guidé sert surtout quand la ligne droite est coupée. Grenade bénie, banane et napalm comptent leur grand rayon, leurs morceaux et leur feu.
 - Mouton : envisagé depuis la position de départ seulement (son parcours coûte cher) ; l'instant de l'explosion est choisi au lâcher, puis FEU est pressé une seule fois dès qu'aucune unité amie n'est à portée.
+- Engin ou tir : face à un engin, un tir d'une arme à munitions limitées perd `SCARCE_AMMO_VALUE` divisé par le stock restant ; arme illimitée et tir qui élimine ne perdent rien.
 - En Faible : ni mine, téléporteur, foreuse, grappin, pilule, bulle, poutre, mouton ni missile guidé, hors cas de secours.
 - Limites : mine, mur de roche et poing sont rarement choisis ; en Faible sans mort subite, deux unités séparées par un liquide peuvent ne jamais conclure.
 

@@ -31,6 +31,15 @@ pub const WALL_MIN_ENEMY_GAP: i32 = 16;
 pub const WALL_MIN_CELLS: usize = 12;
 pub const WALL_PLAN_SCORE: i32 = 4;
 pub const WALL_COVER_SCORE: i32 = 14;
+pub const SCARCE_AMMO_VALUE: i32 = 40;
+
+pub(crate) fn vehicle_rival_score(score: i32, ammo: i8, lethal: i32) -> i32 {
+    if ammo < 0 || score >= lethal {
+        score
+    } else {
+        (score - SCARCE_AMMO_VALUE / i32::from(ammo.max(1))).max(0)
+    }
+}
 
 pub(crate) fn thrift(weapon: WeaponKind) -> i32 {
     match weapon {

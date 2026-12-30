@@ -14,6 +14,7 @@ use crate::bot_terrain::{
 use crate::bot_time::{
     FutureChooser, PILL_CHANCE, PILL_PATIENCE_TURNS, PillStep, avoid_repeat, pill_worthy,
 };
+use crate::bot_weapons::vehicle_rival_score;
 use crate::bot_worms::{sheep_call, sheep_detonation};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
@@ -1211,9 +1212,24 @@ impl Bot {
         self.turn.tunneling = job.tunnels();
         self.turn.sheltering = !self.turn.tunneling && job.shelters();
         let plans = job.finish();
-        self.turn.best_score = plans.iter().map(|plan| plan.score).max().unwrap_or(0);
+        self.turn.best_score = self.best_rival(game, &plans);
         self.turn.plan = self.choose(game, plans);
         self.turn.planned = true;
+    }
+
+    fn best_rival(&self, game: &Game, plans: &[TurnPlan]) -> i32 {
+        let Some(unit) = game.active_unit() else {
+            return 0;
+        };
+        let lethal = kill_score(game, self.player);
+        plans
+            .iter()
+            .map(|plan| match plan.shot {
+                Some(shot) => vehicle_rival_score(plan.score, game.ammo(unit, shot.weapon), lethal),
+                None => plan.score,
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     fn next_shot_is_due(&self, game: &Game, shot: &ShotPlan) -> bool {
