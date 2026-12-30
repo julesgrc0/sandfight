@@ -19,6 +19,7 @@ use crate::layout::{
     material_label_rect, ui_scale,
 };
 use crate::lesson_layout::{LessonTools, SAMPLE, lesson_screen, tool_text};
+use crate::level_picker::{constraints, picker_layout};
 use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::mission_framing::{TextMetrics, chip_size, panel_content};
@@ -46,9 +47,11 @@ use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_l
 use crate::time_view::{BUTTON_LABELS, PROMPT, WAITING, choice_buttons, prompt_rect};
 use crate::touch::PadControl;
 use crate::touch_view::{hatch_fit, legend_room};
-use crate::tutorial::{MISSIONS, end_content, lesson_end_content, lessons};
+use crate::tutorial::{
+    VEHICLES, end_content, lesson_end_content, lessons, level_total, mission_status, vehicle_name,
+};
 use crate::tutorial_layout::{CardFace, TutorialTab, tutorial_layout};
-use crate::ui::{ELEMENTS_TAB, WEAPONS_TAB};
+use crate::ui::{ELEMENTS_TAB, VEHICLES_TAB, WEAPONS_TAB};
 use crate::waiting_view::waiting_label;
 use sf_assets::skin::{Canopy, Skin};
 use sf_assets::{FONT_CHARS, Font};
@@ -422,11 +425,14 @@ fn compact_screen_labels_fit_their_boxes() {
 fn every_end_card_label_fits() {
     let outcomes = [
         (Outcome::Won, 1),
-        (Outcome::Won, MISSIONS),
+        (Outcome::Won, 2),
+        (Outcome::Won, level_total()),
         (Outcome::Lost(Defeat::Dead), 0),
         (Outcome::Lost(Defeat::Hurt), 0),
         (Outcome::Lost(Defeat::Stuck), 0),
         (Outcome::Lost(Defeat::Empty), 0),
+        (Outcome::Lost(Defeat::OutOfTurns), 0),
+        (Outcome::Lost(Defeat::Wrecked), 0),
     ];
     let mut audit = Audit::new();
     in_every_language(|| {
@@ -456,7 +462,7 @@ fn every_end_card_label_fits() {
                 .flat_map(|element| [1, lessons()].map(|done| lesson_end_content(done, element)));
             let contents = outcomes
                 .iter()
-                .map(|&(outcome, done)| end_content(outcome, done, ""));
+                .map(|&(outcome, done)| end_content(outcome, done, done == 1, ""));
             for content in contents.chain(lessons) {
                 let what = format!("{screen:?} end card");
                 let lines = if audit.width(&content.note) <= card.note.w {
@@ -514,7 +520,38 @@ fn every_tutorial_page_label_fits() {
             let back = layout.back;
             audit.check(&what, tr("Retour"), iconed_room(&back, &metrics), back.h);
             let count = layout.count;
-            audit.check(&what, "30 / 30", count.w - 19 * scale, count.h);
+            audit.check(&what, "103 / 103", count.w - 19 * scale, count.h);
+            let picker = picker_layout(screen, &metrics);
+            let room = |rect: Rect| rect.w - 4 * scale;
+            for level in Level::ALL {
+                for (button, limits) in picker.levels.iter().zip([
+                    (-1, None, 0, 180),
+                    (2, None, -3, 60),
+                    (-1, Some(3), -5, 180),
+                ]) {
+                    let text = constraints(limits.0, limits.1, limits.2, limits.3);
+                    audit.check(&what, &text, room(*button), button.h / 2);
+                    audit.check(&what, tr(level.name_fr()), room(*button), button.h / 2);
+                }
+            }
+            for name in VEHICLES.map(vehicle_name) {
+                audit.check(&what, tr(name), picker.title.w, picker.title.h);
+            }
+            for weapon in WeaponKind::ALL {
+                let name = tr(weapon.spec().name_fr);
+                audit.check(&what, name, picker.title.w, picker.title.h);
+            }
+            let vehicles = tutorial_layout(screen, &metrics, TutorialTab::Vehicles, lessons);
+            assert_eq!(vehicles.vehicles.len(), VEHICLES.len());
+            for (card, name) in vehicles.vehicles.iter().zip(VEHICLES.map(vehicle_name)) {
+                let width = card.w / scale;
+                let room = match vehicles.face {
+                    CardFace::Tall => width - 6,
+                    CardFace::Wide if width >= 120 => width - 44,
+                    CardFace::Wide => width - 28,
+                } * scale;
+                audit.check(&what, tr(name), room, card.h);
+            }
             for page in [&layout, &elements] {
                 let Some(tab) = page.pages.last() else {
                     audit.fail(format!("{what}: {ELEMENTS_TAB} absent"));
@@ -522,7 +559,9 @@ fn every_tutorial_page_label_fits() {
                 };
                 let plain = tab.w - 2 * metrics.text_pad() * scale;
                 audit.check(&what, tr(ELEMENTS_TAB), plain, tab.h);
-                if let [armes, sandbox] = page.pages[..] {
+                if let [armes, vehicles, sandbox] = page.pages[..] {
+                    let plain = vehicles.w - 2 * metrics.text_pad() * scale;
+                    audit.check(&what, tr(VEHICLES_TAB), plain, vehicles.h);
                     let plain = armes.w - 2 * metrics.text_pad() * scale;
                     audit.check(&what, tr(WEAPONS_TAB), plain, armes.h);
                     if layout.shelves.len() == 4 {
@@ -635,8 +674,13 @@ fn every_mission_text_fits_its_panel() {
             let scale = audit.scale;
             let safe = SafeScreen::new(screen, Insets::default(), scale);
             let line = audit.font.height() as i32 * scale;
-            for weapon in WeaponKind::ALL {
-                let mission = Mission::of(Subject::Weapon(weapon), Level::Easy);
+            let vehicles = VEHICLES.map(Subject::Vehicle);
+            for subject in WeaponKind::ALL
+                .map(Subject::Weapon)
+                .into_iter()
+                .chain(vehicles)
+            {
+                let mission = Mission::of(subject, Level::Hard);
                 let content = {
                     let measure = |text: &str| audit.width(text);
                     let text = TextMetrics {
@@ -644,10 +688,16 @@ fn every_mission_text_fits_its_panel() {
                         line,
                         measure: &measure,
                     };
-                    panel_content(mission, !coarse, &text)
+                    panel_content(mission, Level::Hard, !coarse, &text)
                 };
                 let panel = mission_panel(&safe, content);
-                let what = format!("{screen:?} {weapon:?}");
+                let what = format!("{screen:?} {subject:?}");
+                if let Some(status) = panel.status {
+                    let turns = mission.turns;
+                    let ammo = (turns.is_none() && mission.ammo >= 0).then_some(mission.ammo as u8);
+                    let text = mission_status(Level::Hard, ammo, turns);
+                    audit.check_lines(&what, &text, status.w, 1);
+                }
                 if let Some(title) = panel.title {
                     audit.check_lines(&what, tr(mission.title), title.w, 1);
                 }

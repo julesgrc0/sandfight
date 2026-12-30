@@ -61,6 +61,10 @@ const fn wood(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Block {
     Block::new(area(min_x, min_y, max_x, max_y), Material::Wood)
 }
 
+const fn bedrock(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Block {
+    Block::new(area(min_x, min_y, max_x, max_y), Material::Bedrock)
+}
+
 const fn lava(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Block {
     Block::new(area(min_x, min_y, max_x, max_y), Material::Lava)
 }
@@ -72,6 +76,7 @@ const PLAIN: Mission = Mission {
     unhurt: false,
     landmark: IRect::EMPTY,
     ammo: -1,
+    turns: None,
     wind: 0,
     seconds: 180,
     vehicle: None,
@@ -87,6 +92,10 @@ const PLAIN: Mission = Mission {
 const fn entry(easy: Mission) -> (Subject, [Mission; 3]) {
     let medium = Mission { ammo: 3, ..easy };
     let hard = Mission { ammo: 2, ..easy };
+    (easy.subject, [easy, medium, hard])
+}
+
+const fn levels(easy: Mission, medium: Mission, hard: Mission) -> (Subject, [Mission; 3]) {
     (easy.subject, [easy, medium, hard])
 }
 

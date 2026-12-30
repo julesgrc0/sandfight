@@ -3,6 +3,7 @@ use crate::battle_view::{BattleView, category_icon};
 use crate::camera::Camera;
 use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
+use crate::level_picker::{PickerLayout, constraints, level_squares};
 use crate::mission_framing::TextMetrics;
 use crate::mission_layout::{
     BOB, EndCard, HintChip, MARK_GAP, MARK_ICON, MARK_MARGIN, MissionPanel, counter_text,
@@ -12,11 +13,12 @@ use crate::mission_layout::{
 use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
 use crate::tutorial::{
-    Emblem, EndAction, EndButton, EndContent, MISSIONS, TutorialProgress, lessons,
+    Emblem, EndAction, EndButton, EndContent, MISSIONS, TutorialProgress, VEHICLES, lessons,
+    vehicle_name,
 };
 use crate::tutorial_layout::{CardFace, Shelf, TutorialLayout, TutorialTab, page_face};
-use sf_game::tutorial::{Mark, MarkKind};
-use sf_game::{WeaponCategory, WeaponKind};
+use sf_game::WeaponCategory;
+use sf_game::tutorial::{Level, Mark, MarkKind, Mission, Subject};
 use sf_lang::tr;
 use sf_sim::Material;
 
@@ -29,14 +31,18 @@ const ARROW_CARD: i32 = 20;
 const SPRITE: i32 = 24;
 const SMALL_SPRITE: i32 = 12;
 const ROOMY_CARD: i32 = 120;
+const PICKER_VEIL: Color = Color::new(0, 0, 0, 150);
 pub const WEAPONS_TAB: &str = "Armes";
+pub const VEHICLES_TAB: &str = "Véhicules";
 pub const ELEMENTS_TAB: &str = "Bac à sable";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TutorialAction {
     Back,
     Show(TutorialTab),
-    Start(WeaponKind),
+    Open(Subject),
+    Start(Subject, Level),
+    Dismiss,
     Learn(Material),
 }
 
@@ -53,9 +59,12 @@ struct PageCard {
     name: &'static str,
     suggested: bool,
     done: bool,
+    levels: Option<[bool; 3]>,
 }
 
 pub struct TutorialView<'a> {
+    pub screen: (i32, i32),
+    pub picker: Option<(Subject, PickerLayout)>,
     pub progress: &'a TutorialProgress,
     pub shown: TutorialTab,
     pub battle: &'a BattleView,
@@ -63,6 +72,7 @@ pub struct TutorialView<'a> {
 
 pub struct PanelView<'a> {
     pub title: &'a str,
+    pub status: &'a str,
     pub objective: &'a str,
     pub icon: Icon,
     pub emblem: Emblem,
@@ -141,6 +151,9 @@ impl UiResources {
         );
         if let Some(title) = &panel.title {
             self.draw_label(d, view.title, title, scale, colors.accent);
+        }
+        if let Some(status) = &panel.status {
+            self.draw_label(d, view.status, status, scale, colors.text_dim);
         }
         self.draw_glyph(d, &panel.icon, view.icon, colors.text, scale);
         self.draw_objective(d, view.objective, &panel.objective, scale);
@@ -467,6 +480,16 @@ impl UiResources {
     ) {
         match emblem {
             Emblem::Weapon(weapon) => battle.draw_card(d, weapon, rect, None, alpha),
+            Emblem::Vehicle(kind) => {
+                let (width, height) = kind.size();
+                let zoom =
+                    (rect.w as f32 / (width + 8) as f32).min(rect.h as f32 / (height + 4) as f32);
+                let origin = (
+                    rect.x + (rect.w - (width as f32 * zoom) as i32) / 2,
+                    rect.y + (rect.h - (height as f32 * zoom) as i32) / 2,
+                );
+                battle.draw_dropped_vehicle(d, kind, origin, zoom);
+            }
             Emblem::Element(element) => self.draw_sample(d, element, rect, alpha),
             Emblem::Tool(icon) => self.draw_glyph(d, rect, icon, theme().text, scale),
         }
@@ -557,6 +580,7 @@ impl UiResources {
         let rise = self.begin_row(d, 0, scale);
         let layout = layout.clone().shifted(0, rise);
         let mut chosen = None;
+        self.inert.set(view.picker.is_some());
         let back = MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft);
         if self.menu_button(d, &layout.back, &back) {
             chosen = Some(TutorialAction::Back);
@@ -564,17 +588,20 @@ impl UiResources {
         if self.text_width(tr("Tutoriel"), scale) <= layout.title.w {
             self.draw_title_plate(d, tr("Tutoriel"), &layout.title, scale, theme().accent);
         }
-        let done = view.progress.done() + view.progress.lessons_done();
-        self.draw_count(d, &layout.count, done, scale);
-        let lone = layout.pages.len() == 1;
-        let suggested = view
-            .progress
-            .suggested_weapon()
-            .map_or(WeaponCategory::Shots, |weapon| weapon.category());
-        let targets = [TutorialTab::Weapons(suggested), TutorialTab::Elements];
+        self.draw_count(d, &layout.count, view.progress.page_count(), scale);
+        let suggested = match view.progress.suggested() {
+            Some((Subject::Weapon(weapon), _)) => weapon.category(),
+            _ => WeaponCategory::Shots,
+        };
+        let targets = [
+            TutorialTab::Weapons(suggested),
+            TutorialTab::Vehicles,
+            TutorialTab::Elements,
+        ];
         let skipped = targets.len() - layout.pages.len();
+        let compact = skipped > 0;
         for (tab, target) in layout.pages.iter().zip(targets.into_iter().skip(skipped)) {
-            if self.draw_page_tab(d, tab, target, lone, view, scale) {
+            if self.draw_page_tab(d, tab, target, compact, view, scale) {
                 chosen = Some(TutorialAction::Show(target));
             }
         }
@@ -584,8 +611,14 @@ impl UiResources {
             }
         }
         for shelf in &layout.shelves {
-            if let Some(weapon) = self.draw_shelf(d, shelf, layout.face, view, scale) {
-                chosen = Some(TutorialAction::Start(weapon));
+            if let Some(subject) = self.draw_shelf(d, shelf, layout.face, view, scale) {
+                chosen = Some(TutorialAction::Open(subject));
+            }
+        }
+        for (card, kind) in layout.vehicles.iter().zip(VEHICLES) {
+            let subject = Subject::Vehicle(kind);
+            if self.draw_subject_card(d, card, subject, layout.face, view, scale) {
+                chosen = Some(TutorialAction::Open(subject));
             }
         }
         for (card, element) in layout.elements.iter().zip(Material::paintable()) {
@@ -593,11 +626,74 @@ impl UiResources {
                 chosen = Some(TutorialAction::Learn(element));
             }
         }
+        self.inert.set(false);
         self.end_reveal(d);
+        if let Some((subject, picker)) = &view.picker {
+            return self.draw_level_picker(d, picker, *subject, view, scale);
+        }
         chosen
     }
 
-    fn draw_count(&self, d: &mut impl RaylibDraw, rect: &ViewRect, done: usize, scale: i32) {
+    fn draw_level_picker(
+        &self,
+        d: &mut impl RaylibDraw,
+        picker: &PickerLayout,
+        subject: Subject,
+        view: &TutorialView,
+        scale: i32,
+    ) -> Option<TutorialAction> {
+        let colors = theme();
+        d.draw_rectangle(0, 0, view.screen.0, view.screen.1, PICKER_VEIL);
+        self.draw_card(d, &picker.card);
+        let name = match subject {
+            Subject::Weapon(weapon) => weapon.spec().name_fr,
+            Subject::Vehicle(kind) => vehicle_name(kind),
+        };
+        self.draw_label(d, tr(name), &picker.title, scale, colors.accent);
+        let mut chosen = None;
+        let close = ("", Some(Icon::Close));
+        if self.press(d, bounds(&picker.close), close, Emphasis::Normal, true) {
+            chosen = Some(TutorialAction::Dismiss);
+        }
+        let suggested = view.progress.suggested_level(subject);
+        for (rect, level) in picker.levels.iter().zip(Level::ALL) {
+            let emphasis = if level == suggested {
+                Emphasis::Primary
+            } else {
+                Emphasis::Normal
+            };
+            let (clicked, body, tint) = self.pressed_box(d, bounds(rect), emphasis, true);
+            let mission = Mission::of(subject, level);
+            let inner = inset(&body, 2 * scale);
+            let title = ViewRect {
+                h: self.text_size(scale),
+                ..inner
+            };
+            let rest = ViewRect {
+                y: title.y + title.h,
+                h: inner.h - title.h,
+                ..inner
+            };
+            self.draw_centered(d, tr(level.name_fr()), &title, scale, tint);
+            let limits = constraints(mission.ammo, mission.turns, mission.wind, mission.seconds);
+            self.draw_centered(d, &limits, &rest, scale, tint);
+            if view.progress.is_done(subject, level) {
+                self.draw_done_badge(d, &body, scale);
+            }
+            if clicked {
+                chosen = Some(TutorialAction::Start(subject, level));
+            }
+        }
+        chosen
+    }
+
+    fn draw_count(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        (done, total): (usize, usize),
+        scale: i32,
+    ) {
         let colors = theme();
         self.draw_card(d, rect);
         let slot = ViewRect {
@@ -606,7 +702,7 @@ impl UiResources {
             ..*rect
         };
         self.draw_glyph(d, &slot, Icon::GraduationCap, colors.accent, scale);
-        let text = format!("{done} / {}", MISSIONS + lessons());
+        let text = format!("{done} / {total}");
         let room = ViewRect {
             x: slot.x + slot.w,
             w: rect.x + rect.w - slot.x - slot.w,
@@ -620,7 +716,7 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         rect: &ViewRect,
         target: TutorialTab,
-        lone: bool,
+        compact: bool,
         view: &TutorialView,
         scale: i32,
     ) -> bool {
@@ -632,16 +728,26 @@ impl UiResources {
                 lessons(),
                 view.shown == TutorialTab::Elements,
             ),
+            TutorialTab::Vehicles => (
+                tr(VEHICLES_TAB),
+                Icon::Truck,
+                view.progress.vehicle_levels_done(),
+                VEHICLES.len() * Level::ALL.len(),
+                view.shown == TutorialTab::Vehicles,
+            ),
             TutorialTab::Weapons(_) => (
                 tr(WEAPONS_TAB),
                 Icon::Swords,
-                view.progress.done(),
-                MISSIONS,
-                view.shown != TutorialTab::Elements,
+                view.progress.weapon_levels_done(),
+                MISSIONS * Level::ALL.len(),
+                matches!(view.shown, TutorialTab::Weapons(_)),
             ),
         };
         let metrics = self.metrics(scale);
-        let (label, iconed) = if lone {
+        let plain = rect.w - 2 * metrics.text_pad() * scale;
+        let (label, iconed) = if compact && self.text_width(name, scale) > plain {
+            (String::new(), true)
+        } else if compact {
             (name.to_string(), false)
         } else {
             page_face(
@@ -670,8 +776,8 @@ impl UiResources {
         let plain = rect.w - 2 * metrics.text_pad() * scale;
         let count = format!(
             "{}/{}",
-            view.progress.done_in(category),
-            category.weapons().len()
+            view.progress.levels_done_in(category),
+            category.weapons().len() * Level::ALL.len()
         );
         let (label, icon, room) = if self.text_width(name, scale) <= iconed {
             (name, Some(icon), iconed)
@@ -698,7 +804,7 @@ impl UiResources {
         face: CardFace,
         view: &TutorialView,
         scale: i32,
-    ) -> Option<WeaponKind> {
+    ) -> Option<Subject> {
         if let Some(heading) = &shelf.heading {
             let slot = ViewRect {
                 w: MARK_ICON * scale,
@@ -715,27 +821,34 @@ impl UiResources {
         }
         let mut chosen = None;
         for (card, &weapon) in shelf.cards.iter().zip(shelf.category.weapons()) {
-            if self.draw_mission_card(d, card, weapon, face, view, scale) {
-                chosen = Some(weapon);
+            let subject = Subject::Weapon(weapon);
+            if self.draw_subject_card(d, card, subject, face, view, scale) {
+                chosen = Some(subject);
             }
         }
         chosen
     }
 
-    fn draw_mission_card(
+    fn draw_subject_card(
         &self,
         d: &mut impl RaylibDraw,
         card: &ViewRect,
-        weapon: WeaponKind,
+        subject: Subject,
         face: CardFace,
         view: &TutorialView,
         scale: i32,
     ) -> bool {
+        let name = match subject {
+            Subject::Weapon(weapon) => weapon.spec().name_fr,
+            Subject::Vehicle(kind) => vehicle_name(kind),
+        };
+        let suggested = view.progress.suggested();
         let shown = PageCard {
-            emblem: Emblem::Weapon(weapon),
-            name: tr(weapon.spec().name_fr),
-            suggested: view.progress.suggested_weapon() == Some(weapon),
-            done: view.progress.is_started(weapon),
+            emblem: Emblem::from(subject),
+            name: tr(name),
+            suggested: suggested.is_some_and(|(next, _)| next == subject),
+            done: false,
+            levels: Some(Level::ALL.map(|level| view.progress.is_done(subject, level))),
         };
         self.draw_page_card(d, card, &shown, face, view.battle, scale)
     }
@@ -759,6 +872,7 @@ impl UiResources {
             name: fitted_material_label(element, room, |text| self.text_width(text, scale)),
             suggested: view.progress.suggested_lesson() == Some(element),
             done: view.progress.is_learned(element),
+            levels: None,
         };
         self.draw_page_card(d, card, &shown, face, view.battle, scale)
     }
@@ -781,10 +895,14 @@ impl UiResources {
         match face {
             CardFace::Tall => {
                 let side = SPRITE * scale;
+                let wide = match shown.emblem {
+                    Emblem::Vehicle(_) => (body.w - 40 * scale).max(side),
+                    _ => side,
+                };
                 let sprite = ViewRect {
-                    x: body.x + (body.w - side) / 2,
+                    x: body.x + (body.w - wide) / 2,
                     y: body.y + 3 * scale,
-                    w: side,
+                    w: wide,
                     h: side,
                 };
                 self.draw_emblem(d, shown.emblem, &sprite, battle, scale, self.alpha.get());
@@ -827,6 +945,15 @@ impl UiResources {
         }
         if shown.done {
             self.draw_done_badge(d, &body, scale);
+        }
+        if let Some(levels) = shown.levels {
+            for (square, done) in level_squares(&body, face, scale).iter().zip(levels) {
+                if done {
+                    self.block(d, square, theme().accent);
+                } else {
+                    self.frame_of(d, square, scale, theme().text_dim);
+                }
+            }
         }
         clicked
     }

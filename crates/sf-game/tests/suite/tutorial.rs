@@ -651,7 +651,10 @@ fn every_subject_has_three_levels() {
             assert!(!mission.steps.is_empty());
             mission.ammo
         });
-        assert_eq!(ammo, [-1, 3, 2], "{subject:?}");
+        match subject {
+            Subject::Weapon(_) => assert_eq!(ammo[0], -1, "{subject:?}"),
+            Subject::Vehicle(_) => assert_eq!(ammo, [-1; 3], "{subject:?}"),
+        }
     }
 }
 
@@ -696,6 +699,7 @@ fn waste_a_shot(pupil: &mut Pupil) {
 fn the_last_rocket_is_waited_for_before_losing() {
     let mut pupil = Pupil::at(WeaponKind::Rocket, Level::Hard);
     waste_a_shot(&mut pupil);
+    waste_a_shot(&mut pupil);
     assert_eq!(pupil.course.outcome(), None);
     pupil.throw(80, 30);
     assert!(!pupil.course.game().projectiles().is_empty());
@@ -712,17 +716,12 @@ fn a_walking_sheep_is_waited_for_before_losing() {
     let mut pupil = Pupil::at(WeaponKind::Sheep, Level::Hard);
     pupil.hold(Buttons::LEFT, 30);
     pupil.wait(1);
-    for turn in 0..2 {
-        if turn > 0 {
-            pupil.next_turn();
-        }
+    assert_eq!(pupil.course.outcome(), None);
+    pupil.fire();
+    assert!(!pupil.course.game().walkers().is_empty());
+    while !pupil.course.game().walkers().is_empty() {
         assert_eq!(pupil.course.outcome(), None);
-        pupil.fire();
-        assert!(!pupil.course.game().walkers().is_empty());
-        while !pupil.course.game().walkers().is_empty() {
-            assert_eq!(pupil.course.outcome(), None);
-            pupil.wait(1);
-        }
+        pupil.wait(1);
     }
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
@@ -756,4 +755,12 @@ fn two_rockets_wreck_the_enemy_turret() {
     pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
     pupil.throw(50, 54);
     pupil.wins();
+}
+
+#[test]
+fn the_ammunition_left_is_counted_only_when_it_is_limited() {
+    let rocket = Subject::Weapon(WeaponKind::Rocket);
+    assert_eq!(Course::new(rocket, Level::Easy).ammo_left(), None);
+    assert_eq!(Course::new(rocket, Level::Medium).ammo_left(), None);
+    assert_eq!(Course::new(rocket, Level::Hard).ammo_left(), Some(3));
 }

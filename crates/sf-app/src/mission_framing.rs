@@ -8,7 +8,8 @@ use crate::mission_layout::{
 use crate::safe_layout::SafeScreen;
 use crate::stage_camera::{StageView, stage_view};
 use crate::touch::{PadControl, PadLayout, PadPart, PadParts};
-use sf_game::tutorial::{Course, Goal, Mission};
+use crate::tutorial::mission_status;
+use sf_game::tutorial::{Course, Goal, Level, Mission};
 use sf_lang::tr;
 
 const HIGHEST_LOWEST_LEVEL: i32 = 3;
@@ -39,8 +40,15 @@ pub fn current_step(course: &Course) -> usize {
     course.step().min(course.mission().steps.len() - 1)
 }
 
-pub fn panel_content(mission: &Mission, pausable: bool, text: &TextMetrics) -> PanelContent {
+pub fn panel_content(
+    mission: &Mission,
+    level: Level,
+    pausable: bool,
+    text: &TextMetrics,
+) -> PanelContent {
+    let ammo = u8::try_from(mission.ammo).ok();
     PanelContent {
+        status_width: (text.measure)(&mission_status(level, ammo, mission.turns)),
         widest_objective: mission
             .steps
             .iter()
@@ -100,7 +108,7 @@ pub fn mission_framing(
     let scale = base.scale;
     let panel = mission_panel(
         &base,
-        panel_content(course.mission(), touch.is_none(), text),
+        panel_content(course.mission(), course.level(), touch.is_none(), text),
     );
     let bottom = panel.frame.y + panel.frame.h;
     let safe = base.under_panel(bottom);
@@ -176,7 +184,7 @@ mod tests {
     use sf_assets::{Catalog, Font, SpriteId};
     use sf_game::Unit;
     use sf_game::WeaponKind;
-    use sf_game::tutorial::{Level, MarkKind, Subject};
+    use sf_game::tutorial::{MarkKind, Subject};
 
     const LABEL_GAP: i32 = 2;
 

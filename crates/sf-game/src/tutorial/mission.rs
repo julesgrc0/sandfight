@@ -20,6 +20,10 @@ pub enum Tip {
     Reel,
     Release,
     Compare,
+    Board,
+    Drive,
+    Fly,
+    Leave,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -30,6 +34,8 @@ pub enum Signal {
     SecondFutureSeen,
     ShieldHeld,
     BuildingWrecked,
+    Boarded,
+    Landed,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -85,6 +91,7 @@ pub struct Mission {
     pub unhurt: bool,
     pub landmark: IRect,
     pub ammo: i8,
+    pub turns: Option<u8>,
     pub wind: i32,
     pub seconds: u32,
     pub(crate) vehicle: Option<(VehicleKind, Spot)>,
