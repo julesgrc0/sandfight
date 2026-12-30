@@ -206,6 +206,23 @@ export class GamePage {
 		await this.page.mouse.move(x, y);
 	}
 
+	async drag(
+		points: { x: number; y: number }[],
+		button: 'left' | 'right' | 'middle' = 'left'
+	): Promise<void> {
+		const [start, ...rest] = points;
+		await this.hover(start.x, start.y);
+		await this.step(2);
+		await this.page.mouse.down({ button });
+		await this.step(2);
+		for (const point of rest) {
+			await this.hover(point.x, point.y);
+			await this.step(2);
+		}
+		await this.page.mouse.up({ button });
+		await this.step(3);
+	}
+
 	async wheel(delta: number): Promise<void> {
 		await this.page.mouse.wheel(0, delta);
 	}
@@ -228,6 +245,25 @@ export class GamePage {
 		await this.step(3);
 		await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 		await this.step(30);
+	}
+
+	async swipe(points: { x: number; y: number }[]): Promise<void> {
+		if (!this.session) throw new Error("la page n'est pas tactile");
+		const [start, ...rest] = points;
+		await this.session.send('Input.dispatchTouchEvent', {
+			type: 'touchStart',
+			touchPoints: [start]
+		});
+		await this.step(3);
+		for (const point of rest) {
+			await this.session.send('Input.dispatchTouchEvent', {
+				type: 'touchMove',
+				touchPoints: [point]
+			});
+			await this.step(2);
+		}
+		await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await this.step(3);
 	}
 
 	async close(): Promise<void> {
