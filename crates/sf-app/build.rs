@@ -34,6 +34,7 @@ fn main() {
     if !unoptimized {
         let externs = manifest_dir.join("js").join("externs.js");
         println!("cargo:rustc-link-arg-bins=-Oz");
+        println!("cargo:rustc-link-arg-bins=-sBINARYEN_EXTRA_PASSES=--flatten,--rereloop,-Oz,-Oz");
         println!("cargo:rustc-link-arg-bins=-sFILESYSTEM=0");
         println!("cargo:rustc-link-arg-bins=--closure=1");
         println!(
