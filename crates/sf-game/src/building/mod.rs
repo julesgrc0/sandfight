@@ -16,8 +16,8 @@ use crate::explosion::falloff;
 use crate::game::Game;
 use crate::tuning::{
     BUILDING_CORROSION_DAMAGE, BUILDING_FALL_TICKS, HAZARD_INTERVAL_TICKS, INTERCEPTOR_HP,
-    INTERCEPTOR_MISSILES, INTERCEPTOR_RADIUS, INTERCEPTOR_SIZE, MAX_BUILDINGS, TESLA_HP,
-    TESLA_INTERVAL_TICKS, TESLA_RADIUS, TESLA_SIZE, TESLA_TURNS, TURRET_AIM_TICKS,
+    INTERCEPTOR_MISSILES, INTERCEPTOR_RADIUS, INTERCEPTOR_SIZE, MAX_BUILDINGS, TESLA_CHARGE_TICKS,
+    TESLA_HP, TESLA_RADIUS, TESLA_REST_TICKS, TESLA_SIZE, TESLA_TURNS, TURRET_AIM_TICKS,
     TURRET_ALERT_TICKS, TURRET_HP, TURRET_INTERVAL_TICKS, TURRET_MUZZLE, TURRET_RANGE,
     TURRET_ROUNDS, TURRET_SIZE, WIND_MACHINE_HP, WIND_MACHINE_REACH, WIND_MACHINE_SIZE,
     WIND_MACHINE_TURNS,
@@ -74,7 +74,7 @@ impl BuildingKind {
     pub fn cadence(self) -> u32 {
         match self {
             BuildingKind::Turret => TURRET_INTERVAL_TICKS,
-            BuildingKind::Tesla => TESLA_INTERVAL_TICKS,
+            BuildingKind::Tesla => TESLA_REST_TICKS,
             BuildingKind::Interceptor | BuildingKind::Fan => 0,
         }
     }
@@ -82,7 +82,8 @@ impl BuildingKind {
     pub fn charge_ticks(self) -> u32 {
         match self {
             BuildingKind::Turret => TURRET_AIM_TICKS,
-            BuildingKind::Tesla | BuildingKind::Interceptor | BuildingKind::Fan => 0,
+            BuildingKind::Tesla => TESLA_CHARGE_TICKS,
+            BuildingKind::Interceptor | BuildingKind::Fan => 0,
         }
     }
 

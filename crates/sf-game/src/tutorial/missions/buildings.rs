@@ -290,7 +290,10 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 Goal::Destroy,
                 POINT,
             )],
-            others: &[walker(390, 12)],
+            others: &[Actor {
+                role: Role::Walker { ticks: 180 },
+                ..walker(390, 12)
+            }],
             ..TESLA
         },
         Mission {
