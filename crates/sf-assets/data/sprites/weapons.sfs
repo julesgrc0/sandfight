@@ -223,16 +223,16 @@ kooooooook
 .kkkkkkkk.
 
 sprite weapon_frag_grenade 10 10 1
-...kkkk...
-..kmnnok..
-..kmwook..
-..kmnook..
-..kmnook..
-..kmnook..
-...kpqk...
-...kpqk...
-..kooook..
-...kkkk...
+kykkkkkk..
+kyymmmmmk.
+kzkRRTkmk.
+.kkkkkknmk
+.kmmknnknk
+.kkkkkkkok
+.kmnknokk.
+.kkkkkkk..
+.knnkook..
+..kkkkk...
 
 sprite weapon_bubble 12 12 1
 ........kk..
