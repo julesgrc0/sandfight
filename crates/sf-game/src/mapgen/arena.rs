@@ -40,8 +40,12 @@ pub fn build(settings: &GameSettings, points: &[(i32, i32)], blocks: &[Block]) -
     let folded = fold_seed(ARENA_SEED);
     let sea = stage_seed(folded, SEED_SEA);
     let surface = (0..width).map(|x| height_at(points, x + margin)).collect();
-    let mut terrain = Terrain::bare(Biome::Temperate, surface, island::inland_span(width, sea));
-    island::shape(&mut terrain, sea, height);
+    let mut terrain = Terrain::bare(
+        Biome::Temperate,
+        surface,
+        island::inland_span(width, sea, island::Shore::Wide),
+    );
+    island::shape(&mut terrain, sea, height, island::Shore::Wide);
     let mut canvas = Canvas::new(width, height);
     relief::lay_layers(
         &mut canvas,

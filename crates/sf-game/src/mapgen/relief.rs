@@ -1,6 +1,8 @@
 use super::noise::{self, ONE};
-use super::{BEDROCK_ROWS, Biome, Canvas, Lake, Terrain, soil_base, strait};
+use super::{BEDROCK_ROWS, Biome, Canvas, Lake, Terrain, sea_level, soil_base, strait};
 use crate::map_options::{Lakes, MapOptions, Relief};
+use crate::skyline::shape_bounds;
+use crate::tuning::SKY_FRACTION;
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
@@ -38,6 +40,12 @@ const DESERT_SAND_MIN: i32 = 3;
 const DESERT_SAND_SPREAD: u32 = 4;
 const ICE_ROWS: i32 = 2;
 const SKIN_SALT: u32 = 0x5C;
+const LINE_PERIOD: i64 = 28;
+const LINE_OCTAVES: u32 = 2;
+const LINE_WOBBLE: i32 = 4;
+const LAND_PERCENT: usize = 35;
+const LAND_HEIGHT: i32 = 6;
+const BUILD_RISE: i32 = 30;
 
 fn scaled(value: i32, factor: i32) -> i32 {
     ((i64::from(value) * i64::from(factor)) >> 16) as i32
@@ -124,6 +132,38 @@ pub(crate) fn shape_within(
         dig_lake(&mut terrain, rng, height);
     }
     terrain
+}
+
+pub(crate) fn follow(
+    biome: Biome,
+    line: &[i32],
+    seed: u32,
+    height: i32,
+    inland: (i32, i32),
+) -> Terrain {
+    let mut raw: Vec<i32> = line
+        .iter()
+        .enumerate()
+        .map(|(x, &row)| {
+            let position = (x as i64 * i64::from(ONE) / LINE_PERIOD) as i32;
+            let sample = noise::fbm1(seed, position, LINE_OCTAVES).clamp(-ONE, ONE);
+            row + scaled(sample, LINE_WOBBLE)
+        })
+        .collect();
+    keep_land(&mut raw, sea_level(height) - LAND_HEIGHT);
+    ease_slopes(&mut raw, shape_bounds(height));
+    let mut terrain = Terrain::bare(biome, smoothed(&raw), inland);
+    terrain.ceiling = height / SKY_FRACTION + BUILD_RISE;
+    terrain
+}
+
+fn keep_land(raw: &mut [i32], shore: i32) {
+    let needed = (raw.len() * LAND_PERCENT).div_ceil(100);
+    while raw.iter().filter(|&&row| row <= shore).count() < needed {
+        for row in raw.iter_mut() {
+            *row -= 1;
+        }
+    }
 }
 
 fn ease_slopes(raw: &mut [i32], (highest, lowest): (i32, i32)) {

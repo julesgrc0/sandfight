@@ -121,7 +121,10 @@ fn find_site(
             continue;
         }
         let (highest, lowest) = terrain.span_surface(x, x + width - 1);
-        if lowest - highest <= max_slope && accepts(canvas, terrain, x, highest) {
+        if highest >= terrain.ceiling
+            && lowest - highest <= max_slope
+            && accepts(canvas, terrain, x, highest)
+        {
             return Some((x, highest));
         }
     }

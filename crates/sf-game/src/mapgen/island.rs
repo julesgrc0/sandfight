@@ -10,6 +10,7 @@ const SEABED_PERIOD: i64 = 40;
 const OPEN_SEA_BASE: i32 = 6;
 const OPEN_SEA_SPREAD: u32 = 4;
 const COAST_PERCENT: i32 = 12;
+const NARROW_COAST_PERCENT: i32 = 5;
 pub(crate) const COAST_MAX_STEP: i32 = 3;
 const SHORE_SALT: u32 = 0x5E;
 const SHORE_BAND: i32 = 3;
@@ -23,28 +24,43 @@ pub fn sea_level(height: i32) -> i32 {
     height * SEA_PERCENT / 100
 }
 
-fn open_sea_columns(width: i32, seed: u32, side: u32) -> i32 {
-    let percent = OPEN_SEA_BASE + (hash32(seed, side, SHORE_SALT) % OPEN_SEA_SPREAD) as i32;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Shore {
+    Wide,
+    Narrow,
+}
+
+fn open_sea_columns(width: i32, seed: u32, side: u32, shore: Shore) -> i32 {
+    match shore {
+        Shore::Wide => {
+            let spread = (hash32(seed, side, SHORE_SALT) % OPEN_SEA_SPREAD) as i32;
+            width * (OPEN_SEA_BASE + spread) / 100
+        }
+        Shore::Narrow => 0,
+    }
+}
+
+fn coast_columns(width: i32, shore: Shore) -> i32 {
+    let percent = match shore {
+        Shore::Wide => COAST_PERCENT,
+        Shore::Narrow => NARROW_COAST_PERCENT,
+    };
     width * percent / 100
 }
 
-fn coast_columns(width: i32) -> i32 {
-    width * COAST_PERCENT / 100
-}
-
-pub(crate) fn inland_span(width: i32, seed: u32) -> (i32, i32) {
-    let coast = coast_columns(width);
+pub(crate) fn inland_span(width: i32, seed: u32, shore: Shore) -> (i32, i32) {
+    let coast = coast_columns(width, shore);
     (
-        open_sea_columns(width, seed, 0) + coast,
-        width - 1 - open_sea_columns(width, seed, 1) - coast,
+        open_sea_columns(width, seed, 0, shore) + coast,
+        width - 1 - open_sea_columns(width, seed, 1, shore) - coast,
     )
 }
 
-fn inland_weight(x: i32, width: i32, seed: u32) -> i32 {
-    let from_left = x - open_sea_columns(width, seed, 0);
-    let from_right = width - 1 - x - open_sea_columns(width, seed, 1);
+fn inland_weight(x: i32, width: i32, seed: u32, shore: Shore) -> i32 {
+    let from_left = x - open_sea_columns(width, seed, 0, shore);
+    let from_right = width - 1 - x - open_sea_columns(width, seed, 1, shore);
     let nearest = from_left.min(from_right);
-    let coast = coast_columns(width);
+    let coast = coast_columns(width, shore);
     if nearest <= 0 {
         0
     } else if nearest >= coast {
@@ -67,19 +83,21 @@ pub(crate) fn is_inland(terrain: &Terrain, x: i32) -> bool {
     x >= terrain.inland.0 && x <= terrain.inland.1 && !terrain.crosses_strait(x, x)
 }
 
-pub(crate) fn shape(terrain: &mut Terrain, seed: u32, height: i32) {
+pub(crate) fn shape(terrain: &mut Terrain, seed: u32, height: i32, shore: Shore) {
     let width = terrain.surface.len() as i32;
     for x in 0..width {
         let weight = terrain
             .strait
             .map_or(ONE, |channel| strait::weight(x, width, channel))
-            .min(inland_weight(x, width, seed));
+            .min(inland_weight(x, width, seed, shore));
         if weight < ONE {
             let relief = terrain.surface[x as usize];
             terrain.surface[x as usize] = blend(seabed(x, height, seed), relief, weight);
         }
     }
-    walkable_coast(terrain);
+    if shore == Shore::Wide {
+        walkable_coast(terrain);
+    }
     mark_shore(terrain, height);
 }
 
@@ -226,7 +244,11 @@ mod tests {
     const HEIGHT: i32 = 270;
 
     fn flat_terrain(biome: Biome, row: i32) -> Terrain {
-        Terrain::bare(biome, vec![row; WIDTH as usize], inland_span(WIDTH, 3))
+        Terrain::bare(
+            biome,
+            vec![row; WIDTH as usize],
+            inland_span(WIDTH, 3, Shore::Wide),
+        )
     }
 
     #[test]
@@ -253,7 +275,7 @@ mod tests {
     #[test]
     fn inland_span_leaves_open_sea_and_a_coast_on_each_side() {
         for seed in 0..20 {
-            let (left, right) = inland_span(WIDTH, seed);
+            let (left, right) = inland_span(WIDTH, seed, Shore::Wide);
             assert!((WIDTH * 17 / 100..=WIDTH * 21 / 100).contains(&left));
             assert!(WIDTH - 1 - right >= WIDTH * 17 / 100);
             assert!(WIDTH - 1 - right <= WIDTH * 21 / 100);
@@ -264,7 +286,7 @@ mod tests {
     fn shape_slopes_from_the_seabed_up_to_the_relief() {
         let relief = HEIGHT * 50 / 100;
         let mut terrain = flat_terrain(Biome::Temperate, relief);
-        shape(&mut terrain, 3, HEIGHT);
+        shape(&mut terrain, 3, HEIGHT, Shore::Wide);
         let open_sea = terrain.surface[0];
         assert!((HEIGHT * 92 / 100 - 2..=HEIGHT * 92 / 100 + 2).contains(&open_sea));
         assert_eq!(terrain.surface[terrain.inland.0 as usize], relief);
@@ -278,7 +300,7 @@ mod tests {
     #[test]
     fn shape_marks_the_sea_and_the_waterline_as_occupied() {
         let mut terrain = flat_terrain(Biome::Temperate, HEIGHT * 50 / 100);
-        shape(&mut terrain, 3, HEIGHT);
+        shape(&mut terrain, 3, HEIGHT, Shore::Wide);
         let (left, right) = terrain.inland;
         assert!(terrain.is_occupied(0, left - 1));
         assert!(terrain.is_occupied(right + 1, WIDTH - 1));
@@ -292,7 +314,7 @@ mod tests {
     #[test]
     fn fill_sea_floods_the_open_columns_up_to_sea_level() {
         let mut terrain = flat_terrain(Biome::Temperate, HEIGHT * 50 / 100);
-        shape(&mut terrain, 3, HEIGHT);
+        shape(&mut terrain, 3, HEIGHT, Shore::Wide);
         let mut canvas = Canvas::new(WIDTH, HEIGHT);
         for x in 0..WIDTH {
             for y in terrain.surface[x as usize]..HEIGHT {
@@ -309,7 +331,7 @@ mod tests {
     #[test]
     fn frozen_seas_wear_an_ice_lid() {
         let mut terrain = flat_terrain(Biome::Frozen, HEIGHT * 50 / 100);
-        shape(&mut terrain, 3, HEIGHT);
+        shape(&mut terrain, 3, HEIGHT, Shore::Wide);
         let mut canvas = Canvas::new(WIDTH, HEIGHT);
         for x in 0..WIDTH {
             for y in terrain.surface[x as usize]..HEIGHT {
@@ -326,7 +348,7 @@ mod tests {
     #[test]
     fn lay_beach_turns_the_shore_surface_to_sand() {
         let mut terrain = flat_terrain(Biome::Temperate, HEIGHT * 50 / 100);
-        shape(&mut terrain, 3, HEIGHT);
+        shape(&mut terrain, 3, HEIGHT, Shore::Wide);
         let mut canvas = Canvas::new(WIDTH, HEIGHT);
         for x in 0..WIDTH {
             for y in terrain.surface[x as usize]..HEIGHT {
