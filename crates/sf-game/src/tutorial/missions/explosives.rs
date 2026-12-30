@@ -1,73 +1,189 @@
-use super::{APPROACH, PLAIN, THROW, area, entry, rock, spot, step, target};
+use super::{APPROACH, PLAIN, THROW, area, hole, levels, rock, spot, step, target};
 use crate::tutorial::level::Subject;
-use crate::tutorial::mission::Actor;
-use crate::tutorial::mission::Goal;
-use crate::tutorial::mission::Mission;
-use crate::tutorial::mission::Role;
-use crate::tutorial::mission::Signal;
-use crate::tutorial::mission::Tip;
+use crate::tutorial::mission::{Actor, Goal, Mission, Role, Signal, Step, Tip};
 use crate::weapon::WeaponKind;
 
+const TRAP: &[Step] = &[
+    step(
+        "Poser une mine sur son chemin",
+        Goal::See(Signal::MinePlaced, Some(area(352, 120, 410, 131))),
+        APPROACH,
+    ),
+    step("Laisser venir la cible", Goal::Destroy, &[Tip::Move]),
+];
+
+const fn walker(x: i32, hp: i32, ticks: u32) -> Actor {
+    Actor {
+        spot: spot(x, 0),
+        hp,
+        role: Role::Walker { ticks },
+    }
+}
+
+const GRENADE: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::Grenade),
+    title: "Au fond du trou",
+    steps: &[step("Lancer la grenade dans le trou", Goal::Destroy, THROW)],
+    others: &[target(371, 0, 20)],
+    relief: &[(354, 130), (355, 158), (387, 158), (388, 130)],
+    ..PLAIN
+};
+
+const FRAG: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::FragGrenade),
+    title: "Éclats",
+    steps: &[step("Toucher les trois cibles", Goal::Destroy, THROW)],
+    others: &[target(350, 0, 8), target(375, 0, 8), target(400, 0, 8)],
+    ..PLAIN
+};
+
+const BLESSED: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::BlessedGrenade),
+    title: "Bénédiction",
+    steps: &[step("Balayer les trois cibles", Goal::Destroy, THROW)],
+    others: &[target(372, 0, 30), target(390, 0, 30), target(408, 0, 30)],
+    ..PLAIN
+};
+
+const BANANA: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::Banana),
+    title: "Le régime",
+    steps: &[step("Toucher les deux cibles", Goal::Destroy, THROW)],
+    others: &[target(372, 0, 10), target(408, 0, 10)],
+    ..PLAIN
+};
+
+const DYNAMITE: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::Dynamite),
+    title: "Pose et cours",
+    steps: &[step(
+        "Détruire la cible sans se blesser",
+        Goal::Destroy,
+        APPROACH,
+    )],
+    unhurt: true,
+    others: &[target(337, 0, 40)],
+    blocks: &[rock(346, 112, 353, 131)],
+    ..PLAIN
+};
+
+const MINE: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::Mine),
+    title: "Le piège",
+    steps: TRAP,
+    start: spot(310, 0),
+    others: &[walker(420, 20, 350)],
+    ..PLAIN
+};
+
 pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
-    entry(Mission {
-        subject: Subject::Weapon(WeaponKind::Grenade),
-        title: "Au fond du trou",
-        steps: &[step("Lancer la grenade dans le trou", Goal::Destroy, THROW)],
-        others: &[target(371, 0, 20)],
-        relief: &[(354, 130), (355, 158), (387, 158), (388, 130)],
-        ..PLAIN
-    }),
-    entry(Mission {
-        subject: Subject::Weapon(WeaponKind::FragGrenade),
-        title: "Éclats",
-        steps: &[step("Toucher les trois cibles", Goal::Destroy, THROW)],
-        others: &[target(350, 0, 8), target(375, 0, 8), target(400, 0, 8)],
-        ..PLAIN
-    }),
-    entry(Mission {
-        subject: Subject::Weapon(WeaponKind::BlessedGrenade),
-        title: "Bénédiction",
-        steps: &[step("Balayer les trois cibles", Goal::Destroy, THROW)],
-        others: &[target(372, 0, 30), target(390, 0, 30), target(408, 0, 30)],
-        ..PLAIN
-    }),
-    entry(Mission {
-        subject: Subject::Weapon(WeaponKind::Banana),
-        title: "Le régime",
-        steps: &[step("Toucher les deux cibles", Goal::Destroy, THROW)],
-        others: &[target(372, 0, 10), target(408, 0, 10)],
-        ..PLAIN
-    }),
-    entry(Mission {
-        subject: Subject::Weapon(WeaponKind::Dynamite),
-        title: "Pose et cours",
-        steps: &[step(
-            "Détruire la cible sans se blesser",
-            Goal::Destroy,
-            APPROACH,
-        )],
-        unhurt: true,
-        others: &[target(337, 0, 40)],
-        blocks: &[rock(346, 112, 353, 131)],
-        ..PLAIN
-    }),
-    entry(Mission {
-        subject: Subject::Weapon(WeaponKind::Mine),
-        title: "Le piège",
-        steps: &[
-            step(
-                "Poser une mine sur son chemin",
-                Goal::See(Signal::MinePlaced, Some(area(352, 120, 410, 131))),
-                APPROACH,
-            ),
-            step("Laisser venir la cible", Goal::Destroy, &[Tip::Move]),
-        ],
-        start: spot(310, 0),
-        others: &[Actor {
-            spot: spot(420, 0),
-            hp: 20,
-            role: Role::Walker { ticks: 350 },
-        }],
-        ..PLAIN
-    }),
+    levels(
+        GRENADE,
+        Mission {
+            relief: &[(362, 130), (363, 158), (379, 158), (380, 130)],
+            others: &[target(369, 0, 20)],
+            ..GRENADE
+        },
+        Mission {
+            ammo: 2,
+            relief: &[(0, 130)],
+            landmark: area(350, 60, 398, 130),
+            others: &[target(362, 0, 20)],
+            blocks: &[rock(346, 104, 376, 108), rock(392, 60, 398, 131)],
+            ..GRENADE
+        },
+    ),
+    levels(
+        FRAG,
+        Mission {
+            others: &[target(350, 0, 8), target(374, 90, 8), target(400, 0, 8)],
+            blocks: &[rock(366, 104, 384, 107)],
+            ..FRAG
+        },
+        Mission {
+            ammo: 1,
+            landmark: area(340, 100, 410, 130),
+            blocks: &[rock(340, 106, 410, 110)],
+            ..FRAG
+        },
+    ),
+    levels(
+        BLESSED,
+        Mission {
+            unhurt: true,
+            steps: &[step(
+                "Détruire la cible sans se blesser",
+                Goal::Destroy,
+                THROW,
+            )],
+            landmark: area(350, 100, 356, 130),
+            others: &[target(392, 0, 40)],
+            blocks: &[rock(350, 100, 356, 131)],
+            ..BLESSED
+        },
+        Mission {
+            unhurt: true,
+            ammo: 1,
+            landmark: area(360, 130, 430, 168),
+            others: &[
+                target(380, 150, 30),
+                target(398, 150, 30),
+                target(416, 150, 30),
+            ],
+            blocks: &[hole(354, 144, 428, 164), hole(354, 130, 372, 144)],
+            ..BLESSED
+        },
+    ),
+    levels(
+        BANANA,
+        Mission {
+            steps: &[step("Toucher les trois cibles", Goal::Destroy, THROW)],
+            others: &[target(352, 0, 10), target(380, 0, 10), target(410, 0, 10)],
+            relief: &[
+                (366, 130),
+                (367, 118),
+                (394, 118),
+                (395, 106),
+                (430, 106),
+                (431, 130),
+            ],
+            ..BANANA
+        },
+        Mission {
+            ammo: 1,
+            landmark: area(385, 96, 390, 130),
+            others: &[target(354, 0, 10), target(420, 0, 10)],
+            blocks: &[rock(385, 96, 390, 131)],
+            ..BANANA
+        },
+    ),
+    levels(
+        DYNAMITE,
+        Mission {
+            others: &[target(345, 0, 40)],
+            relief: &[(318, 130), (319, 138), (362, 138), (363, 130)],
+            blocks: &[],
+            start: spot(300, 0),
+            ..DYNAMITE
+        },
+        Mission {
+            ammo: 1,
+            landmark: area(262, 104, 362, 130),
+            others: &[target(346, 0, 40)],
+            blocks: &[rock(262, 104, 362, 108), rock(356, 108, 362, 131)],
+            ..DYNAMITE
+        },
+    ),
+    levels(
+        MINE,
+        Mission {
+            others: &[walker(410, 20, 350), walker(436, 20, 350)],
+            ..MINE
+        },
+        Mission {
+            ammo: 1,
+            others: &[walker(440, 30, 600)],
+            ..MINE
+        },
+    ),
 ];

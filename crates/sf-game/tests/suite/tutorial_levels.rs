@@ -95,6 +95,11 @@ impl Pupil {
         self.wait(1);
     }
 
+    fn fused(&mut self, seconds: u8, degrees: i32, power: u32) {
+        self.order(Command::SetFuse(seconds));
+        self.throw(degrees, power);
+    }
+
     fn mark_first_target(&mut self) {
         let target: IVec2 = self.course.game().units()[1].center();
         self.order(Command::SetTarget(target));
@@ -107,6 +112,28 @@ impl Pupil {
         self.until(Buttons::empty(), |course| {
             course.game().phase() == Phase::Action && course.game().active_player() == Some(PUPIL)
         });
+    }
+
+    fn retreat(&mut self, buttons: Buttons) {
+        self.until(buttons, |course| course.game().phase() != Phase::Retreat);
+    }
+
+    fn leap_away(&mut self) {
+        for tick in 0..PATIENCE {
+            if self.course.game().phase() != Phase::Retreat {
+                return;
+            }
+            let jump = if tick % 20 == 0 {
+                Buttons::JUMP
+            } else {
+                Buttons::empty()
+            };
+            self.hold(Buttons::LEFT | jump, 1);
+        }
+    }
+
+    fn reach_the_wait(&mut self) {
+        self.until(Buttons::empty(), |course| course.step() >= 1);
     }
 
     fn wins(&mut self) {
@@ -141,6 +168,11 @@ fn fits_the_frame(weapons: &[WeaponKind]) {
 #[test]
 fn every_shot_lesson_fits_the_frame() {
     fits_the_frame(WeaponCategory::Shots.weapons());
+}
+
+#[test]
+fn every_explosive_lesson_fits_the_frame() {
+    fits_the_frame(WeaponCategory::Explosives.weapons());
 }
 
 #[test]
@@ -264,4 +296,167 @@ fn the_easy_ray_misses_from_the_start() {
     let mut pupil = Pupil::hard(WeaponKind::XRay);
     pupil.shoot(-22);
     pupil.is_not_won();
+}
+
+#[test]
+fn a_timed_grenade_fits_the_narrow_hole() {
+    let mut pupil = Pupil::medium(WeaponKind::Grenade);
+    pupil.fused(4, 22, 60);
+    pupil.wins();
+}
+
+#[test]
+fn a_grenade_bounces_back_under_the_roof() {
+    let mut pupil = Pupil::hard(WeaponKind::Grenade);
+    pupil.fused(3, 50, 72);
+    let mut furthest = 0;
+    while pupil.course.outcome().is_none() {
+        let grenade = pupil.course.game().projectiles().first();
+        furthest = furthest.max(grenade.map_or(0, |one| one.pos.x.floor()));
+        pupil.wait(1);
+    }
+    assert!(furthest >= 385, "{furthest}");
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_grenade_stays_on_the_roof() {
+    let mut pupil = Pupil::hard(WeaponKind::Grenade);
+    pupil.throw(40, 49);
+    pupil.is_not_won();
+}
+
+#[test]
+fn frags_reach_both_floors() {
+    let mut pupil = Pupil::medium(WeaponKind::FragGrenade);
+    pupil.fused(3, 32, 40);
+    pupil.wins();
+}
+
+#[test]
+fn frags_slip_under_the_roof() {
+    let mut pupil = Pupil::hard(WeaponKind::FragGrenade);
+    pupil.fused(3, 50, 57);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_frag_grenade_does_not_get_under() {
+    let mut pupil = Pupil::hard(WeaponKind::FragGrenade);
+    pupil.throw(26, 50);
+    pupil.is_not_won();
+}
+
+#[test]
+fn a_blessing_behind_the_wall_leaves_the_pupil_safe() {
+    let mut pupil = Pupil::medium(WeaponKind::BlessedGrenade);
+    pupil.fused(3, 46, 58);
+    pupil.wins();
+}
+
+#[test]
+fn a_blessing_fills_the_cave() {
+    let mut pupil = Pupil::hard(WeaponKind::BlessedGrenade);
+    pupil.fused(3, 22, 46);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_blessing_is_not_enough_for_the_cave() {
+    let mut pupil = Pupil::hard(WeaponKind::BlessedGrenade);
+    pupil.throw(45, 51);
+    pupil.is_not_won();
+}
+
+#[test]
+fn bananas_climb_the_stairs() {
+    let mut pupil = Pupil::medium(WeaponKind::Banana);
+    pupil.fused(3, 38, 59);
+    pupil.wins();
+}
+
+#[test]
+fn bananas_rain_on_both_sides_of_the_wall() {
+    let mut pupil = Pupil::hard(WeaponKind::Banana);
+    pupil.fused(1, 40, 48);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_banana_stops_short_of_the_far_side() {
+    let mut pupil = Pupil::hard(WeaponKind::Banana);
+    pupil.throw(45, 45);
+    pupil.is_not_won();
+}
+
+#[test]
+fn dynamite_in_the_pit_is_fled_with_jumps() {
+    let mut pupil = Pupil::medium(WeaponKind::Dynamite);
+    pupil.walk_to(336);
+    pupil.fire();
+    pupil.leap_away();
+    pupil.wins();
+}
+
+#[test]
+fn walking_does_not_leave_the_pit() {
+    let mut pupil = Pupil::medium(WeaponKind::Dynamite);
+    pupil.walk_to(336);
+    pupil.fire();
+    pupil.retreat(Buttons::LEFT);
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Hurt)));
+}
+
+#[test]
+fn dynamite_at_the_end_of_the_corridor() {
+    let mut pupil = Pupil::hard(WeaponKind::Dynamite);
+    pupil.walk_to(336);
+    pupil.fire();
+    pupil.retreat(Buttons::LEFT);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_spot_leaves_the_corridor_target_standing() {
+    let mut pupil = Pupil::hard(WeaponKind::Dynamite);
+    pupil.walk_to(328);
+    pupil.fire();
+    pupil.retreat(Buttons::LEFT);
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+}
+
+#[test]
+fn two_mines_wait_for_two_walkers() {
+    let mut pupil = Pupil::medium(WeaponKind::Mine);
+    pupil.walk_to(360);
+    pupil.fire();
+    pupil.reach_the_wait();
+    pupil.hold(Buttons::LEFT, 170);
+    pupil.next_turn();
+    pupil.walk_to(384);
+    pupil.fire();
+    pupil.hold(Buttons::LEFT, 170);
+    pupil.wins();
+}
+
+#[test]
+fn a_single_mine_catches_the_fast_walker() {
+    let mut pupil = Pupil::hard(WeaponKind::Mine);
+    pupil.walk_to(378);
+    pupil.fire();
+    pupil.reach_the_wait();
+    pupil.hold(Buttons::LEFT, 170);
+    pupil.wins();
+}
+
+#[test]
+fn a_misplaced_single_mine_ends_the_lesson() {
+    let mut pupil = Pupil::hard(WeaponKind::Mine);
+    pupil.walk_to(372);
+    pupil.fire();
+    pupil.hold(Buttons::LEFT, 170);
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
 }

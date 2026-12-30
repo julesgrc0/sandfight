@@ -8,7 +8,7 @@ use crate::time_split::TimeStage;
 use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::VehicleMotion;
-use crate::weapon::Aiming;
+use crate::weapon::{Aiming, WeaponKind};
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
 
@@ -315,9 +315,11 @@ impl Course {
     fn spent(&mut self) -> bool {
         let needs_a_shot = self
             .current()
-            .is_some_and(|step| step.tips.contains(&Tip::Fire));
+            .is_some_and(|step| step.goal == Goal::Destroy || step.tips.contains(&Tip::Fire));
         let striker = self.mission.also.unwrap_or(self.mission.weapon());
+        let trap_armed = striker == WeaponKind::Mine && !self.game.mines().is_empty();
         let idle = needs_a_shot
+            && !trap_armed
             && self.game.ammo(PUPIL, striker) == 0
             && self.game.time_split().is_none()
             && !self.game.in_motion()
@@ -450,7 +452,6 @@ fn seen(event: &GameEvent, signal: Signal, area: Option<IRect>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::weapon::WeaponKind;
 
     #[test]
     fn a_mission_keeps_its_wind_and_turn_length_from_turn_to_turn() {
