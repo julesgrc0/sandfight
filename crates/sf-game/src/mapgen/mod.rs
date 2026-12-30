@@ -118,11 +118,13 @@ impl Canvas {
         self.height
     }
 
+    #[inline(always)]
     fn index(&self, x: i32, y: i32) -> Option<usize> {
         (x >= 0 && y >= 0 && x < self.width && y < self.height)
             .then(|| y as usize * self.width as usize + x as usize)
     }
 
+    #[inline(always)]
     pub(crate) fn get(&self, x: i32, y: i32) -> Material {
         self.index(x, y)
             .map_or(Material::Bedrock, |index| self.cells[index])
@@ -134,6 +136,7 @@ impl Canvas {
         }
     }
 
+    #[inline(always)]
     pub(crate) fn is_built(&self, x: i32, y: i32) -> bool {
         self.index(x, y).is_some_and(|index| self.built[index])
     }
