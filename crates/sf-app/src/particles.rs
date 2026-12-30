@@ -1,7 +1,9 @@
 use crate::graphics::ParticleLevel;
-use sf_assets::Rgba;
+use sf_assets::{Rgba, palette_color};
 
 pub const GRAVITY: f32 = 220.0;
+const SPARK_KEYS: [char; 2] = ['m', 'z'];
+const SPARK_SPEED: f32 = 60.0;
 pub const MIN_LIFE_SECONDS: f32 = 0.35;
 pub const MAX_LIFE_SECONDS: f32 = 0.9;
 const FADE_FRACTION: f32 = 0.3;
@@ -225,6 +227,28 @@ impl Particles {
                 drag: 0.0,
                 size: 1,
             });
+        }
+    }
+
+    pub fn sparks(&mut self, at: (i32, i32), count: u32, level: ParticleLevel) {
+        let palette: Vec<Rgba> = SPARK_KEYS.into_iter().filter_map(palette_color).collect();
+        for index in 0..count {
+            let Some(&tint) = palette.get(index as usize % palette.len().max(1)) else {
+                return;
+            };
+            let grain = Grain {
+                x: at.0 as f32,
+                y: at.1 as f32,
+                vx: self.rng.between(-SPARK_SPEED, SPARK_SPEED),
+                vy: self.rng.between(-SPARK_SPEED, 0.0),
+                age: 0.0,
+                life: self.rng.between(MIN_LIFE_SECONDS, MAX_LIFE_SECONDS),
+                tint,
+                weight: 1.0,
+                drag: 0.0,
+                size: 1,
+            };
+            self.emit(grain, level);
         }
     }
 

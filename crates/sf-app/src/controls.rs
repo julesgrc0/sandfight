@@ -51,6 +51,9 @@ pub struct BattleControls {
     pending_commands: Vec<Command>,
     pad_aim: PadAim,
     reticle: Option<Reticle>,
+    touch_pointer: bool,
+    pointer_moved: bool,
+    hover: Option<IVec2>,
 }
 
 const CLICK_SLOP: f32 = 4.0;
@@ -213,6 +216,8 @@ impl BattleControls {
         self.right_press = None;
         self.menu_cursor = None;
         self.reticle = None;
+        self.pointer_moved = false;
+        self.hover = None;
         self.pad_aim = PadAim::default();
         self.choice_press = Buttons::empty();
         self.tapped = Buttons::empty();
@@ -270,6 +275,31 @@ impl BattleControls {
 
     pub fn reticle(&self) -> Option<IVec2> {
         self.reticle.map(Reticle::cell)
+    }
+
+    pub fn set_touch_pointer(&mut self, touch: bool) {
+        self.touch_pointer = touch;
+    }
+
+    pub fn hovered(&self) -> Option<IVec2> {
+        self.reticle().or(self.hover)
+    }
+
+    fn follow_pointer(&mut self, frame: &FrameInput, mouse_cell: Option<IVec2>, game: &Game) {
+        if self.touch_pointer {
+            self.pointer_moved = false;
+        } else if frame.mouse_delta != (0.0, 0.0) {
+            self.pointer_moved = true;
+        }
+        let on_hud = self.layout.as_ref().is_some_and(|layout| {
+            layout.top_bar.contains(frame.mouse) || layout.weapon_card.contains(frame.mouse)
+        });
+        self.hover = mouse_cell.filter(|cell| {
+            self.pointer_moved
+                && !self.menu_open
+                && !on_hud
+                && game.world().in_bounds(cell.x, cell.y)
+        });
     }
 
     pub fn stick_places_target(&self, game: &Game) -> bool {
@@ -348,6 +378,7 @@ impl BattleControls {
         mouse_cell: Option<IVec2>,
         game: &Game,
     ) -> TickInput {
+        self.hover = None;
         if self.watching || self.chat_open {
             self.tapped = Buttons::empty();
             return TickInput::default();
@@ -405,6 +436,7 @@ impl BattleControls {
             }
         }
         self.menu_open &= !self.menu_locked;
+        self.follow_pointer(frame, mouse_cell, game);
         self.stale &= held;
         let buttons = held - self.stale;
         for (action, button) in BUTTON_ACTIONS {
@@ -1445,6 +1477,33 @@ mod tests {
         release(&mut game, &mut controls);
         pad_cross(&mut game, &mut controls, 3);
         assert!(game.target().is_some());
+    }
+
+    #[test]
+    fn a_pointer_hovers_only_once_it_has_moved_over_the_map() {
+        let (game, mut controls) = game_with(WeaponKind::Girder);
+        controls.set_layout(hud_layout((1280, 720), 2));
+        let cell = IVec2 { x: 40, y: 20 };
+        let at = |moved: f32, mouse: (f32, f32)| FrameInput {
+            mouse,
+            mouse_delta: (moved, 0.0),
+            ..FrameInput::default()
+        };
+        let field = (640.0, 360.0);
+        controls.input(&at(0.0, field), Some(cell), &game);
+        controls.input(&at(0.0, field), Some(cell), &game);
+        assert_eq!(controls.hovered(), None);
+        controls.input(&at(3.0, field), Some(cell), &game);
+        assert_eq!(controls.hovered(), Some(cell));
+        controls.input(&at(0.0, field), Some(cell), &game);
+        assert_eq!(controls.hovered(), Some(cell));
+        controls.input(&at(1.0, field), Some(IVec2 { x: -3, y: 20 }), &game);
+        assert_eq!(controls.hovered(), None);
+        controls.input(&at(1.0, (640.0, 2.0)), Some(cell), &game);
+        assert_eq!(controls.hovered(), None);
+        controls.set_touch_pointer(true);
+        controls.input(&at(5.0, field), Some(cell), &game);
+        assert_eq!(controls.hovered(), None);
     }
 
     #[test]

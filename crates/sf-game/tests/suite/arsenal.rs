@@ -559,7 +559,7 @@ fn wall_game(map: &World, second_x: i32) -> Game {
 }
 
 fn assert_preview_is_built(mut game: Game) -> usize {
-    let mut preview = wall_preview(&game).expect("preview");
+    let mut preview = wall_preview(&game, None).expect("preview").cells;
     let before = game.world().clone();
     game.drain_events();
     game.step(&held(Buttons::FIRE));
@@ -630,7 +630,7 @@ fn the_wall_preview_goes_through_a_parked_vehicle() {
     game.spawn_vehicle(VehicleKind::Tank, IVec2 { x, y })
         .expect("vehicle");
     hold_for(&mut game, Buttons::empty(), 30);
-    let cells = wall_preview(&game).expect("preview");
+    let cells = wall_preview(&game, None).expect("preview").cells;
     assert!(
         cells
             .iter()
@@ -653,23 +653,23 @@ fn no_wall_preview_at_the_wheel() {
     assert!(step_until(&mut game, 120, |game| {
         game.vehicle_in_reach(unit).is_some()
     }));
-    assert!(wall_preview(&game).is_some());
+    assert!(wall_preview(&game, None).is_some());
     game.step(&held(Buttons::BACKFLIP));
     game.step(&idle());
     assert!(game.vehicle_of(unit).is_some());
     assert_eq!(game.selected_weapon(), WeaponKind::RockWall);
-    assert_eq!(wall_preview(&game), None);
+    assert_eq!(wall_preview(&game, None), None);
 }
 
 #[test]
 fn no_preview_without_ammo_or_with_another_weapon() {
     let mut game = wall_game(&flat_map(), 315);
-    assert!(wall_preview(&game).is_some());
+    assert!(wall_preview(&game, None).is_some());
     select(&mut game, WeaponKind::Rocket);
-    assert_eq!(wall_preview(&game), None);
+    assert_eq!(wall_preview(&game, None), None);
     select(&mut game, WeaponKind::RockWall);
     game.step(&held(Buttons::FIRE));
-    assert_eq!(wall_preview(&game), None);
+    assert_eq!(wall_preview(&game, None), None);
 
     let mut settings = duel_settings();
     settings.ammo[WeaponKind::RockWall.index()] = 1;
@@ -681,7 +681,7 @@ fn no_preview_without_ammo_or_with_another_weapon() {
     assert!(step_until(&mut game, 20_000, |game| {
         game.phase() == Phase::Action && game.active_unit() == Some(unit)
     }));
-    assert_eq!(wall_preview(&game), None);
+    assert_eq!(wall_preview(&game, None), None);
 }
 
 #[test]

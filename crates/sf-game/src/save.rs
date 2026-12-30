@@ -5,15 +5,19 @@ use crate::objects::CrateKind;
 use crate::projectile::{Load, Projectile};
 use crate::scene::MapScene;
 use crate::time_split::TimeStage;
-use crate::tuning::{MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
+use crate::tuning::{
+    GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
+    ROPE_MAX_ANCHORS,
+};
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::Vehicle;
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 13;
+const SAVE_VERSION: u8 = 14;
 const HEALTH_CRATE_CODE: u8 = 255;
+const GIRDER_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + GIRDER_UNFOLD_TICKS;
 pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
 const MAX_TICK: u64 = 1 << 48;
 const MAX_COUNTER: u32 = 1 << 20;
@@ -324,16 +328,24 @@ impl Game {
                     projectile.weapon == WeaponKind::Banana && projectile.fuse.is_none()
                 }
                 Load::Shell | Load::Bullet => projectile.fuse.is_none(),
+                Load::Girder(_) => {
+                    projectile.weapon == WeaponKind::Girder
+                        && projectile.homing.is_some()
+                        && projectile
+                            .fuse
+                            .is_some_and(|fuse| (1..=GIRDER_LAST_FUSE).contains(&fuse))
+                }
             })
     }
 
     fn homing_consistent(&self) -> bool {
         self.projectiles.iter().all(|projectile| {
             projectile.homing.is_none_or(|target| {
-                projectile.weapon == WeaponKind::HomingMissile
+                let missile = projectile.weapon == WeaponKind::HomingMissile
                     && projectile.load == Load::Weapon
-                    && projectile.fuse.is_none()
-                    && self.world.in_bounds(target.x, target.y)
+                    && projectile.fuse.is_none();
+                let girder = matches!(projectile.load, Load::Girder(_));
+                (missile || girder) && self.world.in_bounds(target.x, target.y)
             })
         })
     }
@@ -660,18 +672,33 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
         }
         None => hasher.write_u8(0),
     }
-    hasher.write_u8(projectile.load as u8);
+    write_load(hasher, projectile.load);
     if let Some(target) = projectile.homing {
         hasher.write_i32(target.x);
         hasher.write_i32(target.y);
     }
 }
 
+fn write_load(hasher: &mut StateHasher, load: Load) {
+    match load {
+        Load::Weapon => hasher.write_u8(0),
+        Load::Shard => hasher.write_u8(1),
+        Load::Shell => hasher.write_u8(2),
+        Load::Bullet => hasher.write_u8(3),
+        Load::Banana => hasher.write_u8(4),
+        Load::Girder(lean) => {
+            hasher.write_u8(5);
+            hasher.write_u8(lean as u8);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::GIRDER_LAST_FUSE;
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
-    use crate::projectile::{Load, Projectile};
+    use crate::projectile::{GirderLean, Load, Projectile};
     use crate::tuning::{
         BULLET_TICKS, CLONE_MAX_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
         ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS, TANK_TICKS_PER_CELL, VEHICLE_HP,
@@ -1183,6 +1210,43 @@ mod tests {
         game.projectiles[0].homing = Some(IVec2 { x: 3, y: 4 });
         game.projectiles[0].weapon = WeaponKind::Rocket;
         assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_girder_ball() {
+        let mut game = manned_game();
+        game.projectiles.push(Projectile {
+            weapon: WeaponKind::Girder,
+            owner: 0,
+            pos: Default::default(),
+            vel: Default::default(),
+            age: 0,
+            fuse: Some(GIRDER_LAST_FUSE),
+            load: Load::Girder(GirderLean::Flat),
+            homing: Some(IVec2 { x: 3, y: 4 }),
+        });
+        Game::load(&game.save()).expect("girder ball");
+        let changes: [fn(&mut Projectile); 7] = [
+            |ball| ball.weapon = WeaponKind::Rocket,
+            |ball| ball.homing = None,
+            |ball| ball.homing = Some(IVec2 { x: -1, y: 4 }),
+            |ball| ball.fuse = None,
+            |ball| ball.fuse = Some(0),
+            |ball| ball.fuse = Some(GIRDER_LAST_FUSE + 1),
+            |ball| ball.load = Load::Weapon,
+        ];
+        for (number, change) in changes.into_iter().enumerate() {
+            let mut changed = game.clone();
+            change(&mut changed.projectiles[0]);
+            assert_eq!(
+                Game::load(&changed.save()).err(),
+                Some(LoadError::Corrupt),
+                "{number}"
+            );
+        }
+        let mut leaning = game.clone();
+        leaning.projectiles[0].load = Load::Girder(GirderLean::Upright);
+        assert_ne!(leaning.checksum(), game.checksum());
     }
 
     #[test]

@@ -1,8 +1,9 @@
 use crate::game::{Game, Phase, aim_direction};
 use crate::path::line_walk;
+use crate::projectile::GirderLean;
 use crate::tuning::{
-    FIST_REACH, GIRDER_LENGTH, GIRDER_RANGE, GIRDER_THICKNESS, LAUNCH_OFFSET, RIFLE_RANGE,
-    UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE,
+    FIST_REACH, GIRDER_LENGTH, GIRDER_RANGE, GIRDER_THICKNESS, GIRDER_UNFOLD_TICKS, LAUNCH_OFFSET,
+    RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE,
 };
 use crate::unit::{Facing, Unit};
 use crate::vehicle::Vehicle;
@@ -119,7 +120,13 @@ pub(crate) fn wall_of(world: &World, units: &[Unit], builder: &Unit) -> Vec<IVec
     wall_cells(world, units, from, to)
 }
 
-pub fn wall_preview(game: &Game) -> Option<Vec<IVec2>> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WallPreview {
+    pub cells: Vec<IVec2>,
+    pub allowed: bool,
+}
+
+pub fn wall_preview(game: &Game, hovered: Option<IVec2>) -> Option<WallPreview> {
     if game.phase() != Phase::Action {
         return None;
     }
@@ -129,25 +136,51 @@ pub fn wall_preview(game: &Game) -> Option<Vec<IVec2>> {
         return None;
     }
     match game.selected_weapon() {
-        WeaponKind::RockWall => Some(wall_of(game.world(), game.units(), unit)),
-        WeaponKind::Girder => girder_of(game, unit, game.target()?),
+        WeaponKind::RockWall => Some(WallPreview {
+            cells: wall_of(game.world(), game.units(), unit),
+            allowed: true,
+        }),
+        WeaponKind::Girder => {
+            let target = game.target().or(hovered)?;
+            Some(match girder_of(game, unit, target) {
+                Some(cells) => WallPreview {
+                    cells,
+                    allowed: true,
+                },
+                None => WallPreview {
+                    cells: girder_bar(girder_lean(unit), target)
+                        .into_iter()
+                        .filter(|cell| game.world().in_bounds(cell.x, cell.y))
+                        .collect(),
+                    allowed: false,
+                },
+            })
+        }
         _ => None,
     }
 }
 
-pub(crate) fn girder_of(game: &Game, builder: &Unit, target: IVec2) -> Option<Vec<IVec2>> {
-    let solids = game
-        .vehicles()
+fn girder_solids(game: &Game) -> impl Iterator<Item = IRect> + '_ {
+    game.vehicles()
         .iter()
         .map(Vehicle::rect)
-        .chain(game.crates().iter().map(|supply| supply.rect()));
-    girder_cells(game.world(), game.units(), solids, builder, target)
+        .chain(game.crates().iter().map(|supply| supply.rect()))
+}
+
+pub(crate) fn girder_of(game: &Game, builder: &Unit, target: IVec2) -> Option<Vec<IVec2>> {
+    girder_cells(
+        game.world(),
+        game.units(),
+        girder_solids(game),
+        builder,
+        target,
+    )
 }
 
 pub(crate) fn girder_cells(
     world: &World,
     units: &[Unit],
-    mut solids: impl Iterator<Item = IRect>,
+    solids: impl Iterator<Item = IRect>,
     builder: &Unit,
     target: IVec2,
 ) -> Option<Vec<IVec2>> {
@@ -158,12 +191,7 @@ pub(crate) fn girder_cells(
     }
     let bar = girder_bar(girder_lean(builder), target);
     let covers = |rect: IRect| bar.iter().any(|cell| rect.contains(cell.x, cell.y));
-    let occupied = units
-        .iter()
-        .filter(|unit| unit.alive && unit.exposed())
-        .any(|unit| covers(unit.rect()))
-        || solids.any(covers);
-    if occupied {
+    if girder_obstacles(units, solids).any(covers) {
         return None;
     }
     let cells: Vec<IVec2> = bar
@@ -173,21 +201,65 @@ pub(crate) fn girder_cells(
     (!cells.is_empty()).then_some(cells)
 }
 
-fn girder_lean(builder: &Unit) -> (i32, i32) {
+fn girder_obstacles<'a>(
+    units: &'a [Unit],
+    solids: impl Iterator<Item = IRect> + 'a,
+) -> impl Iterator<Item = IRect> + 'a {
+    units
+        .iter()
+        .filter(|unit| unit.alive && unit.exposed())
+        .map(Unit::rect)
+        .chain(solids)
+}
+
+pub(crate) struct UnfoldingGirder {
+    pub(crate) lean: GirderLean,
+    pub(crate) center: IVec2,
+    pub(crate) step: u32,
+}
+
+pub(crate) fn unfolding_cells(game: &Game, girder: &UnfoldingGirder) -> Vec<IVec2> {
+    let obstacles: Vec<IRect> = girder_obstacles(game.units(), girder_solids(game)).collect();
+    let (along_x, along_y) = girder.lean.axis();
+    let squared_length = i64::from(along_x * along_x + along_y * along_y);
+    let reach = i64::from(girder.step * girder.step)
+        * i64::from(GIRDER_LENGTH * GIRDER_LENGTH)
+        * squared_length;
+    let whole = i64::from(GIRDER_UNFOLD_TICKS * GIRDER_UNFOLD_TICKS);
+    girder_bar(girder.lean, girder.center)
+        .into_iter()
+        .filter(|cell| {
+            let x = 2 * (cell.x - girder.center.x) + 1;
+            let y = 2 * (cell.y - girder.center.y) + 1;
+            let along = i64::from(x * along_x + y * along_y);
+            along * along * whole <= reach
+                && is_open_to_a_girder(game.world(), *cell)
+                && !obstacles.iter().any(|rect| rect.contains(cell.x, cell.y))
+        })
+        .collect()
+}
+
+pub(crate) fn girder_rock_cells(world: &World, lean: GirderLean, center: IVec2) -> u32 {
+    girder_bar(lean, center)
+        .into_iter()
+        .filter(|cell| {
+            world.in_bounds(cell.x, cell.y) && world.material(cell.x, cell.y) == Material::Rock
+        })
+        .count() as u32
+}
+
+pub(crate) fn girder_lean(builder: &Unit) -> GirderLean {
     let steps = (builder.aim_degrees * 2 + 45).div_euclid(90);
-    let sign = match builder.facing {
-        Facing::Right => 1,
-        Facing::Left => -1,
-    };
-    match steps {
-        0 => (1, 0),
-        1 => (sign, -1),
-        -1 => (sign, 1),
-        _ => (0, 1),
+    match (steps, builder.facing) {
+        (0, _) => GirderLean::Flat,
+        (1, Facing::Right) | (-1, Facing::Left) => GirderLean::Rising,
+        (1, Facing::Left) | (-1, Facing::Right) => GirderLean::Falling,
+        _ => GirderLean::Upright,
     }
 }
 
-fn girder_bar((along_x, along_y): (i32, i32), center: IVec2) -> Vec<IVec2> {
+fn girder_bar(lean: GirderLean, center: IVec2) -> Vec<IVec2> {
+    let (along_x, along_y) = lean.axis();
     let squared_length = along_x * along_x + along_y * along_y;
     let max_along = GIRDER_LENGTH * GIRDER_LENGTH * squared_length;
     let max_across = GIRDER_THICKNESS * GIRDER_THICKNESS * squared_length;

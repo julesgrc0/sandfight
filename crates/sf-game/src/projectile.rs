@@ -1,5 +1,6 @@
 use crate::path::line_walk;
 use crate::tuning::{
+    GIRDER_MAX_FLIGHT_TICKS, GIRDER_MIN_FLIGHT_TICKS, GIRDER_THROW_SPEED, GIRDER_UNFOLD_TICKS,
     GRAVITY, GRENADE_RESTITUTION, HOMING_FREE_TICKS, HOMING_GUIDED_TICKS, HOMING_SPEED,
     HOMING_TURN_DEGREES, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS, REST_SPEED,
     SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, WIND_ACCEL_PER_UNIT,
@@ -31,6 +32,63 @@ pub enum Load {
     Shell,
     Bullet,
     Banana,
+    Girder(GirderLean),
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum GirderLean {
+    Flat,
+    Rising,
+    Falling,
+    Upright,
+}
+
+impl GirderLean {
+    pub fn axis(self) -> (i32, i32) {
+        match self {
+            GirderLean::Flat => (1, 0),
+            GirderLean::Rising => (1, -1),
+            GirderLean::Falling => (1, 1),
+            GirderLean::Upright => (0, 1),
+        }
+    }
+}
+
+pub(crate) fn girder_ball(owner: u8, from: IVec2, target: IVec2, lean: GirderLean) -> Projectile {
+    let (dx, dy) = (target.x - from.x, target.y - from.y);
+    let distance = (i64::from(dx).pow(2) + i64::from(dy).pow(2)).isqrt() as i32;
+    let flight = ((distance / GIRDER_THROW_SPEED) as u32)
+        .clamp(GIRDER_MIN_FLIGHT_TICKS, GIRDER_MAX_FLIGHT_TICKS);
+    let steps = flight as i32;
+    let fall = GRAVITY * (steps * (steps + 1) / 2);
+    Projectile {
+        weapon: WeaponKind::Girder,
+        owner,
+        pos: FxVec2::from_ints(from.x, from.y),
+        vel: FxVec2::new(Fx::from_int(dx) / steps, (Fx::from_int(dy) - fall) / steps),
+        age: 0,
+        fuse: Some(flight + GIRDER_UNFOLD_TICKS),
+        load: Load::Girder(lean),
+        homing: Some(target),
+    }
+}
+
+fn step_girder_ball(projectile: &mut Projectile) -> ProjectileStep {
+    let remaining = projectile.fuse.map_or(0, |fuse| fuse.saturating_sub(1));
+    projectile.fuse = Some(remaining);
+    let target = projectile.homing.unwrap_or(projectile.pos.floor());
+    if remaining >= GIRDER_UNFOLD_TICKS {
+        projectile.vel.y += GRAVITY;
+        projectile.pos += projectile.vel;
+    } else {
+        projectile.pos = FxVec2::from_ints(target.x, target.y);
+        projectile.vel = FxVec2::ZERO;
+    }
+    if remaining == 0 {
+        ProjectileStep::Impact(target)
+    } else {
+        ProjectileStep::Flying
+    }
 }
 
 impl Load {
@@ -64,6 +122,9 @@ pub(crate) fn step_projectile_among(
     wind: i32,
 ) -> ProjectileStep {
     projectile.age += 1;
+    if matches!(projectile.load, Load::Girder(_)) {
+        return step_girder_ball(projectile);
+    }
     if projectile.age > PROJECTILE_MAX_TICKS {
         return ProjectileStep::Lost;
     }

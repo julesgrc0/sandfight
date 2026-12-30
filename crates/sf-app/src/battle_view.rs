@@ -1,6 +1,6 @@
 use crate::aim_guide::{
     GuideShape, PowerMarks, gauge_rects, gauge_tint, guide_dots, power_fraction, power_percent,
-    shows_crosshair, wall_strips,
+    preview_strips, ring_cells, shows_crosshair,
 };
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
@@ -39,7 +39,7 @@ use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
 use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cells,
-    held_sprite, mirrors_to_the_left, projectile_sprite, unit_sprite,
+    held_sprite, mirrors_to_the_left, projectile_frame, projectile_sprite, unit_sprite,
 };
 use crate::stack_text::StackText;
 use crate::theme::theme;
@@ -56,8 +56,8 @@ use sf_core::IVec2;
 use sf_game::{
     BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
     FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase, Season,
-    UNIT_HEIGHT, Unit, Vehicle, WalkerKind, WeaponCategory, WeaponKind, cargo_bay_row, cargo_top,
-    rope_center,
+    UNIT_HEIGHT, Unit, Vehicle, WalkerKind, WallPreview, WeaponCategory, WeaponKind, cargo_bay_row,
+    cargo_top, rope_center,
 };
 use sf_profile::Name;
 use sf_sim::{Material, RenderPalette};
@@ -72,7 +72,7 @@ mod units;
 mod weapon_menu;
 
 pub use effects::{BubbleFace, fog_shift, marker_points};
-use effects::{draw_wall_preview, fog_image};
+use effects::{draw_girder_ring, draw_wall_preview, fog_image};
 pub(crate) use flyovers::team_of;
 use flyovers::{canopy_origin, opened_rows, screen_point};
 pub use flyovers::{
@@ -207,7 +207,8 @@ pub struct WorldFrame<'a> {
     pub light: bool,
     pub seconds: f32,
     pub guide: Option<&'a GuideShape>,
-    pub wall_preview: Option<&'a [IVec2]>,
+    pub wall_preview: Option<&'a WallPreview>,
+    pub girder_ring: Option<IVec2>,
     pub reticle: Option<IVec2>,
     pub palette: &'a RenderPalette,
     pub marks: &'a PowerMarks,
@@ -574,7 +575,11 @@ impl BattleView {
             let origin = (base.0 + ahead.0, base.1 + ahead.1);
             let placement = Placement {
                 mirrored: mirrors_to_the_left(projectile),
-                ..Placement::neutral(self.animation(id, tick), origin, zoom)
+                ..Placement::neutral(
+                    projectile_frame(id, tick, self.frames(id, 0).len()),
+                    origin,
+                    zoom,
+                )
             };
             self.draw_sprite(d, id, &placement);
         }
@@ -584,8 +589,11 @@ impl BattleView {
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
         }
-        if let Some(cells) = frame.wall_preview {
-            draw_wall_preview(d, cells, frame, &to_screen);
+        if let Some(center) = frame.girder_ring {
+            draw_girder_ring(d, center, zoom, &to_screen);
+        }
+        if let Some(preview) = frame.wall_preview {
+            draw_wall_preview(d, preview, frame, &to_screen);
         }
         if shows_crosshair(frame.wall_preview) {
             self.draw_crosshair(d, game, frame.reticle, zoom, &to_screen);
