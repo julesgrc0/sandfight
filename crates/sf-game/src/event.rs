@@ -248,6 +248,10 @@ pub enum GameEvent {
         y: i32,
         building: u8,
     },
+    HuntStarted {
+        building: u8,
+        at: IVec2,
+    },
     BuildRefused {
         unit: u8,
     },
