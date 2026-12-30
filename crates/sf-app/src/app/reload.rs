@@ -110,6 +110,10 @@ impl App {
         self.screen = revival.screen;
         self.restart_screen_clock();
         self.stress_pending = false;
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        {
+            self.scene_pending = None;
+        }
         self.record_pending = Ok(None);
         true
     }

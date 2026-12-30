@@ -336,6 +336,11 @@ addToLibrary({
     return length;
   },
 
+  sf_scene_publish__sig: 'viiiii',
+  sf_scene_publish: (frame, x, y, start, done) => {
+    window.sandfightScene = { frame, x, y, start: start < 0 ? null : start, done: done !== 0 };
+  },
+
   sf_text_available__sig: 'i',
   sf_text_available: () => (window.sandfightText ? 1 : 0),
 
