@@ -81,7 +81,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                     POINT,
                 )],
                 ammo: 3,
-                others: &[walker(360, 30), walker(250, 30)],
+                others: &[walker(360, 24), walker(250, 24)],
                 ..SENTRY
             },
             Mission {

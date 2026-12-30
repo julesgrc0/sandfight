@@ -58,6 +58,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         | GameEvent::BuildingPlaced { .. }
         | GameEvent::FortRaised { .. } => Some(Sfx::Girder),
         GameEvent::BuildingFired { .. } => Some(Sfx::MachineGun),
+        GameEvent::BuildingHit { .. } => Some(Sfx::GrenadeBounce),
         GameEvent::Intercepted { .. } => Some(Sfx::ExplosionSmall),
         GameEvent::Electrified { .. } => Some(Sfx::Electric),
         GameEvent::BuildingDamaged { .. } => Some(Sfx::GrenadeBounce),

@@ -221,6 +221,14 @@ pub enum GameEvent {
         from: IVec2,
         to: IVec2,
     },
+    BuildingAimed {
+        id: u8,
+        at: IVec2,
+    },
+    BuildingHit {
+        id: u8,
+        at: IVec2,
+    },
     BuildingDamaged {
         id: u8,
         amount: i32,

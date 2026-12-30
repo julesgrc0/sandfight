@@ -1,4 +1,5 @@
 use sf_core::{Fx, FxVec2};
+use std::ops::RangeInclusive;
 
 pub const TICKS_PER_SECOND: u32 = 60;
 pub const UNIT_WIDTH: i32 = 5;
@@ -285,11 +286,14 @@ pub const BUILDING_FALL_TICKS: u64 = 2;
 pub const BUILDING_CORROSION_DAMAGE: i32 = 5;
 pub const TURRET_SIZE: (i32, i32) = (11, 12);
 pub const TURRET_HP: i32 = 60;
-pub const TURRET_ROUNDS: u16 = 80;
+pub const TURRET_ROUNDS: u16 = 20;
 pub const TURRET_RANGE: i32 = 110;
-pub const TURRET_INTERVAL_TICKS: u32 = 5;
-pub const TURRET_DAMAGE: i32 = 2;
-pub const TURRET_ALERT_TICKS: u32 = 30;
+pub const TURRET_INTERVAL_TICKS: u32 = 36;
+pub const TURRET_DAMAGE: i32 = 8;
+pub const TURRET_ALERT_TICKS: u32 = 90;
+pub const TURRET_AIM_TICKS: u32 = 42;
+pub const TURRET_SHOT_SPEED: i32 = 4;
+pub const TURRET_SHOT_TICKS: RangeInclusive<u32> = 8..=28;
 pub const TURRET_MUZZLE: (i32, i32) = (5, 3);
 pub const INTERCEPTOR_SIZE: (i32, i32) = (11, 13);
 pub const INTERCEPTOR_HP: i32 = 50;

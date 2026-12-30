@@ -381,6 +381,9 @@ mod tests {
             alert: 0,
             grounded: true,
             struck: Vec::new(),
+            aim: None,
+            charge: 0,
+            shots: Vec::new(),
         }
     }
 
