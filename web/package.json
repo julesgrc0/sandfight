@@ -24,6 +24,7 @@
 		"test:draws": "bun scripts/draw-calls.ts",
 		"test:bluetooth": "bun scripts/e2e-bluetooth.ts",
 		"compare:images": "bun scripts/compare-images.ts",
+		"shots": "bun scripts/game-shots.ts",
 		"profile:record": "bun scripts/profile-record.ts",
 		"verify": "bun run check:clean && bun run test && bun run build"
 	},

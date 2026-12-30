@@ -1,4 +1,4 @@
-use crate::building::{Building, BuildingKind, Kit};
+use crate::building::{Building, BuildingKind, Kit, Prey};
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::mapgen;
@@ -650,6 +650,26 @@ fn write_building(hasher: &mut StateHasher, building: &Building) {
     hasher.write_u32(building.struck.len() as u32);
     for &unit in &building.struck {
         hasher.write_u8(unit);
+    }
+    match building.aim {
+        Some(at) => {
+            hasher.write_u8(1);
+            hasher.write_i32(at.x);
+            hasher.write_i32(at.y);
+        }
+        None => hasher.write_u8(0),
+    }
+    hasher.write_u32(building.charge);
+    hasher.write_u32(building.shots.len() as u32);
+    for shot in &building.shots {
+        let (code, prey) = match shot.prey {
+            Prey::Unit(id) => (0, id),
+            Prey::Vehicle(id) => (1, id),
+        };
+        hasher.write_u8(code);
+        hasher.write_u8(prey);
+        hasher.write_u32(shot.ticks);
+        hasher.write_u32(shot.flight);
     }
 }
 

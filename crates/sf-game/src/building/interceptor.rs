@@ -66,12 +66,16 @@ impl Game {
             let Some(tower) = self.defence_against(projectile) else {
                 continue;
             };
+            let at = projectile.pos.floor();
             let building = &mut self.buildings[tower];
             building.charges -= 1;
+            let id = building.id;
             self.projectiles[index].hunted = Some(Hunt {
-                building: building.id,
+                building: id,
                 ticks: INTERCEPT_TICKS,
             });
+            self.events
+                .push(GameEvent::HuntStarted { building: id, at });
         }
     }
 
@@ -198,6 +202,50 @@ mod tests {
         }));
     }
 
+    fn advance(game: &mut Game) {
+        crate::projectile::step_projectile(&mut game.projectiles[0], &game.world, &game.units, 3);
+    }
+
+    #[test]
+    fn a_hunted_rocket_crawls_until_it_is_hit() {
+        let mut game = defended();
+        let mut flying = rocket(180);
+        flying.vel = FxVec2::from_ints(4, 0);
+        game.projectiles.push(flying);
+        game.step_interceptors();
+        assert!(game.events.contains(&GameEvent::HuntStarted {
+            building: 0,
+            at: IVec2 { x: 180, y: 50 }
+        }));
+        for _ in 0..INTERCEPT_TICKS {
+            advance(&mut game);
+            assert_eq!(game.projectiles[0].vel, FxVec2::from_ints(4, 0));
+            game.step_interceptors();
+        }
+        assert!(game.projectiles.is_empty());
+        assert!(game.events.contains(&GameEvent::Intercepted {
+            x: 210,
+            y: 50,
+            building: 0
+        }));
+    }
+
+    #[test]
+    fn a_freed_target_flies_on() {
+        let mut game = defended();
+        let mut flying = rocket(180);
+        flying.vel = FxVec2::from_ints(4, 0);
+        game.projectiles.push(flying);
+        game.step_interceptors();
+        advance(&mut game);
+        assert_eq!(game.projectiles[0].pos.floor().x, 181);
+        game.buildings[0].hp = 0;
+        game.wreck_buildings();
+        advance(&mut game);
+        assert!(game.projectiles[0].pos.floor().x >= 185);
+        assert!(game.projectiles[0].vel.y > sf_core::Fx::ZERO);
+    }
+
     #[test]
     fn only_heavy_projectiles_are_chased() {
         let mut game = defended();
@@ -273,13 +321,16 @@ mod tests {
         game.projectiles.push(falling);
         game.step_interceptors();
         assert_eq!(chased(&game), 1);
-        let outcome = crate::projectile::step_projectile(
-            &mut game.projectiles[0],
-            &game.world,
-            &game.units,
-            0,
-        );
-        assert!(matches!(outcome, ProjectileStep::Impact(_)));
+        let struck = (0..INTERCEPT_TICKS).any(|_| {
+            let outcome = crate::projectile::step_projectile(
+                &mut game.projectiles[0],
+                &game.world,
+                &game.units,
+                0,
+            );
+            matches!(outcome, ProjectileStep::Impact(_))
+        });
+        assert!(struck);
     }
 
     #[test]

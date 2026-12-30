@@ -33,6 +33,22 @@ pub(super) fn launch_record_plan() -> Result<Option<RecordPlan>, String> {
     Ok(None)
 }
 
+#[cfg(all(target_os = "emscripten", any(debug_assertions, feature = "profile")))]
+pub(super) fn launch_scene_request() -> Option<SceneRequest> {
+    SceneRequest::from_search(&crate::web::page_search()).unwrap_or_else(|reason| {
+        println!("{reason}");
+        None
+    })
+}
+
+#[cfg(all(
+    not(target_os = "emscripten"),
+    any(debug_assertions, feature = "profile")
+))]
+pub(super) fn launch_scene_request() -> Option<SceneRequest> {
+    None
+}
+
 #[cfg(not(target_os = "emscripten"))]
 pub(super) fn timed<T>(_rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     let start = std::time::Instant::now();

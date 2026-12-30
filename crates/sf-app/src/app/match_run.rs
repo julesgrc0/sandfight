@@ -213,6 +213,22 @@ impl App {
         self.new_run(seats, skins, settings, Some(build), None, 0);
     }
 
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    pub(super) fn start_showcase(&mut self, request: SceneRequest) {
+        let local = LocalMatch::showcase(request);
+        let settings = local.game().settings().clone();
+        let seats = local.seats().to_vec();
+        let skins = resolved_skins(&self.seat_skins(seats.len()));
+        let source = MatchSource::Local(Box::new(local));
+        self.new_run(seats, skins, settings, None, Some(source), 0);
+        let screen = screen_size(&self.rl);
+        if let Some(run) = self.run.as_mut() {
+            run.enter_battle(screen);
+        }
+        self.screen = Screen::Battle;
+        self.restart_screen_clock();
+    }
+
     pub(super) fn start_playground(&mut self) {
         self.end_playground();
         let mut setup = LocalSetup::new();
