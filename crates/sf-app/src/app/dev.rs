@@ -289,6 +289,7 @@ impl App {
         } else {
             let mut back = false;
             for event in events {
+                self.dev.brain_view.notice = "";
                 match event {
                     BrainEvent::Save => {
                         self.dev.save_brains(&assets);

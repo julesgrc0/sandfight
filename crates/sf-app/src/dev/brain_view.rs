@@ -6,8 +6,8 @@ use crate::dev::brain_editor::{BrainEditor, EditorNode};
 use crate::dev::brain_input::{Added, BrainEvent, BrainView, Drag, Tab};
 use crate::dev::brain_layout::{
     Area, BrainLayout, Camera, FONT_UNITS, Link, Outlet, PANEL_WIDTH, Panels, Point, Shape,
-    TextLine, area_of, block_size, block_text, brain_layout, code_badge, faulty_block, row_height,
-    shape,
+    TextLine, area_of, block_size, block_text, brain_layout, code_badge, faulty_block, pixel_size,
+    row_height, shape,
 };
 use crate::dev::brain_panel::{Row, Sheet, Width, apply, block_sheet, character_sheet};
 use crate::dev::brain_text;
@@ -187,7 +187,8 @@ impl Canvas<'_> {
     }
 
     fn line(&self, d: &mut impl RaylibDraw, line: &TextLine) {
-        let size = line.size * self.unit();
+        let measured = self.ui.text_width_sized(&line.text, FONT_UNITS);
+        let size = pixel_size(line, self.unit(), measured);
         let width = self.ui.text_width_sized(&line.text, size);
         let center = self.point(line.center);
         let tint = if line.dim {
@@ -227,7 +228,7 @@ impl Canvas<'_> {
                     text: text.to_string(),
                     center: place,
                     size: 9.0,
-                    width: 0.0,
+                    width: 24.0,
                     dim: false,
                     whole: true,
                 },

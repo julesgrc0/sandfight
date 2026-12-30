@@ -632,6 +632,15 @@ pub fn code_badge(node: &EditorNode) -> CodeBadge {
     }
 }
 
+pub fn pixel_size(line: &TextLine, unit: f32, measured: f32) -> f32 {
+    let wanted = line.size * unit;
+    if wanted < FONT_UNITS && measured <= line.width * unit {
+        FONT_UNITS
+    } else {
+        wanted
+    }
+}
+
 pub fn units_wide(measured: i32, size: f32) -> f32 {
     measured as f32 * size / FONT_UNITS
 }
@@ -949,6 +958,21 @@ mod tests {
                 assert!(line.whole, "{block:?} {}", line.text);
             }
         }
+    }
+
+    #[test]
+    fn small_text_keeps_the_native_font_size_when_it_fits() {
+        let line = TextLine {
+            text: "bot.rs".to_string(),
+            center: (0.0, 0.0),
+            size: 8.0,
+            width: 100.0,
+            dim: true,
+            whole: true,
+        };
+        assert_eq!(pixel_size(&line, 1.0, 40.0), FONT_UNITS);
+        assert_eq!(pixel_size(&line, 2.0, 40.0), 16.0);
+        assert_eq!(pixel_size(&line, 0.5, 80.0), 4.0);
     }
 
     #[test]
