@@ -588,7 +588,7 @@ impl UiResources {
         if self.text_width(tr("Tutoriel"), scale) <= layout.title.w {
             self.draw_title_plate(d, tr("Tutoriel"), &layout.title, scale, theme().accent);
         }
-        self.draw_count(d, &layout.count, view.progress.page_count(), scale);
+        self.draw_count(d, &layout.count, view.progress.star_count(), scale);
         let suggested = match view.progress.suggested() {
             Some((Subject::Weapon(weapon), _)) => weapon.category(),
             _ => WeaponCategory::Shots,

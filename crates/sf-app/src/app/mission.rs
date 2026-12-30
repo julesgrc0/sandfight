@@ -257,7 +257,8 @@ impl App {
             }
             if won {
                 let subject = course.mission().subject;
-                self.settings.tutorial.finish(subject, course.level());
+                let tutorial = &mut self.settings.tutorial;
+                tutorial.finish(subject, course.level(), course.stars());
                 self.save_settings();
             }
         }
@@ -356,10 +357,13 @@ impl App {
                 let next = self.settings.tutorial.next_level(subject, level);
                 ScreenEvent::StartMission(subject, next.unwrap_or(level))
             }
-            EndAction::Next => {
-                let (next, step) = self.settings.tutorial.next_after(subject, level);
-                ScreenEvent::StartMission(next, step)
-            }
+            EndAction::Next => self
+                .settings
+                .tutorial
+                .next_after(subject, level)
+                .map_or(ScreenEvent::Back, |(next, step)| {
+                    ScreenEvent::StartMission(next, step)
+                }),
             EndAction::Replay => ScreenEvent::StartMission(subject, level),
             EndAction::List | EndAction::Experiment => ScreenEvent::Back,
         }

@@ -5,7 +5,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sf_assets::Icon;
 use sf_assets::Team;
 use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
-use sf_game::tutorial::{Defeat, Goal, Lesson, Level, Outcome, Role, Signal, Step, Subject};
+use sf_game::tutorial::{
+    Defeat, Goal, Lesson, Level, MAX_STARS, Outcome, Role, Signal, Step, Subject,
+};
 use sf_game::{VehicleKind, WeaponCategory, WeaponKind};
 use sf_lang::{fill, tr};
 use sf_sim::Material;
@@ -32,7 +34,7 @@ const GUIDE_SKIN: Skin = Skin {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "StoredProgress")]
 pub struct TutorialProgress {
-    levels: Vec<(Subject, Level)>,
+    stars: Vec<(Subject, Level, u8)>,
     elements: Vec<Material>,
 }
 
@@ -44,17 +46,25 @@ struct StoredProgress {
     #[serde(deserialize_with = "known")]
     levels: Vec<(Subject, Level)>,
     #[serde(deserialize_with = "known")]
+    stars: Vec<(Subject, Level, i64)>,
+    #[serde(deserialize_with = "known")]
     elements: Vec<Material>,
 }
 
 impl From<StoredProgress> for TutorialProgress {
     fn from(stored: StoredProgress) -> TutorialProgress {
         let mut progress = TutorialProgress {
-            levels: stored.levels,
+            stars: Vec::new(),
             elements: stored.elements,
         };
-        for weapon in stored.weapons {
-            progress.finish(Subject::Weapon(weapon), Level::Easy);
+        let weapons = stored.weapons.into_iter();
+        let easy = weapons.map(|weapon| (Subject::Weapon(weapon), Level::Easy));
+        for (subject, level) in easy.chain(stored.levels) {
+            progress.finish(subject, level, 1);
+        }
+        for (subject, level, stars) in stored.stars {
+            let stars = stars.clamp(1, i64::from(MAX_STARS)) as u8;
+            progress.finish(subject, level, stars);
         }
         progress
     }
@@ -107,14 +117,37 @@ pub fn mission_status(level: Level, ammo: Option<u8>, turns: Option<u8>) -> Stri
 }
 
 impl TutorialProgress {
-    pub fn finish(&mut self, subject: Subject, level: Level) {
-        if !self.is_done(subject, level) {
-            self.levels.push((subject, level));
+    pub fn finish(&mut self, subject: Subject, level: Level, stars: u8) {
+        let stars = stars.min(MAX_STARS);
+        let known = self
+            .stars
+            .iter_mut()
+            .find(|entry| (entry.0, entry.1) == (subject, level));
+        match known {
+            Some(entry) => entry.2 = entry.2.max(stars),
+            None if stars > 0 => self.stars.push((subject, level, stars)),
+            None => {}
         }
     }
 
+    pub fn stars(&self, subject: Subject, level: Level) -> u8 {
+        self.stars
+            .iter()
+            .find(|entry| (entry.0, entry.1) == (subject, level))
+            .map_or(0, |entry| entry.2)
+    }
+
     pub fn is_done(&self, subject: Subject, level: Level) -> bool {
-        self.levels.contains(&(subject, level))
+        self.stars(subject, level) > 0
+    }
+
+    pub fn is_open(&self, subject: Subject, level: Level) -> bool {
+        let before = Level::ALL[..level as usize].last();
+        before.is_none_or(|&before| self.is_done(subject, before))
+    }
+
+    fn awaits(&self, subject: Subject, level: Level) -> bool {
+        self.is_open(subject, level) && !self.is_done(subject, level)
     }
 
     pub fn done_levels(&self, subject: Subject) -> usize {
@@ -145,10 +178,13 @@ impl TutorialProgress {
         self.levels_among(weapons.map(Subject::Weapon))
     }
 
-    pub fn page_count(&self) -> (usize, usize) {
+    pub fn star_count(&self) -> (usize, usize) {
+        let earned: usize = subjects()
+            .flat_map(|subject| Level::ALL.map(|level| usize::from(self.stars(subject, level))))
+            .sum();
         (
-            self.levels_done() + self.lessons_done(),
-            level_total() + lessons(),
+            earned + self.lessons_done(),
+            level_total() * usize::from(MAX_STARS) + lessons(),
         )
     }
 
@@ -156,23 +192,21 @@ impl TutorialProgress {
         Level::ALL
             .into_iter()
             .flat_map(|level| subjects().map(move |subject| (subject, level)))
-            .find(|&(subject, level)| !self.is_done(subject, level))
+            .find(|&(subject, level)| self.awaits(subject, level))
     }
 
     pub fn suggested_level(&self, subject: Subject) -> Level {
         Level::ALL
             .into_iter()
-            .find(|level| !self.is_done(subject, *level))
+            .find(|&level| self.awaits(subject, level))
             .unwrap_or(Level::Easy)
     }
 
     pub fn next_level(&self, subject: Subject, level: Level) -> Option<Level> {
         Level::ALL
-            .into_iter()
-            .cycle()
-            .skip(level as usize + 1)
-            .take(Level::ALL.len() - 1)
-            .find(|next| !self.is_done(subject, *next))
+            .get(level as usize + 1)
+            .copied()
+            .filter(|&next| self.awaits(subject, next))
     }
 
     pub fn finish_lesson(&mut self, element: Material) {
@@ -205,20 +239,18 @@ impl TutorialProgress {
             .unwrap_or(page[(slot + 1) % page.len()])
     }
 
-    pub fn next_after(&self, subject: Subject, level: Level) -> (Subject, Level) {
+    pub fn next_after(&self, subject: Subject, level: Level) -> Option<(Subject, Level)> {
+        if let Some(next) = self.next_level(subject, level) {
+            return Some((subject, next));
+        }
         let page: Vec<Subject> = subjects().collect();
         let slot = page.iter().position(|other| *other == subject).unwrap_or(0);
-        Level::ALL
-            .into_iter()
+        page.iter()
             .cycle()
-            .skip(level as usize)
-            .take(Level::ALL.len())
-            .flat_map(|tried| {
-                let around = page.iter().cycle().skip(slot + 1).take(page.len());
-                around.map(move |&other| (other, tried))
-            })
-            .find(|&next| next != (subject, level) && !self.is_done(next.0, next.1))
-            .unwrap_or((page[(slot + 1) % page.len()], level))
+            .skip(slot + 1)
+            .take(page.len())
+            .flat_map(|&other| Level::ALL.map(|level| (other, level)))
+            .find(|&next| next != (subject, level) && self.awaits(next.0, next.1))
     }
 }
 
@@ -443,33 +475,43 @@ mod tests {
     }
 
     #[test]
-    fn levels_are_counted_by_category_and_over_the_whole_page() {
+    fn stars_are_counted_over_the_whole_page() {
         let mut progress = TutorialProgress::default();
-        assert_eq!(progress.page_count(), (0, 124));
-        progress.finish(weapon(WeaponKind::Rocket), Level::Easy);
-        progress.finish(weapon(WeaponKind::Rocket), Level::Hard);
-        progress.finish(Subject::Vehicle(VehicleKind::Tank), Level::Medium);
+        assert_eq!(progress.star_count(), (0, 352));
+        progress.finish(weapon(WeaponKind::Rocket), Level::Easy, 3);
+        progress.finish(weapon(WeaponKind::Rocket), Level::Medium, 1);
+        progress.finish(Subject::Vehicle(VehicleKind::Tank), Level::Easy, 2);
         progress.finish_lesson(Material::Sand);
-        assert_eq!(progress.weapon_levels_done(), 2);
-        assert_eq!(progress.vehicle_levels_done(), 1);
-        assert_eq!(progress.levels_done_in(WeaponCategory::Shots), 2);
-        assert_eq!(progress.levels_done(), 3);
-        assert_eq!(progress.page_count(), (4, 124));
+        assert_eq!(progress.star_count(), (7, 352));
     }
 
     #[test]
-    fn the_next_level_of_a_subject_is_offered_while_one_is_left() {
+    fn the_best_number_of_stars_is_kept() {
         let mut progress = TutorialProgress::default();
-        let tank = Subject::Vehicle(VehicleKind::Tank);
-        assert_eq!(progress.suggested_level(tank), Level::Easy);
-        progress.finish(tank, Level::Medium);
-        assert_eq!(progress.next_level(tank, Level::Medium), Some(Level::Hard));
-        progress.finish(tank, Level::Hard);
-        assert_eq!(progress.next_level(tank, Level::Hard), Some(Level::Easy));
-        assert_eq!(progress.suggested_level(tank), Level::Easy);
-        progress.finish(tank, Level::Easy);
-        assert_eq!(progress.next_level(tank, Level::Easy), None);
-        assert_eq!(progress.suggested_level(tank), Level::Easy);
+        let rocket = weapon(WeaponKind::Rocket);
+        assert_eq!(progress.stars(rocket, Level::Easy), 0);
+        progress.finish(rocket, Level::Easy, 2);
+        progress.finish(rocket, Level::Easy, 1);
+        assert_eq!(progress.stars(rocket, Level::Easy), 2);
+        progress.finish(rocket, Level::Easy, 9);
+        assert_eq!(progress.stars(rocket, Level::Easy), 3);
+        progress.finish(rocket, Level::Medium, 0);
+        assert_eq!(progress.stars(rocket, Level::Medium), 0);
+        assert_eq!(progress.levels_done(), 1);
+    }
+
+    #[test]
+    fn a_star_opens_the_next_level_of_the_same_subject() {
+        let mut progress = TutorialProgress::default();
+        let rocket = weapon(WeaponKind::Rocket);
+        let open =
+            |progress: &TutorialProgress| Level::ALL.map(|level| progress.is_open(rocket, level));
+        assert_eq!(open(&progress), [true, false, false]);
+        progress.finish(rocket, Level::Easy, 1);
+        assert_eq!(open(&progress), [true, true, false]);
+        progress.finish(rocket, Level::Medium, 1);
+        assert_eq!(open(&progress), [true, true, true]);
+        assert!(!progress.is_open(weapon(WeaponKind::Mine), Level::Medium));
     }
 
     #[test]
@@ -490,33 +532,33 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_mission_counts_once() {
-        let mut progress = TutorialProgress::default();
-        assert_eq!(progress.levels_done(), 0);
-        let rocket = weapon(WeaponKind::Rocket);
-        progress.finish(rocket, Level::Easy);
-        progress.finish(rocket, Level::Easy);
-        assert!(progress.is_done(rocket, Level::Easy));
-        assert!(!progress.is_done(rocket, Level::Medium));
-        progress.finish(rocket, Level::Hard);
-        assert_eq!(progress.done_levels(rocket), 2);
-        assert_eq!(progress.levels_done(), 2);
-        assert_eq!(progress.levels_done_in(WeaponCategory::Shots), 2);
-        assert_eq!(progress.levels_done_in(WeaponCategory::Tools), 0);
-    }
-
-    #[test]
-    fn old_weapons_become_easy_and_levels_survive_unknown_entries() {
+    fn both_old_formats_give_one_star_and_lose_nothing() {
         let read = |text: &str| serde_json::from_str::<TutorialProgress>(text).unwrap();
         let progress = read(
             r#"{"weapons":["Rocket"],"elements":["Sand"],"levels":[[{"Weapon":"Rocket"},"Easy"],[{"Weapon":"Laser"},"Easy"],[{"Vehicle":"Tank"},"Hard"],7]}"#,
         );
-        assert_eq!(progress.done_levels(weapon(WeaponKind::Rocket)), 1);
-        assert!(progress.is_done(Subject::Vehicle(VehicleKind::Tank), Level::Hard));
+        assert_eq!(progress.stars(weapon(WeaponKind::Rocket), Level::Easy), 1);
+        assert_eq!(
+            progress.stars(Subject::Vehicle(VehicleKind::Tank), Level::Hard),
+            1
+        );
+        assert_eq!(progress.levels_done(), 2);
         assert_eq!(progress.lessons_done(), 1);
         let written = serde_json::to_string(&progress).unwrap();
-        assert!(!written.contains("weapons"));
+        assert!(!written.contains("weapons") && !written.contains("levels"));
         assert_eq!(read(&written), progress);
+    }
+
+    #[test]
+    fn saved_stars_are_brought_back_between_one_and_three() {
+        let read = |text: &str| serde_json::from_str::<TutorialProgress>(text).unwrap();
+        let progress = read(
+            r#"{"stars":[[{"Weapon":"Rocket"},"Easy",0],[{"Weapon":"Mine"},"Easy",40],[{"Weapon":"Laser"},"Easy",2],[{"Weapon":"Bat"},"Easy","x"],[{"Weapon":"Fist"},"Easy",2]]}"#,
+        );
+        assert_eq!(progress.stars(weapon(WeaponKind::Rocket), Level::Easy), 1);
+        assert_eq!(progress.stars(weapon(WeaponKind::Mine), Level::Easy), 3);
+        assert_eq!(progress.stars(weapon(WeaponKind::Fist), Level::Easy), 2);
+        assert_eq!(progress.levels_done(), 3);
     }
 
     #[test]
@@ -526,12 +568,12 @@ mod tests {
         assert_eq!(page.len(), MISSIONS + 2);
         assert_eq!(progress.suggested(), Some((page[0], Level::Easy)));
         for subject in &page[..3] {
-            progress.finish(*subject, Level::Easy);
+            progress.finish(*subject, Level::Easy, 1);
         }
         assert_eq!(progress.suggested(), Some((page[3], Level::Easy)));
         for level in Level::ALL {
             for subject in &page {
-                progress.finish(*subject, level);
+                progress.finish(*subject, level, 1);
             }
             let next = Level::ALL.get(level as usize + 1);
             assert_eq!(progress.suggested(), next.map(|&level| (page[0], level)));
@@ -539,27 +581,72 @@ mod tests {
     }
 
     #[test]
-    fn the_next_mission_skips_the_finished_ones_and_wraps() {
+    fn a_won_level_leads_to_the_next_level_of_its_subject() {
+        let mut progress = TutorialProgress::default();
+        let page: Vec<Subject> = subjects().collect();
+        progress.finish(page[0], Level::Easy, 1);
+        assert_eq!(
+            progress.next_after(page[0], Level::Easy),
+            Some((page[0], Level::Medium))
+        );
+        progress.finish(page[0], Level::Medium, 1);
+        assert_eq!(
+            progress.next_after(page[0], Level::Easy),
+            Some((page[1], Level::Easy))
+        );
+    }
+
+    #[test]
+    fn the_following_subjects_are_tried_in_page_order_and_wrap() {
         let mut progress = TutorialProgress::default();
         let page: Vec<Subject> = subjects().collect();
         let last = page.len() - 1;
-        let after =
-            |progress: &TutorialProgress, slot: usize| progress.next_after(page[slot], Level::Easy);
-        assert_eq!(after(&progress, 0), (page[1], Level::Easy));
-        progress.finish(page[1], Level::Easy);
-        assert_eq!(after(&progress, 0), (page[2], Level::Easy));
-        assert_eq!(after(&progress, last), (page[0], Level::Easy));
-        for subject in &page {
-            progress.finish(*subject, Level::Easy);
-        }
-        assert_eq!(after(&progress, 4), (page[5], Level::Medium));
+        assert_eq!(
+            progress.next_after(page[0], Level::Easy),
+            Some((page[1], Level::Easy))
+        );
+        assert_eq!(
+            progress.next_after(page[0], Level::Hard),
+            Some((page[1], Level::Easy))
+        );
+        progress.finish(page[1], Level::Easy, 3);
+        assert_eq!(
+            progress.next_after(page[0], Level::Easy),
+            Some((page[1], Level::Medium))
+        );
+        assert_eq!(
+            progress.next_after(page[last], Level::Easy),
+            Some((page[0], Level::Easy))
+        );
+    }
+
+    #[test]
+    fn nothing_follows_once_every_level_has_a_star() {
+        let mut progress = TutorialProgress::default();
+        let page: Vec<Subject> = subjects().collect();
         for level in Level::ALL {
             for subject in &page {
-                progress.finish(*subject, level);
+                progress.finish(*subject, level, 1);
             }
         }
-        assert_eq!(after(&progress, 4), (page[5], Level::Easy));
-        assert_eq!(after(&progress, last), (page[0], Level::Easy));
+        assert_eq!(progress.suggested(), None);
+        assert_eq!(progress.next_after(page[4], Level::Easy), None);
+        let mut one_left = TutorialProgress::default();
+        for level in Level::ALL {
+            for subject in &page {
+                if (*subject, level) != (page[2], Level::Hard) {
+                    one_left.finish(*subject, level, 1);
+                }
+            }
+        }
+        assert_eq!(
+            one_left.next_after(page[4], Level::Easy),
+            Some((page[2], Level::Hard))
+        );
+        assert_eq!(
+            one_left.next_after(page[2], Level::Medium),
+            Some((page[2], Level::Hard))
+        );
     }
 
     #[test]
@@ -628,8 +715,8 @@ mod tests {
     fn unknown_weapons_in_a_saved_file_are_dropped() {
         let read = |text: &str| serde_json::from_str::<TutorialProgress>(text).unwrap();
         let progress = read(r#"{"weapons":["Rocket","Laser",3,"Mine"]}"#);
-        assert!(progress.is_done(weapon(WeaponKind::Rocket), Level::Easy));
-        assert!(progress.is_done(weapon(WeaponKind::Mine), Level::Easy));
+        assert_eq!(progress.stars(weapon(WeaponKind::Rocket), Level::Easy), 1);
+        assert_eq!(progress.stars(weapon(WeaponKind::Mine), Level::Easy), 1);
         assert_eq!(progress.levels_done(), 2);
         assert_eq!(read(r#"{"weapons":7}"#), TutorialProgress::default());
         assert_eq!(read("{}"), TutorialProgress::default());

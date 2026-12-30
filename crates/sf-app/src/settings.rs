@@ -376,7 +376,7 @@ mod tests {
         let mut settings = Settings::default();
         let drill = sf_game::tutorial::Subject::Weapon(sf_game::WeaponKind::Drill);
         let easy = sf_game::tutorial::Level::Easy;
-        settings.tutorial.finish(drill, easy);
+        settings.tutorial.finish(drill, easy, 1);
         let loaded = Settings::parse(&settings.to_json()).unwrap();
         assert!(loaded.tutorial.is_done(drill, easy));
         assert_eq!(loaded.tutorial.levels_done(), 1);
