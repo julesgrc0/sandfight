@@ -444,7 +444,7 @@ mod tests {
     #[test]
     fn levels_are_counted_by_category_and_over_the_whole_page() {
         let mut progress = TutorialProgress::default();
-        assert_eq!(progress.page_count(), (0, 109));
+        assert_eq!(progress.page_count(), (0, 115));
         progress.finish(weapon(WeaponKind::Rocket), Level::Easy);
         progress.finish(weapon(WeaponKind::Rocket), Level::Hard);
         progress.finish(Subject::Vehicle(VehicleKind::Tank), Level::Medium);
@@ -453,7 +453,7 @@ mod tests {
         assert_eq!(progress.vehicle_levels_done(), 1);
         assert_eq!(progress.levels_done_in(WeaponCategory::Shots), 2);
         assert_eq!(progress.levels_done(), 3);
-        assert_eq!(progress.page_count(), (4, 109));
+        assert_eq!(progress.page_count(), (4, 115));
     }
 
     #[test]
@@ -576,7 +576,7 @@ mod tests {
             [content.primary, content.others[0], content.others[1]].map(|button| button.action)
         };
         let level = end_content(Outcome::Won, 7, true, "Tir en cloche");
-        assert_eq!(level.note, "7 / 99 missions");
+        assert_eq!(level.note, "7 / 105 missions");
         assert_eq!(level.primary.label, "Niveau suivant");
         assert_eq!(
             actions(&level),

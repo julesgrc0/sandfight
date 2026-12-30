@@ -132,7 +132,10 @@ pub struct GameSettings {
     pub build_budget: Option<u32>,
     pub sudden_death_turn: Option<u32>,
     pub materials: Vec<Material>,
-    #[serde(deserialize_with = "ammo_table")]
+    #[serde(
+        serialize_with = "crate::per_weapon::serialize",
+        deserialize_with = "ammo_table"
+    )]
     pub ammo: [i8; WeaponKind::COUNT],
 }
 
@@ -148,7 +151,7 @@ fn ammo_table<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<[i8; WeaponKind::COUNT], D::Error> {
     if !deserializer.is_human_readable() {
-        return Deserialize::deserialize(deserializer);
+        return crate::per_weapon::deserialize(deserializer);
     }
     let listed = Vec::<i8>::deserialize(deserializer)?;
     let mut ammo = default_ammo();

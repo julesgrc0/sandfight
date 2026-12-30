@@ -2,12 +2,13 @@ use super::*;
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use sf_core::IVec2;
-use sf_game::tuning::GIRDER_LENGTH;
+use sf_game::tuning::{FORT_LIFT, FORT_WIDTH, GIRDER_LENGTH};
 use sf_game::{Load, WeaponKind};
 use sf_lang::tr;
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
 const BUILDING_DUST_RADIUS: i32 = 4;
+const FORT_DUST_REACH: i32 = FORT_WIDTH / 2;
 const HEAVY_BULLET_STRENGTH: f32 = 1.0;
 const LIGHT_BULLET_STRENGTH: f32 = 0.4;
 const GIRDER_STRAIGHT_REACH: i32 = GIRDER_LENGTH / 2;
@@ -153,6 +154,28 @@ pub(in crate::app) fn apply_event(
                 &DUST_COLORS,
                 graphics.particles,
             );
+        }
+        GameEvent::StairsUnfolded { x, y } => {
+            sinks.particles.burst(
+                (x, y),
+                BUILDING_DUST_RADIUS,
+                &DUST_COLORS,
+                graphics.particles,
+            );
+        }
+        GameEvent::FortRaised { unit } => {
+            if let Some(builder) = game.units().get(usize::from(unit)) {
+                let rect = builder.rect();
+                let x = builder.center().x;
+                for side in [-FORT_DUST_REACH, FORT_DUST_REACH] {
+                    sinks.particles.burst(
+                        (x + side, rect.max_y + FORT_LIFT),
+                        BUILDING_DUST_RADIUS,
+                        &DUST_COLORS,
+                        graphics.particles,
+                    );
+                }
+            }
         }
         GameEvent::BuildingDestroyed { x, y, .. } => {
             sinks.particles.burst(

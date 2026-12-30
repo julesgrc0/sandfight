@@ -16,14 +16,14 @@ const SITE: IVec2 = IVec2 {
 };
 const TURRET: WeaponKind = WeaponKind::Turret;
 
-fn command(command: Command) -> TickInput {
+pub(crate) fn command(command: Command) -> TickInput {
     TickInput {
         buttons: Buttons::empty(),
         commands: vec![command],
     }
 }
 
-fn game_on(map: &World, spawns: &[i32]) -> Game {
+pub(crate) fn game_on(map: &World, spawns: &[i32]) -> Game {
     let settings = GameSettings {
         units_per_player: 1,
         crates: CrateRate::Off,
@@ -45,7 +45,7 @@ fn built_game(spawns: &[i32]) -> Game {
     game
 }
 
-fn turn_of(game: &mut Game, unit: u8) {
+pub(crate) fn turn_of(game: &mut Game, unit: u8) {
     for _ in 0..8000 {
         if game.phase() == Phase::Action && game.active_unit() == Some(unit) {
             return;
@@ -66,7 +66,7 @@ fn build(game: &mut Game, site: IVec2) {
     game.step(&idle());
 }
 
-fn settle(game: &mut Game) {
+pub(crate) fn settle(game: &mut Game) {
     assert!(step_until(game, 2000, |game| game.projectiles().is_empty()
         && game.buildings().iter().all(|building| building.grounded)));
 }

@@ -171,6 +171,26 @@ pub fn wall_preview(game: &Game, hovered: Option<IVec2>) -> Option<WallPreview> 
                 },
             })
         }
+        WeaponKind::Stairs => {
+            let target = game.target().or(hovered)?;
+            Some(match game.stairs_of(unit, target) {
+                Some(cells) => WallPreview {
+                    cells,
+                    allowed: true,
+                },
+                None => WallPreview {
+                    cells: game.stair_outline(unit, target),
+                    allowed: false,
+                },
+            })
+        }
+        WeaponKind::Fort => {
+            let plan = game.fort_plan(unit);
+            Some(WallPreview {
+                cells: plan.cells.into_iter().map(|(cell, _)| cell).collect(),
+                allowed: plan.allowed,
+            })
+        }
         weapon => {
             let Behavior::Build(kind) = weapon.behavior() else {
                 return None;

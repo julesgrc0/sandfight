@@ -127,6 +127,8 @@ pub enum SpriteId {
     WeaponHomingMissile,
     WeaponGrenadeLauncher,
     WeaponTurret,
+    WeaponStairs,
+    WeaponFort,
     CardRocket,
     CardGrenade,
     CardRifle,
@@ -158,6 +160,8 @@ pub enum SpriteId {
     CardHomingMissile,
     CardGrenadeLauncher,
     CardTurret,
+    CardStairs,
+    CardFort,
     ProjRocket,
     ProjMissile,
     ProjDynamiteLit,
@@ -288,11 +292,13 @@ pub enum SpriteId {
     HeldHomingMissile,
     HeldGrenadeLauncher,
     HeldTurret,
+    HeldStairs,
+    HeldFort,
     BuildingTurret,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 201] = [
+    pub const ALL: [SpriteId; 207] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -332,6 +338,8 @@ impl SpriteId {
         SpriteId::WeaponHomingMissile,
         SpriteId::WeaponGrenadeLauncher,
         SpriteId::WeaponTurret,
+        SpriteId::WeaponStairs,
+        SpriteId::WeaponFort,
         SpriteId::CardRocket,
         SpriteId::CardGrenade,
         SpriteId::CardRifle,
@@ -363,6 +371,8 @@ impl SpriteId {
         SpriteId::CardHomingMissile,
         SpriteId::CardGrenadeLauncher,
         SpriteId::CardTurret,
+        SpriteId::CardStairs,
+        SpriteId::CardFort,
         SpriteId::ProjRocket,
         SpriteId::ProjMissile,
         SpriteId::ProjDynamiteLit,
@@ -493,6 +503,8 @@ impl SpriteId {
         SpriteId::HeldHomingMissile,
         SpriteId::HeldGrenadeLauncher,
         SpriteId::HeldTurret,
+        SpriteId::HeldStairs,
+        SpriteId::HeldFort,
         SpriteId::BuildingTurret,
     ];
 
@@ -558,6 +570,8 @@ impl SpriteId {
             SpriteId::WeaponHomingMissile => "weapon_homing_missile",
             SpriteId::WeaponGrenadeLauncher => "weapon_grenade_launcher",
             SpriteId::WeaponTurret => "weapon_turret",
+            SpriteId::WeaponStairs => "weapon_stairs",
+            SpriteId::WeaponFort => "weapon_fort",
             SpriteId::CardRocket => "card_rocket",
             SpriteId::CardGrenade => "card_grenade",
             SpriteId::CardRifle => "card_rifle",
@@ -589,6 +603,8 @@ impl SpriteId {
             SpriteId::CardHomingMissile => "card_homing_missile",
             SpriteId::CardGrenadeLauncher => "card_grenade_launcher",
             SpriteId::CardTurret => "card_turret",
+            SpriteId::CardStairs => "card_stairs",
+            SpriteId::CardFort => "card_fort",
             SpriteId::ProjRocket => "proj_rocket",
             SpriteId::ProjMissile => "proj_missile",
             SpriteId::ProjDynamiteLit => "proj_dynamite_lit",
@@ -706,6 +722,8 @@ impl SpriteId {
             SpriteId::HeldHomingMissile => "held_homing_missile",
             SpriteId::HeldGrenadeLauncher => "held_grenade_launcher",
             SpriteId::HeldTurret => "held_turret",
+            SpriteId::HeldStairs => "held_stairs",
+            SpriteId::HeldFort => "held_fort",
             SpriteId::BuildingTurret => "building_turret",
         }
     }

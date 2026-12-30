@@ -4,6 +4,7 @@ use sf_assets::Rgba;
 use sf_core::IVec2;
 #[cfg(test)]
 use sf_game::tuning::GIRDER_RANGE;
+use sf_game::tuning::STAIRS_RANGE;
 use sf_game::{
     AimGuide, Aiming, BUILD_RANGE, Behavior, CRATE_AMMO, CRATE_HEAL, CrateKind, Game, POWER_TICKS,
     Phase, Trajectory, VehicleKind, WallPreview, WeaponKind, aim_trajectory, sight_line,
@@ -159,7 +160,10 @@ impl WallKey {
     fn of(game: &Game, hovered: Option<IVec2>) -> Option<WallKey> {
         let weapon = game.selected_weapon();
         let previewed = matches!(weapon, WeaponKind::RockWall | WeaponKind::Girder)
-            || matches!(weapon.behavior(), Behavior::Build(_));
+            || matches!(
+                weapon.behavior(),
+                Behavior::Build(_) | Behavior::Stairs | Behavior::Fort
+            );
         if !previewed {
             return None;
         }
@@ -230,8 +234,10 @@ pub fn girder_ring(game: &Game, local_turn: bool) -> Option<IVec2> {
 }
 
 pub fn building_rings(game: &Game, local_turn: bool, hovered: Option<IVec2>) -> Vec<(IVec2, i32)> {
-    let Behavior::Build(kind) = game.selected_weapon().behavior() else {
-        return Vec::new();
+    let kind = match game.selected_weapon().behavior() {
+        Behavior::Build(kind) => Some(kind),
+        Behavior::Stairs => None,
+        _ => return Vec::new(),
     };
     if !local_turn || game.phase() != Phase::Action {
         return Vec::new();
@@ -242,6 +248,9 @@ pub fn building_rings(game: &Game, local_turn: bool, hovered: Option<IVec2>) -> 
         .filter(|unit| unit.alive && game.vehicle_of(unit.id).is_none());
     let Some(unit) = builder else {
         return Vec::new();
+    };
+    let Some(kind) = kind else {
+        return vec![(unit.center(), STAIRS_RANGE)];
     };
     let reach = (unit.center(), BUILD_RANGE);
     let site = game.target().or(hovered).map(|foot| {

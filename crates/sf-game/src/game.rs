@@ -3,6 +3,7 @@ use crate::arsenal::{
     range_end, rifle_ray_among, teleport_rect, unfolding_cells, wall_of, xray_end, xray_targets,
 };
 use crate::building::Building;
+use crate::building::Kit;
 use crate::drill::Drill;
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
@@ -92,6 +93,7 @@ pub struct Game {
     pub(crate) shots_left: u8,
     pub(crate) shot_fired: bool,
     pub(crate) previous_buttons: Buttons,
+    #[serde(with = "crate::per_weapon::rows")]
     pub(crate) ammo: Vec<[i8; WeaponKind::COUNT]>,
     pub(crate) round: u32,
     pub(crate) scores: Vec<u8>,
@@ -620,6 +622,12 @@ impl Game {
                     self.throw_girder(index, target);
                 }
             }
+            Behavior::Stairs => {
+                if let Some(target) = target {
+                    self.throw_stairs(index, target);
+                }
+            }
+            Behavior::Fort => self.raise_fort(index),
             Behavior::Build(kind) => {
                 if let Some(target) = target {
                     self.throw_building(index, target, kind);
@@ -1046,6 +1054,7 @@ impl Game {
             match outcome {
                 ProjectileStep::Flying => {
                     self.unfold_girder(&projectile);
+                    self.unfold_stairs(&projectile);
                     self.projectiles.push(projectile);
                 }
                 ProjectileStep::Lost => self.events.push(GameEvent::ProjectileLost),
@@ -1117,6 +1126,10 @@ impl Game {
             }
             Load::Girder(_) => {
                 self.unfold_girder(projectile);
+                return;
+            }
+            Load::Kit(Kit::Stairs(_)) => {
+                self.unfold_stairs(projectile);
                 return;
             }
             Load::Kit(kit) => {

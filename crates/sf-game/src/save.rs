@@ -8,7 +8,7 @@ use crate::scene::MapScene;
 use crate::time_split::TimeStage;
 use crate::tuning::{
     GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
-    ROPE_MAX_ANCHORS,
+    ROPE_MAX_ANCHORS, STAIRS_UNFOLD_TICKS,
 };
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::Vehicle;
@@ -19,6 +19,7 @@ use sf_profile::Name;
 const SAVE_VERSION: u8 = 15;
 const HEALTH_CRATE_CODE: u8 = 255;
 const GIRDER_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + GIRDER_UNFOLD_TICKS;
+const STAIRS_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + STAIRS_UNFOLD_TICKS;
 pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
 const MAX_TICK: u64 = 1 << 48;
 const MAX_COUNTER: u32 = 1 << 20;
@@ -354,7 +355,13 @@ impl Game {
                             .fuse
                             .is_some_and(|fuse| (1..=GIRDER_MAX_FLIGHT_TICKS).contains(&fuse))
                 }
-                Load::Kit(Kit::Stairs(_)) => false,
+                Load::Kit(Kit::Stairs(_)) => {
+                    projectile.weapon == WeaponKind::Stairs
+                        && projectile.homing.is_some()
+                        && projectile
+                            .fuse
+                            .is_some_and(|fuse| (1..=STAIRS_LAST_FUSE).contains(&fuse))
+                }
             })
     }
 

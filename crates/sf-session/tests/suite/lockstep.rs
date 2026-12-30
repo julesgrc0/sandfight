@@ -2,7 +2,7 @@ use crate::support::{Checksums, RawPeer, Rig};
 use sf_core::IVec2;
 use sf_game::{
     Aiming, Behavior, Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput,
-    TimeStage, WeaponCategory, WeaponKind, mapgen, tuning::GIRDER_UNFOLD_TICKS,
+    TimeStage, WeaponCategory, WeaponKind, mapgen, tuning::GIRDER_UNFOLD_TICKS, wall_preview,
 };
 use sf_net::{LinkProfile, MAX_REASSEMBLED, compress};
 use sf_session::{
@@ -350,8 +350,81 @@ fn a_client_repaired_while_a_girder_flies_or_unfolds_agrees_with_the_host() {
 }
 
 #[test]
+fn stairs_and_the_fort_round_trip_in_a_lockstep_session() {
+    for weapon in [WeaponKind::Stairs, WeaponKind::Fort] {
+        let mut rig = Rig::new(settings());
+        rig.start_match(2);
+        while rig.controller() != Some(0) || rig.host.game().unwrap().phase() != Phase::Action {
+            rig.tick();
+        }
+        rig.give(
+            0,
+            TickInput {
+                buttons: Buttons::empty(),
+                commands: vec![Command::SelectWeapon(weapon)],
+            },
+        );
+        rig.tick();
+        let game = rig.host.game().unwrap();
+        let ammo = game.ammo(game.active_unit().unwrap(), weapon);
+        let unit = &game.units()[usize::from(game.active_unit().unwrap())];
+        let (x, y) = (unit.center().x, unit.rect().max_y);
+        let target = (-60..=60)
+            .flat_map(|dx| {
+                (-10..=30).map(move |up| IVec2 {
+                    x: x + dx,
+                    y: y - up,
+                })
+            })
+            .find(|&target| {
+                let mut trial = game.clone();
+                trial.step(&TickInput {
+                    buttons: Buttons::empty(),
+                    commands: vec![Command::SetTarget(target)],
+                });
+                wall_preview(&trial, None).is_some_and(|preview| preview.allowed)
+            })
+            .expect("a free site");
+        rig.give(
+            0,
+            TickInput {
+                buttons: Buttons::empty(),
+                commands: vec![Command::SetTarget(target)],
+            },
+        );
+        rig.tick();
+        rig.give(
+            0,
+            TickInput {
+                buttons: Buttons::FIRE,
+                commands: Vec::new(),
+            },
+        );
+        rig.tick();
+        rig.give(0, TickInput::default());
+        rig.clients[0].corrupt_for_test();
+        for _ in 0..4 * CHECKSUM_INTERVAL {
+            rig.tick();
+        }
+        rig.pump(1000);
+        let host = rig.host.game().unwrap();
+        let spent = (0..host.units().len() as u8).any(|unit| host.ammo(unit, weapon) < ammo);
+        assert!(spent, "{weapon:?}");
+        assert_eq!(
+            rig.clients[0].game().unwrap().checksum(),
+            host.checksum(),
+            "{weapon:?}"
+        );
+    }
+}
+
+#[test]
 fn every_building_round_trips_in_a_lockstep_session() {
-    for weapon in WeaponCategory::Buildings.weapons() {
+    let thrown = WeaponCategory::Buildings
+        .weapons()
+        .iter()
+        .filter(|weapon| matches!(weapon.behavior(), Behavior::Build(_)));
+    for weapon in thrown {
         let mut rig = Rig::new(settings());
         rig.start_match(2);
         while rig.controller() != Some(0) || rig.host.game().unwrap().phase() != Phase::Action {

@@ -4,7 +4,7 @@ use crate::tuning::{
     GIRDER_MAX_FLIGHT_TICKS, GIRDER_MIN_FLIGHT_TICKS, GIRDER_THROW_SPEED, GIRDER_UNFOLD_TICKS,
     GRAVITY, GRENADE_RESTITUTION, HOMING_FREE_TICKS, HOMING_GUIDED_TICKS, HOMING_SPEED,
     HOMING_TURN_DEGREES, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS, REST_SPEED,
-    SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, WIND_ACCEL_PER_UNIT,
+    SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, STAIRS_UNFOLD_TICKS, WIND_ACCEL_PER_UNIT,
 };
 use crate::unit::Unit;
 use crate::vehicle::Vehicle;
@@ -74,7 +74,16 @@ pub(crate) fn kit_ball(
     weapon: WeaponKind,
     kit: Kit,
 ) -> Projectile {
-    lobbed(owner, from, target, weapon, Load::Kit(kit), 0)
+    let load = Load::Kit(kit);
+    lobbed(owner, from, target, weapon, load, unfold_ticks(load))
+}
+
+fn unfold_ticks(load: Load) -> u32 {
+    match load {
+        Load::Girder(_) => GIRDER_UNFOLD_TICKS,
+        Load::Kit(Kit::Stairs(_)) => STAIRS_UNFOLD_TICKS,
+        _ => 0,
+    }
 }
 
 fn lobbed(
@@ -107,11 +116,7 @@ fn step_lobbed(projectile: &mut Projectile) -> ProjectileStep {
     let remaining = projectile.fuse.map_or(0, |fuse| fuse.saturating_sub(1));
     projectile.fuse = Some(remaining);
     let target = projectile.homing.unwrap_or(projectile.pos.floor());
-    let unfold = if matches!(projectile.load, Load::Girder(_)) {
-        GIRDER_UNFOLD_TICKS
-    } else {
-        0
-    };
+    let unfold = unfold_ticks(projectile.load);
     if remaining >= unfold {
         projectile.vel.y += GRAVITY;
         projectile.pos += projectile.vel;

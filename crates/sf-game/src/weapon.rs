@@ -36,6 +36,8 @@ pub enum WeaponKind {
     HomingMissile,
     GrenadeLauncher,
     Turret,
+    Stairs,
+    Fort,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -112,7 +114,7 @@ impl WeaponCategory {
                 W::Teleporter,
                 W::TimePill,
             ],
-            WeaponCategory::Buildings => &[W::Turret],
+            WeaponCategory::Buildings => &[W::Turret, W::Stairs, W::Fort],
         }
     }
 }
@@ -144,6 +146,8 @@ pub enum Behavior {
     Homing,
     Launcher,
     Build(BuildingKind),
+    Stairs,
+    Fort,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -484,11 +488,21 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (0, 2, Fx::ZERO),
         false,
     ),
+    spec(
+        "Escalier",
+        Aiming::Target,
+        false,
+        1,
+        2,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
+    spec("Fort", Aiming::None, false, 1, 1, (0, 0, Fx::ZERO), false),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 31;
-    pub const ALL: [WeaponKind; 31] = [
+    pub const COUNT: usize = 33;
+    pub const ALL: [WeaponKind; 33] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -520,6 +534,8 @@ impl WeaponKind {
         WeaponKind::HomingMissile,
         WeaponKind::GrenadeLauncher,
         WeaponKind::Turret,
+        WeaponKind::Stairs,
+        WeaponKind::Fort,
     ];
 
     pub fn index(self) -> usize {
@@ -562,7 +578,7 @@ impl WeaponKind {
             | WeaponKind::Grapple
             | WeaponKind::Teleporter
             | WeaponKind::TimePill => WeaponCategory::Tools,
-            WeaponKind::Turret => WeaponCategory::Buildings,
+            WeaponKind::Turret | WeaponKind::Stairs | WeaponKind::Fort => WeaponCategory::Buildings,
         }
     }
 
@@ -602,6 +618,8 @@ impl WeaponKind {
             WeaponKind::HomingMissile => Behavior::Homing,
             WeaponKind::GrenadeLauncher => Behavior::Launcher,
             WeaponKind::Turret => Behavior::Build(BuildingKind::Turret),
+            WeaponKind::Stairs => Behavior::Stairs,
+            WeaponKind::Fort => Behavior::Fort,
         }
     }
 }

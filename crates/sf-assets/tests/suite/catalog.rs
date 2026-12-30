@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 201] = [
+const EXPECTED: [ExpectedSprite; 207] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -135,6 +135,8 @@ const EXPECTED: [ExpectedSprite; 201] = [
         false,
     ),
     (SpriteId::WeaponTurret, "weapon_turret", (14, 10), 1, false),
+    (SpriteId::WeaponStairs, "weapon_stairs", (14, 10), 1, false),
+    (SpriteId::WeaponFort, "weapon_fort", (14, 10), 1, false),
     (SpriteId::CardRocket, "card_rocket", (24, 24), 1, false),
     (SpriteId::CardGrenade, "card_grenade", (24, 24), 1, false),
     (SpriteId::CardRifle, "card_rifle", (24, 24), 1, false),
@@ -232,6 +234,8 @@ const EXPECTED: [ExpectedSprite; 201] = [
         false,
     ),
     (SpriteId::CardTurret, "card_turret", (24, 24), 1, false),
+    (SpriteId::CardStairs, "card_stairs", (24, 24), 1, false),
+    (SpriteId::CardFort, "card_fort", (24, 24), 1, false),
     (SpriteId::ProjRocket, "proj_rocket", (12, 6), 2, false),
     (SpriteId::ProjMissile, "proj_missile", (6, 12), 2, false),
     (
@@ -518,6 +522,8 @@ const EXPECTED: [ExpectedSprite; 201] = [
         false,
     ),
     (SpriteId::HeldTurret, "held_turret", (24, 16), 3, false),
+    (SpriteId::HeldStairs, "held_stairs", (24, 16), 3, false),
+    (SpriteId::HeldFort, "held_fort", (24, 16), 3, false),
     (
         SpriteId::BuildingTurret,
         "building_turret",
@@ -576,7 +582,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 201);
+    assert_eq!(file_names.len(), 207);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -918,7 +924,7 @@ fn held_frames_differ() {
     let held: Vec<SpriteId> = double_density_sprites()
         .filter(|id| id.name().starts_with("held_"))
         .collect();
-    assert_eq!(held.len(), 31);
+    assert_eq!(held.len(), 33);
     for id in held {
         let frames: Vec<_> = (0..3)
             .map(|frame| catalog.render(id, frame, Team::Red))

@@ -647,3 +647,102 @@ fn the_easy_girder_falls_short() {
     pupil.next_turn();
     assert_eq!(pupil.course.step(), 0);
 }
+
+fn lay_stairs(pupil: &mut Pupil, x: i32, y: i32) {
+    pupil.order(Command::SetTarget(IVec2 { x, y }));
+    pupil.fire();
+}
+
+fn climb_to(pupil: &mut Pupil, x: i32) {
+    pupil.walk_to(x);
+    pupil.wait(20);
+}
+
+#[test]
+fn stairs_reach_the_ledge() {
+    let mut pupil = Pupil::at(WeaponKind::Stairs, Level::Easy);
+    lay_stairs(&mut pupil, 304, 129);
+    pupil.next_turn();
+    climb_to(&mut pupil, 350);
+    pupil.wins();
+}
+
+#[test]
+fn stairs_cross_over_the_lava() {
+    let mut pupil = Pupil::at(WeaponKind::Stairs, Level::Medium);
+    lay_stairs(&mut pupil, 304, 129);
+    pupil.next_turn();
+    climb_to(&mut pupil, 350);
+    pupil.wins();
+}
+
+#[test]
+fn two_stairs_chain_to_the_high_ledge() {
+    let mut pupil = Pupil::at(WeaponKind::Stairs, Level::Hard);
+    lay_stairs(&mut pupil, 292, 129);
+    pupil.next_turn();
+    lay_stairs(&mut pupil, 328, 105);
+    pupil.next_turn();
+    climb_to(&mut pupil, 374);
+    pupil.wins();
+}
+
+#[test]
+fn a_single_stair_stops_short_of_the_high_ledge() {
+    let mut pupil = Pupil::at(WeaponKind::Stairs, Level::Hard);
+    lay_stairs(&mut pupil, 328, 129);
+    pupil.next_turn();
+    pupil.hold(Buttons::RIGHT, 600);
+    pupil.is_not_won();
+}
+
+#[test]
+fn the_fort_carries_the_pupil_past_the_turret() {
+    let mut pupil = Pupil::at(WeaponKind::Fort, Level::Easy);
+    pupil.fire();
+    pupil.next_turn();
+    climb_to(&mut pupil, 312);
+    pupil.wins();
+}
+
+#[test]
+fn the_turret_wins_over_a_pupil_in_the_open() {
+    let mut pupil = Pupil::at(WeaponKind::Fort, Level::Easy);
+    for _ in 0..3 {
+        pupil.hold(Buttons::LEFT, 30);
+        pupil.hold(Buttons::RIGHT, 30);
+    }
+    pupil.until(Buttons::empty(), |course| course.pupil().hp < 80);
+}
+
+#[test]
+fn a_fort_raised_on_the_mound_reaches_the_heights() {
+    let mut pupil = Pupil::at(WeaponKind::Fort, Level::Medium);
+    pupil.walk_to(310);
+    pupil.wait(20);
+    pupil.fire();
+    pupil.next_turn();
+    climb_to(&mut pupil, 342);
+    pupil.wins();
+}
+
+#[test]
+fn the_hidden_target_falls_from_the_crenels() {
+    let mut pupil = Pupil::at(WeaponKind::Fort, Level::Hard);
+    pupil.fire();
+    pupil.next_turn();
+    pupil.walk_to(290);
+    pupil.wait(20);
+    pupil.order(Command::SelectWeapon(WeaponKind::Rifle));
+    pupil.shoot(-18);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_walk_does_not_touch_the_hidden_target() {
+    let mut pupil = Pupil::at(WeaponKind::Fort, Level::Hard);
+    pupil.fire();
+    pupil.next_turn();
+    pupil.hold(Buttons::RIGHT, 600);
+    pupil.is_not_won();
+}

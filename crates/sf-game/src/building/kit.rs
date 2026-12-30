@@ -1,4 +1,4 @@
-use super::BuildingKind;
+use super::{Building, BuildingKind};
 use crate::event::GameEvent;
 use crate::game::Game;
 use crate::projectile::{Projectile, kit_ball};
@@ -27,15 +27,19 @@ impl Game {
         self.buildings.len() < MAX_BUILDINGS
             && site.intersect(&self.world.bounds()) == site
             && !self.world.rect_blocked(site)
-            && !self
-                .units
-                .iter()
-                .chain(self.walkers.iter().map(|walker| &walker.body))
-                .filter(|unit| unit.alive && unit.exposed())
-                .any(|unit| taken(unit.rect()))
-            && !self.vehicles.iter().map(Vehicle::rect).any(taken)
-            && !self.crates.iter().any(|supply| taken(supply.rect()))
-            && !self.buildings.iter().any(|building| taken(building.rect()))
+            && !self.occupants(None).any(taken)
+    }
+
+    pub(crate) fn occupants(&self, except: Option<u8>) -> impl Iterator<Item = IRect> + '_ {
+        self.units
+            .iter()
+            .filter(move |unit| Some(unit.id) != except)
+            .chain(self.walkers.iter().map(|walker| &walker.body))
+            .filter(|unit| unit.alive && unit.exposed())
+            .map(Unit::rect)
+            .chain(self.vehicles.iter().map(Vehicle::rect))
+            .chain(self.crates.iter().map(|supply| supply.rect()))
+            .chain(self.buildings.iter().map(Building::rect))
     }
 
     pub(crate) fn throw_building(&mut self, index: usize, target: IVec2, kind: BuildingKind) {

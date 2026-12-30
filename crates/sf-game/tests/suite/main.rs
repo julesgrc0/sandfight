@@ -38,6 +38,7 @@ mod seasons;
 mod settings;
 mod shield;
 mod specks;
+mod structures;
 mod sudden_death;
 mod support;
 mod time_split;

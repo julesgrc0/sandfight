@@ -30,6 +30,7 @@ pub mod map_options;
 pub mod mapgen;
 pub mod objects;
 pub mod path;
+mod per_weapon;
 pub mod projectile;
 pub mod rope;
 pub mod save;

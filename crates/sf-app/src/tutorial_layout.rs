@@ -654,6 +654,7 @@ mod tests {
                 let expected: Vec<Rect> = match shelf.cards.len() {
                     6 => six.0.map(|x| rect(x, y, six.1, height)).to_vec(),
                     5 => five.0.map(|x| rect(x, y, five.1, height)).to_vec(),
+                    3 => [182, 542, 902].map(|x| rect(x, y, 350, height)).to_vec(),
                     1 => vec![rect(four.0[0], y, 1070, height)],
                     _ => four.0.map(|x| rect(x, y, four.1, height)).to_vec(),
                 };

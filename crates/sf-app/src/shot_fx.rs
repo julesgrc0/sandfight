@@ -79,9 +79,12 @@ pub fn shot_fx(weapon: WeaponKind) -> ShotFx {
         | WeaponKind::Bubble
         | WeaponKind::TimePill => ShotFx::Energy,
         WeaponKind::Fist | WeaponKind::Bat => ShotFx::Swing,
-        WeaponKind::Drill | WeaponKind::RockWall | WeaponKind::Girder | WeaponKind::Turret => {
-            ShotFx::Dust
-        }
+        WeaponKind::Drill
+        | WeaponKind::RockWall
+        | WeaponKind::Girder
+        | WeaponKind::Turret
+        | WeaponKind::Stairs
+        | WeaponKind::Fort => ShotFx::Dust,
         WeaponKind::Airstrike | WeaponKind::Napalm | WeaponKind::AtomicBomb => ShotFx::Flare,
         WeaponKind::Grapple => ShotFx::Quiet,
     }

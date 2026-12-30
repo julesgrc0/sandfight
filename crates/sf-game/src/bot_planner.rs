@@ -77,7 +77,7 @@ const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const BOUNCING_MIDDLE_AIM: i32 = 40;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 29] = [
+const PLAN_ORDER: [WeaponKind; 31] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -107,6 +107,8 @@ const PLAN_ORDER: [WeaponKind; 29] = [
     WeaponKind::HomingMissile,
     WeaponKind::GrenadeLauncher,
     WeaponKind::Turret,
+    WeaponKind::Stairs,
+    WeaponKind::Fort,
 ];
 
 struct Destination {
@@ -162,7 +164,28 @@ fn plan_of(
     }
 }
 
-pub(crate) type Banned = [[bool; 2]; WeaponKind::COUNT];
+#[derive(Copy, Clone)]
+pub(crate) struct Banned([[bool; 2]; WeaponKind::COUNT]);
+
+impl Default for Banned {
+    fn default() -> Banned {
+        Banned([[false; 2]; WeaponKind::COUNT])
+    }
+}
+
+impl std::ops::Deref for Banned {
+    type Target = [[bool; 2]; WeaponKind::COUNT];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Banned {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
 
 #[derive(Copy, Clone)]
 pub(crate) struct PlanOptions {
@@ -1000,7 +1023,10 @@ impl Planner<'_> {
             .into_iter()
             .filter(|&weapon| {
                 self.ammo[weapon.index()] != 0
-                    && !matches!(weapon.behavior(), Behavior::Build(_))
+                    && !matches!(
+                        weapon.behavior(),
+                        Behavior::Build(_) | Behavior::Stairs | Behavior::Fort
+                    )
                     && self.usable(weapon)
             })
             .collect();

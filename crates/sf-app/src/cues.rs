@@ -51,7 +51,10 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::AtomicImpact { .. } => Some(Sfx::AtomicBlast),
         GameEvent::Fragmented { .. } => Some(Sfx::FragBurst),
         GameEvent::Blessing { .. } => Some(Sfx::Blessing),
-        GameEvent::GirderUnfolded { .. } | GameEvent::BuildingPlaced { .. } => Some(Sfx::Girder),
+        GameEvent::GirderUnfolded { .. }
+        | GameEvent::StairsUnfolded { .. }
+        | GameEvent::BuildingPlaced { .. }
+        | GameEvent::FortRaised { .. } => Some(Sfx::Girder),
         GameEvent::BuildingFired { .. } => Some(Sfx::MachineGun),
         GameEvent::BuildingDamaged { .. } => Some(Sfx::GrenadeBounce),
         GameEvent::BuildingDestroyed { .. } => Some(Sfx::Wreck),

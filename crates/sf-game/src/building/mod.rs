@@ -1,4 +1,5 @@
 mod kit;
+mod structure;
 mod turret;
 
 pub use kit::Kit;

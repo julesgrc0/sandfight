@@ -160,6 +160,8 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::HomingMissile => SpriteId::CardHomingMissile,
         WeaponKind::GrenadeLauncher => SpriteId::CardGrenadeLauncher,
         WeaponKind::Turret => SpriteId::CardTurret,
+        WeaponKind::Stairs => SpriteId::CardStairs,
+        WeaponKind::Fort => SpriteId::CardFort,
     }
 }
 
@@ -203,6 +205,8 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::HomingMissile => SpriteId::HeldHomingMissile,
         WeaponKind::GrenadeLauncher => SpriteId::HeldGrenadeLauncher,
         WeaponKind::Turret => SpriteId::HeldTurret,
+        WeaponKind::Stairs => SpriteId::HeldStairs,
+        WeaponKind::Fort => SpriteId::HeldFort,
     }
 }
 
@@ -239,6 +243,8 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::HomingMissile => SpriteId::WeaponHomingMissile,
         WeaponKind::GrenadeLauncher => SpriteId::WeaponGrenadeLauncher,
         WeaponKind::Turret => SpriteId::WeaponTurret,
+        WeaponKind::Stairs => SpriteId::WeaponStairs,
+        WeaponKind::Fort => SpriteId::WeaponFort,
     }
 }
 

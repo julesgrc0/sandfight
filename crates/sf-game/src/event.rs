@@ -238,4 +238,11 @@ pub enum GameEvent {
     BuildRefused {
         unit: u8,
     },
+    StairsUnfolded {
+        x: i32,
+        y: i32,
+    },
+    FortRaised {
+        unit: u8,
+    },
 }

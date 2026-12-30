@@ -365,3 +365,27 @@ sprite weapon_turret 14 10 1
 ..kmmknnk.....
 .kook.kook....
 ..kk...kk.....
+
+sprite weapon_stairs 14 10 1
+..........kkk.
+.........kccck
+.......kkkpppk
+......kcccqqqk
+....kkkpppkqqk
+...kcccqqqkqqk
+.kkkpppkkkkqqk
+kcccqqqk..kqqk
+kpppkqqk..kqqk
+kqqqkkk....kk.
+
+sprite weapon_fort 14 10 1
+.kkkk....kkkk.
+kwwwwk..kwwwwk
+khhhikkkkhhhik
+kiiiicccciiiik
+khhhipppphhhik
+khhhikqqkhhhik
+kiiiikqqkiiiik
+khhhikqqkhhhik
+khhhikqqkhhhik
+.kkkk.kk.kkkk.
