@@ -11,9 +11,9 @@ use crate::protocol::{
 };
 use crate::timeline::Timeline;
 use sf_core::IRect;
-use sf_game::mapgen::generate_scene;
+use sf_game::mapgen::{generate_scene, generate_shaped};
 use sf_game::{
-    BuildCanvas, Buttons, Command, Game, GameEvent, GameSettings, TerrainMode, TickInput,
+    BuildCanvas, Buttons, Command, Game, GameEvent, GameSettings, Skyline, TerrainMode, TickInput,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress, decompress_within};
 use sf_profile::Name;
@@ -40,6 +40,12 @@ fn drawn_world(settings: &GameSettings, map: &[u8], seed: u64) -> Option<World> 
     world.decode_materials(world.bounds(), &materials).ok()?;
     world.wake_all();
     Some(world)
+}
+
+fn drawn_skyline(settings: &GameSettings, map: &[u8]) -> Option<Skyline> {
+    let columns = settings.map_size.dimensions().0 as usize;
+    let bytes = decompress_within(map, 2 * columns).ok()?;
+    Skyline::decode(settings, &bytes)
 }
 
 fn makes_a_lobby(players: &[LobbyPlayer]) -> bool {
@@ -775,9 +781,12 @@ impl<T: Transport> ClientSession<T> {
         let players = usize::from(player_count);
         let scene = match settings.terrain {
             TerrainMode::Generated => Some(generate_scene(&settings, players, seed)),
-            TerrainMode::Drawn | TerrainMode::Shaped => map
+            TerrainMode::Drawn => map
                 .and_then(|map| drawn_world(&settings, map, seed))
                 .map(|world| (world, Vec::new())),
+            TerrainMode::Shaped => map
+                .and_then(|map| drawn_skyline(&settings, map))
+                .map(|skyline| generate_shaped(&settings, players, &skyline, seed)),
         };
         let Some((world, buried)) = scene else {
             return self.fail("carte illisible");

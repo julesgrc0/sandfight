@@ -12,10 +12,10 @@ use crate::protocol::{
 };
 use crate::timeline::Timeline;
 use sf_core::IRect;
-use sf_game::mapgen::generate_scene;
+use sf_game::mapgen::{generate_scene, generate_shaped};
 use sf_game::{
-    BuildCanvas, Game, GameEvent, GameSettings, TerrainMode, TickInput, ZoneData, assemble_world,
-    zone_rect,
+    BuildCanvas, Game, GameEvent, GameSettings, Skyline, TerrainMode, TickInput, ZoneData,
+    assemble_world, zone_rect,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
 use sf_profile::{Name, Track};
@@ -1087,20 +1087,25 @@ impl<T: Transport> HostSession<T> {
         self.traffic.clear();
         self.next_count_ms = self.now_ms + COUNT_EVERY_MS;
         let player_count = self.players.len();
-        let (world, buried) = match self.settings.terrain {
-            TerrainMode::Generated => generate_scene(&self.settings, player_count, self.seed),
-            TerrainMode::Drawn | TerrainMode::Shaped => (
-                assemble_world(&self.settings, player_count, &self.zones, self.seed),
-                Vec::new(),
-            ),
+        let (world, buried, map) = match self.settings.terrain {
+            TerrainMode::Generated => {
+                let (world, buried) = generate_scene(&self.settings, player_count, self.seed);
+                (world, buried, None)
+            }
+            TerrainMode::Drawn => {
+                let world = assemble_world(&self.settings, player_count, &self.zones, self.seed);
+                let map = compress(&world.encode_materials(world.bounds()));
+                (world, Vec::new(), Some(map))
+            }
+            TerrainMode::Shaped => {
+                let skyline = Skyline::of_zones(&self.settings, player_count, &self.zones);
+                let (world, buried) =
+                    generate_shaped(&self.settings, player_count, &skyline, self.seed);
+                (world, buried, Some(compress(&skyline.encode())))
+            }
         };
         let game = Game::new(self.settings.clone(), player_count, &world, self.seed)
             .with_buried_crates(buried);
-        let map = self
-            .settings
-            .terrain
-            .is_handmade()
-            .then(|| compress(&world.encode_materials(world.bounds())));
         let keys: Vec<PublicKey> = self.players.iter().map(|player| player.key).collect();
         let table = table_digest(&self.settings, self.seed, map.as_deref(), &keys);
         self.table = Some(table);
