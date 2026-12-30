@@ -121,7 +121,7 @@ stateDiagram-v2
     RoundOver --> MatchOver : manches gagnantes atteintes
 ```
 
-- Ordre d'un tick : corps retirés, commandes, avions, unités, foreuse, corde, clones, projectiles, mines, caisses, saison, corps tamponnés, grille, phase.
+- Ordre d'un tick : corps retirés, commandes, avions, unités, foreuse, corde, marcheurs (clones et mouton), projectiles, mines, caisses, saison, corps tamponnés, grille, phase.
 - Drop : manche impaire depuis la gauche, paire depuis la droite ; en Caverne aucun avion, les unités apparaissent une à une.
 - Caverne : Frappe aérienne et Bombe atomique interdites (`allows`), ni saison ni engin, caisses au sol.
 
@@ -195,12 +195,16 @@ flowchart LR
 
 - `Aboard` et `Driving` ne sont pas exposés (`Unit::exposed`) : ni simulés ni touchés ; seul l'engin l'est.
 - Une unité morte ne subit que la gravité (`step_grave`) et finit en `Grounded` sans rien écrire.
-- Foreuse, grappin et clone restent exposés à l'eau, à la lave, à l'acide et au courant hors carte ; une bulle annule dégâts et recul.
+- Foreuse, grappin, clone et mouton restent exposés à l'eau, à la lave, à l'acide et au courant hors carte ; une bulle annule dégâts et recul.
 - Hors carte (`SEA_MARGIN` de mer simulée) : 2 PV par 30 ticks et courant vers la zone jouable (`outside_clock`, haché).
 
 ## Projectiles, explosions et clusters
 
-`WeaponKind` compte 27 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+`WeaponKind` compte 29 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+
+- Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
+- Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.
+- Armes à cible à la manette : le stick déplace le réticule, Croix pose la cible (puis charge le missile), la croix directionnelle garde marche et visée.
 
 ```mermaid
 sequenceDiagram
