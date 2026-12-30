@@ -1,5 +1,6 @@
 mod client;
 pub mod delta;
+mod guard;
 mod host;
 mod journal;
 mod link;

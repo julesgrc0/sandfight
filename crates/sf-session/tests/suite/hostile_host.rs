@@ -298,3 +298,50 @@ fn a_resync_cannot_go_back_in_time() {
     });
     assert!(hostile.refused());
 }
+
+#[test]
+fn unreadable_packets_from_the_host_end_the_session() {
+    let mut hostile = Hostile::playing();
+    for _ in 0..9 {
+        hostile.host.send(CLIENT, &[0xff; 8]);
+    }
+    hostile.pump(200);
+    assert!(!hostile.refused());
+    hostile.host.send(CLIENT, &[0xff; 8]);
+    hostile.pump(200);
+    assert!(hostile.refused());
+}
+
+#[test]
+fn a_flooding_host_is_dropped() {
+    let mut hostile = Hostile::playing();
+    let ping = encode(&Message::Ping { nonce: 1 });
+    for _ in 0..2_000 {
+        hostile.host.send(CLIENT, &ping);
+    }
+    hostile.pump(200);
+    assert!(!hostile.refused());
+    for _ in 0..1_000 {
+        hostile.host.send(CLIENT, &ping);
+    }
+    hostile.pump(200);
+    assert!(hostile.refused());
+}
+
+#[test]
+fn the_host_cannot_bury_the_client_in_chat() {
+    let mut hostile = Hostile::playing();
+    for _ in 0..200 {
+        hostile.host.send(
+            CLIENT,
+            &encode(&Message::Chat {
+                from: 0,
+                text: "encore".to_string(),
+            }),
+        );
+    }
+    hostile.pump(1_000);
+    let received = hostile.client.drain_chat().len();
+    assert!((20..=24).contains(&received), "{received}");
+    assert!(!hostile.refused());
+}

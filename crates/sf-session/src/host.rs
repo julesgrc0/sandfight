@@ -1,20 +1,24 @@
 use crate::delta;
+use crate::guard::{Guard, Offence, keep_unread};
 use crate::journal::{HOST_INDEX, Merge};
 use crate::link::{Link, absence_ms};
 use crate::protocol::{
     BUILD_GRACE_MS, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION, RejectReason, Report,
-    SKIN_BYTES, SkinCode, decode, outgoing, sanitize_chat, sanitize_name, unique_name,
+    SKIN_BYTES, SkinCode, ZONE_SUBMIT_TAG, decode, outgoing, sanitize_chat, sanitize_name,
+    unique_name,
 };
 use crate::timeline::Timeline;
 use sf_core::IRect;
 use sf_game::mapgen::generate_scene;
 use sf_game::{
     BuildCanvas, Game, GameEvent, GameSettings, TerrainMode, TickInput, ZoneData, assemble_world,
+    zone_rect,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
 use sf_profile::{Name, Track};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt::Arguments;
 
 const REJECT_LINGER_MS: u64 = 1_000;
 const DEFAULT_SKIN: SkinCode = [0; SKIN_BYTES];
@@ -22,6 +26,11 @@ const KEPT_CHECKSUMS: usize = 8;
 const PATIENCE_TICKS: u64 = 150;
 const KEPT_PINGS: usize = 64;
 const COUNT_EVERY_MS: u64 = 1_000;
+const HELLO_TIMEOUT_MS: u64 = 10_000;
+const LOBBY_EVERY_MS: u64 = 100;
+const STRANGER_ROOM: usize = 1024;
+const PLAYER_ROOM: usize = 4096;
+const ZONE_HEADER_ROOM: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostPhase {
@@ -58,6 +67,11 @@ pub struct HostSession<T: Transport> {
     departed: Vec<u8>,
     chat: Vec<(u8, String)>,
     failure: Option<String>,
+    guards: BTreeMap<PeerId, Guard>,
+    awaiting_hello: BTreeMap<PeerId, u64>,
+    shunned: BTreeSet<PeerId>,
+    lobby_dirty: bool,
+    next_lobby_ms: u64,
 }
 
 impl<T: Transport> HostSession<T> {
@@ -94,6 +108,11 @@ impl<T: Transport> HostSession<T> {
             departed: Vec::new(),
             chat: Vec::new(),
             failure: None,
+            guards: BTreeMap::new(),
+            awaiting_hello: BTreeMap::new(),
+            shunned: BTreeSet::new(),
+            lobby_dirty: false,
+            next_lobby_ms: 0,
         }
     }
 
@@ -103,6 +122,9 @@ impl<T: Transport> HostSession<T> {
         self.links
             .values_mut()
             .for_each(|link| link.excuse(absence));
+        if self.now_ms > 0 {
+            self.excuse_peers(absence);
+        }
         self.now_ms = now_ms;
         let mut events = std::mem::take(&mut self.events);
         events.clear();
@@ -114,6 +136,8 @@ impl<T: Transport> HostSession<T> {
             self.handle_event(event);
         }
         self.events = events;
+        self.drop_mutes();
+        self.flush_lobby();
         self.release_rejected();
         self.advance_build();
         self.ping_clients();
@@ -392,7 +416,7 @@ impl<T: Transport> HostSession<T> {
             return;
         }
         player.skin = skin;
-        self.broadcast_lobby();
+        self.lobby_dirty = true;
     }
 
     pub fn set_settings(&mut self, settings: GameSettings) {
@@ -519,8 +543,8 @@ impl<T: Transport> HostSession<T> {
 
     fn handle_leave(&mut self, peer: PeerId) {
         if self.player_index(peer).is_none() {
-            log::warn!("départ d'un pair inconnu {peer}");
-            return;
+            self.warn(peer, format_args!("départ d'un pair inconnu {peer}"));
+            return self.offend(peer, Offence::Unexpected);
         }
         self.handle_disconnect(peer);
         self.transport.disconnect(peer);
@@ -543,14 +567,15 @@ impl<T: Transport> HostSession<T> {
 
     fn handle_chat(&mut self, peer: PeerId, text: &str) {
         let Some(from) = self.player_index(peer) else {
-            log::warn!("message de discussion d'un pair inconnu {peer}");
-            return;
+            self.warn(peer, format_args!("discussion d'un pair inconnu {peer}"));
+            return self.offend(peer, Offence::Unexpected);
         };
         let text = sanitize_chat(text);
-        if text.is_empty() {
+        let now_ms = self.now_ms;
+        if text.is_empty() || !self.guard(peer).may_chat(now_ms) {
             return;
         }
-        self.chat.push((from, text.clone()));
+        keep_unread(&mut self.chat, from, text.clone());
         let message = Message::Chat { from, text };
         for player in self.players.clone() {
             if player.peer != HOST && player.peer != peer && !self.departed.contains(&player.index)
@@ -653,7 +678,15 @@ impl<T: Transport> HostSession<T> {
         self.transport.send_fast(peer, &bytes);
     }
 
+    fn flush_lobby(&mut self) {
+        if self.lobby_dirty && self.phase == HostPhase::Lobby && self.now_ms >= self.next_lobby_ms {
+            self.broadcast_lobby();
+        }
+    }
+
     fn broadcast_lobby(&mut self) {
+        self.lobby_dirty = false;
+        self.next_lobby_ms = self.now_ms + LOBBY_EVERY_MS;
         let message = Message::LobbyState {
             settings: self.settings.clone(),
             players: self.players.clone(),
@@ -667,33 +700,140 @@ impl<T: Transport> HostSession<T> {
 
     fn reject(&mut self, peer: PeerId, reason: RejectReason) {
         self.send(peer, &Message::Reject(reason));
+        self.shunned.insert(peer);
+        self.awaiting_hello.remove(&peer);
         self.lingering.push((peer, self.now_ms + REJECT_LINGER_MS));
     }
 
     fn handle_event(&mut self, event: TransportEvent) {
         match event {
-            TransportEvent::Connected(_) => {}
-            TransportEvent::Disconnected(peer) => self.handle_disconnect(peer),
-            TransportEvent::Message(peer, bytes) => {
-                let decoded = {
-                    let _decode = sf_profile::span(Name::Decode);
-                    decode(&bytes)
-                };
-                match decoded {
-                    Ok(message) => self.handle_message(peer, message),
-                    Err(error) => {
-                        log::warn!("message ignoré de {peer}: {error}");
-                        if self.player_index(peer).is_none() {
-                            self.reject(peer, RejectReason::BadVersion);
-                        }
-                    }
-                }
+            TransportEvent::Connected(peer) if self.player_index(peer).is_none() => {
+                self.awaiting_hello
+                    .insert(peer, self.now_ms + HELLO_TIMEOUT_MS);
             }
+            TransportEvent::Connected(_) => {}
+            TransportEvent::Disconnected(peer) => {
+                self.guards.remove(&peer);
+                self.awaiting_hello.remove(&peer);
+                self.shunned.remove(&peer);
+                self.handle_disconnect(peer);
+            }
+            TransportEvent::Message(peer, bytes) => self.receive(peer, &bytes),
             TransportEvent::Failed(reason) => {
                 log::warn!("transport en échec: {reason}");
                 self.failure = Some(reason);
             }
         }
+    }
+
+    fn receive(&mut self, peer: PeerId, bytes: &[u8]) {
+        if self.shunned.contains(&peer) {
+            return;
+        }
+        let now_ms = self.now_ms;
+        if !self.guard(peer).admits(bytes.len(), now_ms) {
+            return self.offend(peer, Offence::Flood);
+        }
+        if bytes.len() > self.room_for(peer) {
+            if !self.is_late_zone(peer, bytes) {
+                self.offend(peer, Offence::Malformed);
+            }
+            return;
+        }
+        let decoded = {
+            let _decode = sf_profile::span(Name::Decode);
+            decode(bytes)
+        };
+        match decoded {
+            Ok(message) => self.handle_message(peer, message),
+            Err(error) => {
+                self.warn(peer, format_args!("message ignoré de {peer}: {error}"));
+                if self.player_index(peer).is_none() {
+                    self.reject(peer, RejectReason::BadVersion);
+                } else {
+                    self.offend(peer, Offence::Malformed);
+                }
+            }
+        }
+    }
+
+    fn guard(&mut self, peer: PeerId) -> &mut Guard {
+        let now_ms = self.now_ms;
+        self.guards
+            .entry(peer)
+            .or_insert_with(|| Guard::new(now_ms))
+    }
+
+    fn warn(&mut self, peer: PeerId, warning: Arguments) {
+        let now_ms = self.now_ms;
+        if self.guard(peer).may_warn(now_ms) {
+            log::warn!("{warning}");
+        }
+    }
+
+    fn offend(&mut self, peer: PeerId, offence: Offence) {
+        let now_ms = self.now_ms;
+        if !self.guard(peer).blame(offence, now_ms) {
+            return;
+        }
+        log::warn!("pair {peer} exclu pour abus");
+        self.guards.remove(&peer);
+        self.awaiting_hello.remove(&peer);
+        self.shunned.insert(peer);
+        if self.player_index(peer).is_some() {
+            self.handle_leave(peer);
+        } else {
+            self.transport.disconnect(peer);
+        }
+    }
+
+    fn excuse_peers(&mut self, absence_ms: u64) {
+        self.guards
+            .values_mut()
+            .for_each(|guard| guard.excuse(absence_ms));
+        self.awaiting_hello
+            .values_mut()
+            .for_each(|deadline| *deadline += absence_ms);
+    }
+
+    fn drop_mutes(&mut self) {
+        let now_ms = self.now_ms;
+        let mutes: Vec<PeerId> = self
+            .awaiting_hello
+            .iter()
+            .filter(|(_, deadline)| **deadline <= now_ms)
+            .map(|(peer, _)| *peer)
+            .collect();
+        for peer in mutes {
+            self.awaiting_hello.remove(&peer);
+            self.shunned.insert(peer);
+            self.transport.disconnect(peer);
+        }
+    }
+
+    fn zone_room(&self, index: u8) -> usize {
+        let (width, height) = self.settings.map_size.dimensions();
+        let zone = zone_rect(width, height, self.players.len(), usize::from(index));
+        1 + 2 * zone.area() as usize
+    }
+
+    fn room_for(&self, peer: PeerId) -> usize {
+        match self.player_index(peer) {
+            None => STRANGER_ROOM,
+            Some(index) if matches!(self.phase, HostPhase::Build { .. }) => {
+                PLAYER_ROOM.max(self.zone_room(index) + ZONE_HEADER_ROOM)
+            }
+            Some(_) => PLAYER_ROOM,
+        }
+    }
+
+    fn is_late_zone(&self, peer: PeerId, bytes: &[u8]) -> bool {
+        bytes.first() == Some(&ZONE_SUBMIT_TAG)
+            && matches!(self.phase, HostPhase::Playing | HostPhase::Over)
+            && self.settings.terrain == TerrainMode::Drawn
+            && self
+                .player_index(peer)
+                .is_some_and(|index| bytes.len() <= self.zone_room(index) + ZONE_HEADER_ROOM)
     }
 
     fn handle_disconnect(&mut self, peer: PeerId) {
@@ -735,14 +875,17 @@ impl<T: Transport> HostSession<T> {
             Message::Pong { .. } => {}
             Message::Chat { text, .. } => self.handle_chat(peer, &text),
             Message::Leave => self.handle_leave(peer),
-            other => log::warn!("message inattendu de {peer}: {other:?}"),
+            other => {
+                self.warn(peer, format_args!("message inattendu de {peer}: {other:?}"));
+                self.offend(peer, Offence::Unexpected);
+            }
         }
     }
 
     fn handle_hello(&mut self, peer: PeerId, version: u16, name: &str, skin: SkinCode) {
         if self.players.iter().any(|player| player.peer == peer) {
-            log::warn!("hello en double de {peer}");
-            return;
+            self.warn(peer, format_args!("hello en double de {peer}"));
+            return self.offend(peer, Offence::Unexpected);
         }
         let refusal = if version != PROTOCOL_VERSION {
             Some(RejectReason::BadVersion)
@@ -782,6 +925,7 @@ impl<T: Transport> HostSession<T> {
                 skin,
             },
         );
+        self.awaiting_hello.remove(&peer);
         self.send(peer, &Message::Welcome { index });
         self.broadcast_lobby();
     }
@@ -791,22 +935,21 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn handle_zone(&mut self, peer: PeerId, mut data: ZoneData) {
-        if !matches!(self.phase, HostPhase::Build { .. }) {
-            log::warn!("zone hors construction de {peer}");
+        match self.phase {
+            HostPhase::Build { .. } => {}
+            HostPhase::Lobby => return self.offend(peer, Offence::Unexpected),
+            HostPhase::Playing | HostPhase::Over => return,
+        }
+        let Some(index) = self.player_index(peer) else {
+            self.warn(peer, format_args!("zone d'un pair inconnu {peer}"));
+            return self.offend(peer, Offence::Unexpected);
+        };
+        if self.departed.contains(&index) {
             return;
         }
-        let Some(index) = self
-            .players
-            .iter()
-            .find(|player| player.peer == peer)
-            .map(|player| player.index)
-        else {
-            log::warn!("zone d'un pair inconnu {peer}");
-            return;
-        };
-        if self.departed.contains(&index) || self.has_zone(index) {
-            log::warn!("zone refusée de {peer}");
-            return;
+        if self.has_zone(index) || data.encoded.len() > self.zone_room(index) {
+            self.warn(peer, format_args!("zone refusée de {peer}"));
+            return self.offend(peer, Offence::Unexpected);
         }
         data.index = index;
         self.zones.push(data);

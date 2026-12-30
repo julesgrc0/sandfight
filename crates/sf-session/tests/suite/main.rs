@@ -2,6 +2,7 @@ mod chaos;
 mod chat;
 mod departures;
 mod failure;
+mod flood;
 mod generated;
 mod handover;
 mod hostile_host;

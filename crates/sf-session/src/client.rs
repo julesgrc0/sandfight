@@ -1,4 +1,5 @@
 use crate::delta;
+use crate::guard::{Guard, Offence, keep_unread};
 use crate::journal::{HOST_INDEX, Merge};
 use crate::link::{Link, absence_ms};
 use crate::protocol::{
@@ -14,11 +15,13 @@ use sf_game::{
 use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress, decompress_within};
 use sf_profile::Name;
 use sf_sim::World;
+use std::fmt::Arguments;
 
 const LEAD_LIMIT: u64 = 120;
 const MAX_PLAYERS: u8 = 8;
 const MIN_MATCH_PLAYERS: u8 = 2;
 const HIGHEST_POSITION: u64 = u64::MAX / 2;
+const HOST_ALLOWANCE: u32 = 4;
 
 fn map_limit(width: i32, height: i32) -> usize {
     1 + 2 * width as usize * height as usize
@@ -84,6 +87,7 @@ pub struct ClientSession<T: Transport> {
     events: Vec<TransportEvent>,
     chat: Vec<(u8, String)>,
     resynced: bool,
+    guard: Guard,
 }
 
 impl<T: Transport> ClientSession<T> {
@@ -110,12 +114,17 @@ impl<T: Transport> ClientSession<T> {
             events: Vec::new(),
             chat: Vec::new(),
             resynced: false,
+            guard: Guard::scaled(0, HOST_ALLOWANCE),
         }
     }
 
     pub fn update(&mut self, now_ms: u64) {
         let _turn = sf_profile::span(Name::NetTurn);
-        self.last_host_ms += absence_ms(self.now_ms, now_ms);
+        let absence = absence_ms(self.now_ms, now_ms);
+        self.last_host_ms += absence;
+        if self.now_ms > 0 {
+            self.guard.excuse(absence);
+        }
         self.now_ms = now_ms;
         let mut events = std::mem::take(&mut self.events);
         events.clear();
@@ -383,16 +392,7 @@ impl<T: Transport> ClientSession<T> {
                 }
             }
             TransportEvent::Connected(_) | TransportEvent::Disconnected(_) => {}
-            TransportEvent::Message(peer, bytes) => {
-                let decoded = {
-                    let _decode = sf_profile::span(Name::Decode);
-                    decode(&bytes)
-                };
-                match decoded {
-                    Ok(message) => self.handle_message(peer, message),
-                    Err(error) => log::warn!("message ignoré de {peer}: {error}"),
-                }
-            }
+            TransportEvent::Message(peer, bytes) => self.receive(peer, &bytes),
             TransportEvent::Failed(reason) => {
                 log::warn!("transport en échec: {reason}");
                 if !matches!(self.phase, ClientPhase::Rejected(_) | ClientPhase::Over) {
@@ -402,11 +402,42 @@ impl<T: Transport> ClientSession<T> {
         }
     }
 
-    fn handle_message(&mut self, peer: PeerId, message: Message) {
+    fn receive(&mut self, peer: PeerId, bytes: &[u8]) {
         if peer != HOST {
-            log::warn!("message d'un pair qui n'est pas l'hôte: {peer}");
-            return;
+            return self.warn(format_args!(
+                "message d'un pair qui n'est pas l'hôte: {peer}"
+            ));
         }
+        if !self.guard.admits(bytes.len(), self.now_ms) {
+            return self.offend(Offence::Flood);
+        }
+        let decoded = {
+            let _decode = sf_profile::span(Name::Decode);
+            decode(bytes)
+        };
+        match decoded {
+            Ok(message) => self.handle_message(message),
+            Err(error) => {
+                self.warn(format_args!("message ignoré de {peer}: {error}"));
+                self.offend(Offence::Malformed);
+            }
+        }
+    }
+
+    fn warn(&mut self, warning: Arguments) {
+        if self.guard.may_warn(self.now_ms) {
+            log::warn!("{warning}");
+        }
+    }
+
+    fn offend(&mut self, offence: Offence) {
+        if self.guard.blame(offence, self.now_ms) {
+            self.transport.disconnect(HOST);
+            self.fail("hôte exclu pour abus");
+        }
+    }
+
+    fn handle_message(&mut self, message: Message) {
         self.last_host_ms = self.now_ms;
         self.link.hear(self.now_ms);
         match (&self.phase, message) {
@@ -424,7 +455,8 @@ impl<T: Transport> ClientSession<T> {
                     self.settings = Some(settings);
                     self.players = players;
                 } else {
-                    log::warn!("salon incohérent ignoré");
+                    self.warn(format_args!("salon incohérent ignoré"));
+                    self.offend(Offence::Unexpected);
                 }
             }
             (
@@ -466,7 +498,20 @@ impl<T: Transport> ClientSession<T> {
             }
             (ClientPhase::Playing, Message::Departed { player }) => self.mark_departed(player),
             (_, Message::Chat { from, text }) => self.hear_chat(from, &text),
-            (_, other) => log::warn!("message inattendu de l'hôte: {other:?}"),
+            (
+                _,
+                other @ (Message::Hello { .. }
+                | Message::Welcome { .. }
+                | Message::Reject(_)
+                | Message::ZoneSubmit(_)
+                | Message::Pong { .. }
+                | Message::Leave
+                | Message::SetSkin { .. }),
+            ) => {
+                self.warn(format_args!("message inattendu de l'hôte: {other:?}"));
+                self.offend(Offence::Unexpected);
+            }
+            (_, other) => self.warn(format_args!("message tardif de l'hôte: {other:?}")),
         }
     }
 
@@ -476,7 +521,7 @@ impl<T: Transport> ClientSession<T> {
 
     fn mark_departed(&mut self, player: u8) {
         if !self.is_another_player(player) || self.departed.contains(&player) {
-            return;
+            return self.offend(Offence::Unexpected);
         }
         self.departed.push(player);
         if let Some(timeline) = &mut self.timeline {
@@ -486,8 +531,8 @@ impl<T: Transport> ClientSession<T> {
 
     fn hear_chat(&mut self, from: u8, text: &str) {
         let text = sanitize_chat(text);
-        if self.is_another_player(from) && !text.is_empty() {
-            self.chat.push((from, text));
+        if self.is_another_player(from) && !text.is_empty() && self.guard.may_chat(self.now_ms) {
+            keep_unread(&mut self.chat, from, text);
         }
     }
 
@@ -580,7 +625,7 @@ mod tests {
     fn only_another_known_player_departs_and_only_once() {
         let mut client = second_player();
         for player in [1, 9, 2, 2, 0, 2] {
-            client.handle_message(HOST, Message::Departed { player });
+            client.handle_message(Message::Departed { player });
         }
         assert_eq!(client.departed, [2, 0]);
     }
