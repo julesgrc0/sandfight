@@ -1,0 +1,796 @@
+{
+  "version": 1,
+  "faible": {
+    "tuning": {
+      "tick_budget": 20000,
+      "destinations": 2,
+      "flood_destinations": 6,
+      "long_walks": false,
+      "sweeps": 1,
+      "top": 6,
+      "aim_noise": 10,
+      "power_noise_percent": 15,
+      "drives": false,
+      "wind_known": [
+        1,
+        2
+      ],
+      "height_sense": false,
+      "weariness_percent": 18,
+      "simple_retreat": true,
+      "forbidden": [
+        "Mine",
+        "Teleporter",
+        "Drill",
+        "Grapple",
+        "TimePill",
+        "Bubble",
+        "Girder",
+        "Sheep",
+        "HomingMissile"
+      ],
+      "weighs_knockback": false,
+      "reranks_shots": false,
+      "spreads_bouncing_aims": true,
+      "self_damage_weight": 2,
+      "kill_bonus": 50,
+      "crate_plan_bonus": 15,
+      "crate_rank_bonus": 30,
+      "approach_danger_weight": 2,
+      "solid_shot_score": 12,
+      "unsafe_stay_penalty": 100,
+      "spotted_stay_penalty": 15,
+      "lava_push_bonus": 25,
+      "expects_noise": false,
+      "digs_in_when_spotted": true,
+      "burning_skip_health": 0
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": 1,
+          "at": [
+            0,
+            0
+          ],
+          "block": {
+            "code": "Assess"
+          },
+          "next": [
+            2
+          ]
+        },
+        {
+          "id": 2,
+          "at": [
+            0,
+            140
+          ],
+          "block": {
+            "code": "Vehicles"
+          },
+          "next": [
+            3
+          ]
+        },
+        {
+          "id": 3,
+          "at": [
+            0,
+            280
+          ],
+          "block": {
+            "code": "Plan"
+          },
+          "next": [
+            4
+          ]
+        },
+        {
+          "id": 4,
+          "at": [
+            220,
+            0
+          ],
+          "block": {
+            "code": "Choose"
+          },
+          "next": [
+            5,
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 5,
+          "at": [
+            220,
+            140
+          ],
+          "block": {
+            "code": "Move"
+          },
+          "next": [
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 6,
+          "at": [
+            220,
+            280
+          ],
+          "block": {
+            "code": "Aim"
+          },
+          "next": [
+            7,
+            9,
+            5,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 7,
+          "at": [
+            440,
+            0
+          ],
+          "block": {
+            "code": "Check"
+          },
+          "next": [
+            8,
+            9,
+            6,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 8,
+          "at": [
+            440,
+            140
+          ],
+          "block": {
+            "code": "Forecast"
+          },
+          "next": [
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 9,
+          "at": [
+            440,
+            280
+          ],
+          "block": {
+            "code": "Fire"
+          },
+          "next": [
+            7,
+            5,
+            6,
+            10,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 10,
+          "at": [
+            660,
+            0
+          ],
+          "block": {
+            "code": "Retreat"
+          },
+          "next": [
+            1
+          ]
+        },
+        {
+          "id": 11,
+          "at": [
+            660,
+            140
+          ],
+          "block": {
+            "code": "EndTurn"
+          },
+          "next": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  "moyen": {
+    "tuning": {
+      "tick_budget": 60000,
+      "destinations": 5,
+      "flood_destinations": 6,
+      "long_walks": true,
+      "sweeps": 2,
+      "top": 3,
+      "aim_noise": 3,
+      "power_noise_percent": 0,
+      "drives": true,
+      "wind_known": [
+        1,
+        1
+      ],
+      "height_sense": false,
+      "weariness_percent": 18,
+      "simple_retreat": false,
+      "forbidden": [],
+      "weighs_knockback": false,
+      "reranks_shots": false,
+      "spreads_bouncing_aims": true,
+      "self_damage_weight": 2,
+      "kill_bonus": 50,
+      "crate_plan_bonus": 15,
+      "crate_rank_bonus": 30,
+      "approach_danger_weight": 2,
+      "solid_shot_score": 12,
+      "unsafe_stay_penalty": 100,
+      "spotted_stay_penalty": 15,
+      "lava_push_bonus": 25,
+      "expects_noise": true,
+      "digs_in_when_spotted": false,
+      "burning_skip_health": 25
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": 1,
+          "at": [
+            0,
+            0
+          ],
+          "block": {
+            "code": "Assess"
+          },
+          "next": [
+            12
+          ]
+        },
+        {
+          "id": 2,
+          "at": [
+            0,
+            200
+          ],
+          "block": {
+            "code": "Vehicles"
+          },
+          "next": [
+            3
+          ]
+        },
+        {
+          "id": 3,
+          "at": [
+            0,
+            300
+          ],
+          "block": {
+            "code": "Plan"
+          },
+          "next": [
+            13
+          ]
+        },
+        {
+          "id": 4,
+          "at": [
+            220,
+            0
+          ],
+          "block": {
+            "code": "Choose"
+          },
+          "next": [
+            5,
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 5,
+          "at": [
+            220,
+            140
+          ],
+          "block": {
+            "code": "Move"
+          },
+          "next": [
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 6,
+          "at": [
+            220,
+            280
+          ],
+          "block": {
+            "code": "Aim"
+          },
+          "next": [
+            7,
+            9,
+            5,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 7,
+          "at": [
+            440,
+            0
+          ],
+          "block": {
+            "code": "Check"
+          },
+          "next": [
+            8,
+            9,
+            6,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 8,
+          "at": [
+            440,
+            140
+          ],
+          "block": {
+            "code": "Forecast"
+          },
+          "next": [
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 9,
+          "at": [
+            440,
+            280
+          ],
+          "block": {
+            "code": "Fire"
+          },
+          "next": [
+            7,
+            5,
+            6,
+            10,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 10,
+          "at": [
+            660,
+            0
+          ],
+          "block": {
+            "code": "Retreat"
+          },
+          "next": [
+            1
+          ]
+        },
+        {
+          "id": 11,
+          "at": [
+            660,
+            140
+          ],
+          "block": {
+            "code": "EndTurn"
+          },
+          "next": [
+            1
+          ]
+        },
+        {
+          "id": 12,
+          "at": [
+            0,
+            100
+          ],
+          "block": {
+            "adjust": {
+              "dial": {
+                "Weapon": "LavaCocktail"
+              },
+              "percent": 150
+            }
+          },
+          "next": [
+            2
+          ]
+        },
+        {
+          "id": 13,
+          "at": [
+            0,
+            400
+          ],
+          "block": {
+            "adjust": {
+              "dial": "Whim",
+              "percent": 25
+            }
+          },
+          "next": [
+            4
+          ]
+        }
+      ]
+    }
+  },
+  "fort": {
+    "tuning": {
+      "tick_budget": 150000,
+      "destinations": 16,
+      "flood_destinations": 6,
+      "long_walks": true,
+      "sweeps": 4,
+      "top": 1,
+      "aim_noise": 0,
+      "power_noise_percent": 0,
+      "drives": true,
+      "wind_known": [
+        1,
+        1
+      ],
+      "height_sense": true,
+      "weariness_percent": 9,
+      "simple_retreat": false,
+      "forbidden": [],
+      "weighs_knockback": true,
+      "reranks_shots": true,
+      "spreads_bouncing_aims": false,
+      "self_damage_weight": 2,
+      "kill_bonus": 50,
+      "crate_plan_bonus": 15,
+      "crate_rank_bonus": 30,
+      "approach_danger_weight": 2,
+      "solid_shot_score": 12,
+      "unsafe_stay_penalty": 100,
+      "spotted_stay_penalty": 15,
+      "lava_push_bonus": 25,
+      "expects_noise": false,
+      "digs_in_when_spotted": false,
+      "burning_skip_health": 25
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": 1,
+          "at": [
+            0,
+            0
+          ],
+          "block": {
+            "code": "Assess"
+          },
+          "next": [
+            12
+          ]
+        },
+        {
+          "id": 2,
+          "at": [
+            0,
+            200
+          ],
+          "block": {
+            "code": "Vehicles"
+          },
+          "next": [
+            3
+          ]
+        },
+        {
+          "id": 3,
+          "at": [
+            0,
+            300
+          ],
+          "block": {
+            "code": "Plan"
+          },
+          "next": [
+            13
+          ]
+        },
+        {
+          "id": 4,
+          "at": [
+            220,
+            0
+          ],
+          "block": {
+            "code": "Choose"
+          },
+          "next": [
+            5,
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 5,
+          "at": [
+            220,
+            140
+          ],
+          "block": {
+            "code": "Move"
+          },
+          "next": [
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 6,
+          "at": [
+            220,
+            280
+          ],
+          "block": {
+            "code": "Aim"
+          },
+          "next": [
+            7,
+            9,
+            5,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 7,
+          "at": [
+            440,
+            0
+          ],
+          "block": {
+            "code": "Check"
+          },
+          "next": [
+            8,
+            9,
+            6,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 8,
+          "at": [
+            440,
+            140
+          ],
+          "block": {
+            "code": "Forecast"
+          },
+          "next": [
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 9,
+          "at": [
+            440,
+            280
+          ],
+          "block": {
+            "code": "Fire"
+          },
+          "next": [
+            7,
+            5,
+            6,
+            10,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 10,
+          "at": [
+            660,
+            0
+          ],
+          "block": {
+            "code": "Retreat"
+          },
+          "next": [
+            1
+          ]
+        },
+        {
+          "id": 11,
+          "at": [
+            660,
+            140
+          ],
+          "block": {
+            "code": "EndTurn"
+          },
+          "next": [
+            1
+          ]
+        },
+        {
+          "id": 12,
+          "at": [
+            0,
+            100
+          ],
+          "block": {
+            "adjust": {
+              "dial": {
+                "Weapon": "LavaCocktail"
+              },
+              "percent": 150
+            }
+          },
+          "next": [
+            2
+          ]
+        },
+        {
+          "id": 13,
+          "at": [
+            0,
+            400
+          ],
+          "block": {
+            "adjust": {
+              "dial": "Whim",
+              "percent": 25
+            }
+          },
+          "next": [
+            4
+          ]
+        }
+      ]
+    }
+  },
+  "personalities": {
+    "fonceur": {
+      "traits": {
+        "low_health_percent": 10,
+        "engage_gap": 60,
+        "danger_percent": 60,
+        "whim_percent": 15,
+        "patience": 1,
+        "grudge_percent": 20,
+        "cover": 0
+      },
+      "tastes": {
+        "Rifle": 130,
+        "Dynamite": 140,
+        "RockWall": 60,
+        "Fist": 140,
+        "Grapple": 140,
+        "Clone": 140,
+        "Bat": 140
+      }
+    },
+    "prudent": {
+      "traits": {
+        "low_health_percent": 45,
+        "engage_gap": 170,
+        "danger_percent": 150,
+        "whim_percent": 10,
+        "patience": 5,
+        "grudge_percent": 10,
+        "cover": 20
+      },
+      "tastes": {
+        "Dynamite": 60,
+        "Drill": 130,
+        "Teleporter": 130,
+        "Mine": 150,
+        "RockWall": 150,
+        "Fist": 60,
+        "XRay": 120,
+        "Girder": 150
+      }
+    },
+    "artilleur": {
+      "traits": {
+        "low_health_percent": 25,
+        "engage_gap": 120,
+        "danger_percent": 100,
+        "whim_percent": 10,
+        "patience": 3,
+        "grudge_percent": 10,
+        "cover": 0
+      },
+      "tastes": {
+        "Rocket": 115,
+        "Grenade": 125,
+        "Airstrike": 130,
+        "Fist": 80,
+        "AtomicBomb": 130,
+        "FragGrenade": 130,
+        "BlessedGrenade": 130,
+        "Banana": 130,
+        "Napalm": 130
+      }
+    },
+    "farceur": {
+      "traits": {
+        "low_health_percent": 25,
+        "engage_gap": 110,
+        "danger_percent": 90,
+        "whim_percent": 60,
+        "patience": 2,
+        "grudge_percent": 10,
+        "cover": 0
+      },
+      "tastes": {
+        "Rocket": 80,
+        "SandBomb": 160,
+        "WaterBomb": 160,
+        "LavaCocktail": 150,
+        "AcidFlask": 150,
+        "Mine": 150,
+        "Grapple": 160,
+        "Clone": 160,
+        "Banana": 160,
+        "Sheep": 160
+      }
+    },
+    "rancunier": {
+      "traits": {
+        "low_health_percent": 20,
+        "engage_gap": 110,
+        "danger_percent": 90,
+        "whim_percent": 15,
+        "patience": 4,
+        "grudge_percent": 60,
+        "cover": 0
+      },
+      "tastes": {}
+    }
+  }
+}

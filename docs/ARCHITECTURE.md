@@ -309,24 +309,52 @@ Une mission par arme (`crates/sf-game/src/tutorial/`) et une leçon par élémen
 
 Ils ne produisent que des `TickInput`, avec un `Rng` à graine, et ne tournent jamais en ligne : un seul pair les calcule, le protocole ne change pas.
 
+Les réglages et le diagramme de décision de chaque niveau sont dans `crates/sf-game/data/bots.json`. Les étapes du diagramme (`CodeStep`) sont du code ; les blocs Test et Réglage se placent entre elles.
+
 ```mermaid
 stateDiagram-v2
     [*] --> Assess
-    Assess --> Collect : caisse accessible
-    Assess --> Reposition : déplacement prévu
-    Assess --> Aim : tir depuis la position
-    Collect --> Aim
-    Reposition --> Aim : destination atteinte
-    Aim --> Assess : tir refusé, replanification
-    Aim --> Fire : tir vérifié
+    Assess --> Vehicles
+    Vehicles --> Plan
+    Plan --> Choose
+    Choose --> Move : destination
+    Choose --> Aim : tir depuis la position
+    Choose --> Fire : pilule
+    Choose --> Assess
+    Choose --> EndTurn : aucun plan, ou mort par le feu
+    Move --> Aim : destination atteinte
+    Move --> Fire : engin
+    Move --> Assess : replanification
+    Move --> EndTurn
+    Aim --> Check
+    Aim --> Fire : char
+    Aim --> Move : sortie d'engin
+    Aim --> Assess
+    Aim --> EndTurn
+    Check --> Forecast
+    Check --> Fire
+    Check --> Aim : tir sans bruit
+    Check --> Assess : tir refusé
+    Check --> EndTurn
+    Forecast --> Fire : tir vérifié
+    Forecast --> Assess : tir refusé
+    Forecast --> EndTurn
+    Fire --> Check : salve
+    Fire --> Move : grappin
+    Fire --> Aim : après la pilule
     Fire --> Retreat
-    Retreat --> EndTurn
-    Assess --> EndTurn : aucun plan
+    Fire --> Assess
+    Fire --> EndTurn
+    Retreat --> Assess : tour suivant
+    EndTurn --> Assess : tour suivant
 ```
 
-- Conduire un engin est `BotTask::Pilot`, la pilule `PillStep`, et `TimeChoice` a son choisisseur : aucun n'est un `BotState`.
+- Un bloc Test lit un fait de la partie et choisit une de ses deux sorties ; un bloc Réglage multiplie un poids (état, danger, arme, caprice). Les faits sur les tirs n'existent qu'entre Plan et Choose, et les poids déjà consommés par la planification y sont refusés.
+- `BotState` (Collect, Reposition, etc.) qualifie un plan, pas une étape du diagramme. Conduire un engin est `BotTask::Pilot`, la pilule `PillStep`, et `TimeChoice` a son choisisseur.
 - Planificateur (`bot_planner.rs`) : chaque destination est simulée sur une copie ; `shot_is_safe` écarte les tirs contre son camp.
 - Prévision (`bot_forecast.rs`) : tir et retraite joués sur une copie, par tranches ; un tir refusé est banni, 4 replanifications au plus.
+- Niveaux : Moyen et Fort ne creusent pas pour se cacher quand ils sont repérés, cèdent peu au caprice et préfèrent le cocktail de lave ; Moyen décote les tirs que sa propre erreur ferait manquer ; tous deux passent leur tour quand le feu va les achever. Faible n'a rien de cela.
+- Un changement de comportement écrit dans le code passe par un champ de `Tuning`, dont l'ancienne valeur est dans `crates/sf-game/tests/data/bots-reference.json` : les deux camps d'un duel partagent le même code.
 - Armes à part (`bot_worms.rs`), simulées avec les fonctions du jeu : la batte cherche la lave, l'acide, l'eau ou le bas de la carte, la mitraillette tire à courte portée en vue directe, la poutre abrite d'un tir ou franchit un trou, le missile guidé sert surtout quand la ligne droite est coupée. Grenade bénie, banane et napalm comptent leur grand rayon, leurs morceaux et leur feu.
 - Mouton : envisagé depuis la position de départ seulement (son parcours coûte cher) ; l'instant de l'explosion est choisi au lâcher, puis FEU est pressé une seule fois dès qu'aucune unité amie n'est à portée.
 - Engin ou tir : face à un engin, un tir d'une arme à munitions limitées perd `SCARCE_AMMO_VALUE` divisé par le stock restant ; arme illimitée et tir qui élimine ne perdent rien.
@@ -432,8 +460,11 @@ flowchart LR
 
 ## Mode dev
 
-Le menu Développement (build debug natif) ouvre éditeurs de sprites, de sons et de chat, terrain d'essai et salon simulé (`dev/room.rs`).
+Le menu Développement (build debug natif) ouvre éditeurs de sprites, de sons et de chat, terrain d'essai, salon simulé (`dev/room.rs`) et la page Intelligence des bots.
 
+- Intelligence des bots (`dev/brain_*.rs`) : un onglet par niveau, le diagramme éditable et les réglages ; "Enregistrer" réécrit `bots.json`, lu à la compilation par `Brains::shipped`.
+- Essayer : une partie de quatre bots avec le cerveau affiché, dont le chemin suivi et les faits lus (la trace, `Bot::path`) sont montrés sur le diagramme.
+- Duel : 100 parties du cerveau modifié contre le cerveau enregistré, et un verdict. En ligne de commande : `sf-stress duel`.
 - Chaque branche est gardée par `DEV_TOOLS`, faux en release ; `web --release`, `site --release`, `package` et mobile échouent s'il en reste (`shipped.rs`).
 - Hors `dev/`, réglages, lien profond et banc, `sf-app` ne lit aucune donnée à l'exécution (voir `docs/ASSETS.md`).
 

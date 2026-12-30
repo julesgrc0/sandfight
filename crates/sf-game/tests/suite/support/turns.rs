@@ -1,9 +1,10 @@
 use crate::support::{calm_settings, held, to_phase};
 use sf_core::IVec2;
 use sf_game::{
-    Bot, BotLevel, Buttons, Game, GameSettings, Personality, Phase, TickInput, WeaponKind,
+    Bot, BotLevel, Brains, Buttons, Game, GameSettings, Personality, Phase, TickInput, WeaponKind,
 };
 use sf_sim::World;
+use std::sync::Arc;
 
 pub fn active_player(game: &Game) -> u8 {
     game.active_player().expect("active player")
@@ -15,6 +16,20 @@ pub fn ammo_of(entries: &[(WeaponKind, i8)]) -> [i8; WeaponKind::COUNT] {
         ammo[weapon.index()] = count;
     }
     ammo
+}
+
+pub const REFERENCE: &str = include_str!("../../data/bots-reference.json");
+
+pub fn reference_brains() -> Arc<Brains> {
+    Arc::new(Brains::parse(REFERENCE).expect("reference brains"))
+}
+
+pub fn reference_bots_of(levels: &[BotLevel], seed: u64) -> Vec<Bot> {
+    let brains = reference_brains();
+    bots_of(levels, seed)
+        .into_iter()
+        .map(|bot| bot.with_brains(brains.clone()))
+        .collect()
 }
 
 pub fn bots_of(levels: &[BotLevel], seed: u64) -> Vec<Bot> {

@@ -1,6 +1,7 @@
 use crate::arsenal::{fist_targets, girder_cells, rifle_ray};
-use crate::bot::{KILL_BONUS, MAX_SIM_TICKS, ShotPlan};
+use crate::bot::{MAX_SIM_TICKS, ShotPlan};
 use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
+use crate::bot_pilot::Weights;
 use crate::bot_planner::{OWN_SAFE_MARGIN, Planner, damage_score};
 use crate::bot_terrain::{Environment, Walk, distance};
 use crate::bot_weapons::{Blast, WALL_COVER_SCORE};
@@ -86,7 +87,7 @@ fn near_own_unit(units: &[Unit], player: u8, spare: Option<u8>, at: IVec2) -> bo
     })
 }
 
-pub(crate) fn sheep_detonation(game: &Game) -> Option<u32> {
+pub(crate) fn sheep_detonation(game: &Game, weights: Weights) -> Option<u32> {
     let mut walker = sheep_of(game)?.clone();
     let player = walker.body.player;
     let mut world = game.world().clone();
@@ -131,7 +132,7 @@ pub(crate) fn sheep_detonation(game: &Game) -> Option<u32> {
                     *held = before.clone();
                 }
             }
-            let score = damage_score(environment.units, &after, player, &priorities, 0);
+            let score = damage_score(environment.units, &after, player, &priorities, 0, weights);
             if score > best.map_or(0, |(top, _)| top) {
                 best = Some((score, advanced));
             }
@@ -327,8 +328,14 @@ impl Planner<'_> {
     }
 
     fn plan_shelter(&mut self, weapon: WeaponKind) -> bool {
-        let wounded =
-            self.shooter.hp * 100 < self.env.unit_hp * self.personality.traits().low_health_percent;
+        let wounded = self.shooter.hp * 100
+            < self.env.unit_hp
+                * self
+                    .brains
+                    .personalities
+                    .of(self.personality)
+                    .traits
+                    .low_health_percent;
         if !wounded && self.shooter.hp > WeaponKind::Rocket.spec().damage {
             return false;
         }
@@ -522,7 +529,8 @@ impl Planner<'_> {
             let Some(score) = self.safe_score(weapon, &[Blast::of(weapon, impact)]) else {
                 continue;
             };
-            plan.score = if score < KILL_BONUS && self.env.sight_clear(center, target) {
+            plan.score = if score < self.tuning().kill_bonus && self.env.sight_clear(center, target)
+            {
                 score - HOMING_OPEN_PENALTY
             } else {
                 score

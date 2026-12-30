@@ -339,8 +339,14 @@ impl Planner<'_> {
         if wall_cells(self.env.world, &self.units, from, to).len() < WALL_MIN_CELLS {
             return true;
         }
-        let wounded =
-            self.shooter.hp * 100 < self.env.unit_hp * self.personality.traits().low_health_percent;
+        let wounded = self.shooter.hp * 100
+            < self.env.unit_hp
+                * self
+                    .brains
+                    .personalities
+                    .of(self.personality)
+                    .traits
+                    .low_health_percent;
         let score = if wounded {
             WALL_COVER_SCORE
         } else {

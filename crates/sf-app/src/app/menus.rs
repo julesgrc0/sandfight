@@ -41,6 +41,10 @@ impl App {
             }
             self.screen = next;
         }
+        if self.screen != Screen::DevBots {
+            self.dev.end_brain_runs();
+            self.trial_stage = None;
+        }
         match self.screen {
             Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => {
                 self.lesson = None;
@@ -69,6 +73,7 @@ impl App {
             Screen::DevSprites if DEV_TOOLS => self.dev.open(&self.source),
             Screen::DevSounds if DEV_TOOLS => self.dev.open_sounds(),
             Screen::DevChat if DEV_TOOLS => self.dev.open_chat(),
+            Screen::DevBots if DEV_TOOLS => self.dev.open_brains(&sf_assets::source_dir()),
             Screen::Skins(target, _) if opening_skins => self.begin_skin_edit(target),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();

@@ -1,10 +1,9 @@
 use crate::arsenal::{fist_targets, rifle_ray, teleport_rect};
-use crate::bot::{
-    AIM_STEP, BotLevel, BotState, KILL_BONUS, MAX_SIM_TICKS, SELF_DAMAGE_WEIGHT, ShotPlan, TurnPlan,
-};
+use crate::bot::{AIM_STEP, BotLevel, BotState, MAX_SIM_TICKS, ShotPlan, TurnPlan};
 use crate::bot_grapple::Search;
 use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
+use crate::bot_pilot::Weights;
 use crate::bot_reach::{ReachSearch, RetreatSearch, Scene};
 use crate::bot_terrain::{
     DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LANDING_MAX_TICKS, LAVA_SAFE_GAP, Posture,
@@ -15,6 +14,8 @@ use crate::bot_weapons::{
     WATER_PAYLOAD_VALUE, thrift,
 };
 use crate::bot_worms::{NAPALM_BURN_REACH, NAPALM_BURN_VALUE, NAPALM_OWN_MARGIN, rare_thrift};
+use crate::brain::{Brains, Tuning};
+use crate::brain_graph::{Dial, Policy};
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
@@ -28,6 +29,7 @@ use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2};
 use sf_sim::{Material, World};
 use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 pub const KEPT_PER_DESTINATION: usize = 12;
 pub const DESTINATION_TOLL: u32 = 500;
@@ -38,7 +40,6 @@ pub const LAVA_PAYLOAD_VALUE: i32 = 30;
 pub const ACID_PAYLOAD_VALUE: i32 = 18;
 pub const PAYLOAD_FLOW_CLEARANCE: i32 = 40;
 pub const KNOCK_SIM_TICKS: u32 = 90;
-pub const LAVA_PUSH_BONUS: i32 = 25;
 pub const FORT_HEIGHT_DIVISOR: i32 = 2;
 pub const TELEPORT_DANGER_THRESHOLD: i32 = 60;
 pub const TELEPORT_STUCK_SCORE: i32 = 30;
@@ -54,27 +55,19 @@ pub const BUBBLE_WATCHERS: usize = 2;
 pub const MINE_PLAN_SCORE: i32 = 2;
 pub const MINE_NEAR_ENEMY: i32 = 24;
 pub const DYNAMITE_SAFE_MARGIN: i32 = 2;
-pub const APPROACH_DANGER_WEIGHT: i32 = 2;
 pub const OWN_SAFE_MARGIN: i32 = 2;
 pub const ATOMIC_OWN_MARGIN: i32 = 22;
 pub const ATOMIC_FALLOUT_COLUMNS: i32 = 60;
-pub const SOLID_SHOT_SCORE: i32 = 12;
 pub const MIN_ADVANCE: i32 = 10;
 pub const STAGNATION_TURNS: u32 = 2;
 pub const TUNNEL_TURNS: u32 = 4;
-pub const UNSAFE_STAY_PENALTY: i32 = 100;
 pub const ADVANCE_RANK_WEIGHT: i32 = 2;
 pub const ADVANCE_RANK_CLAMP: i32 = 60;
-pub const CRATE_RANK_BONUS: i32 = 30;
-pub const CRATE_PLAN_BONUS: i32 = 15;
 pub const FLOOD_ESCAPE_GAIN: i32 = 30;
 pub const FLOOD_ESCAPE_MAX_GAP: i32 = LAVA_SAFE_GAP + 24;
 pub const LAST_CALL_GAP: i32 = 12;
 pub const LAST_CALL_GAIN: i32 = 20;
 pub const FLOOD_DESCENT_MAX: i32 = 12;
-pub const SPOTTED_STAY_PENALTY: i32 = 15;
-pub const WEARINESS_PERCENT: i32 = 18;
-pub const FORT_WEARINESS_PERCENT: i32 = 9;
 pub const MINE_TRAP_SCORE: i32 = 11;
 pub const MINE_TRAP_MAX_GAP: i32 = 70;
 pub const MINE_SPACING: i32 = 20;
@@ -171,6 +164,7 @@ pub(crate) type Banned = [[bool; 2]; WeaponKind::COUNT];
 
 #[derive(Copy, Clone)]
 pub(crate) struct PlanOptions {
+    pub policy: Policy,
     pub wind_known: bool,
     pub allow_moves: bool,
     pub grapple_allowed: bool,
@@ -185,6 +179,7 @@ pub(crate) struct PlanOptions {
 
 pub(crate) struct Scouting {
     options: PlanOptions,
+    brains: Arc<Brains>,
     level: BotLevel,
     personality: Personality,
     terrain: World,
@@ -203,6 +198,7 @@ pub(crate) struct PlanJob {
     personality: Personality,
     pub(crate) terrain: World,
     scene: Scene,
+    brains: Arc<Brains>,
     level: BotLevel,
     wind: i32,
     ammo: [i8; WeaponKind::COUNT],
@@ -241,11 +237,23 @@ fn with_shooter(units: &[Unit], shooter: &Unit) -> Vec<Unit> {
 }
 
 impl Scouting {
+    #[cfg(test)]
     pub fn new(
         game: &Game,
         level: BotLevel,
         personality: Personality,
         options: PlanOptions,
+    ) -> Option<Scouting> {
+        let brains = Brains::shipped().clone();
+        Scouting::informed(game, level, personality, options, brains)
+    }
+
+    pub fn informed(
+        game: &Game,
+        level: BotLevel,
+        personality: Personality,
+        options: PlanOptions,
+        brains: Arc<Brains>,
     ) -> Option<Scouting> {
         let active = game.active_unit()?;
         let shooter = game.units().iter().find(|unit| unit.id == active)?.clone();
@@ -255,13 +263,14 @@ impl Scouting {
         let scene = Scene::new(game, options.posture);
         let environment = scene.environment(&terrain);
         let lengths: &[u32] = if options.allow_moves {
-            level.walk_lengths(environment.flood)
+            brains.level(level).tuning.walk_lengths(environment.flood)
         } else {
             &[0]
         };
         let reach = ReachSearch::new(&environment, &shooter, time_left / 2, lengths, true);
         Some(Scouting {
             options,
+            brains,
             level,
             personality,
             terrain,
@@ -285,6 +294,7 @@ impl Scouting {
     pub fn finish(self, game: &Game) -> PlanJob {
         let Scouting {
             options,
+            brains,
             level,
             personality,
             terrain,
@@ -293,7 +303,8 @@ impl Scouting {
             time_left,
             reach,
         } = self;
-        let traits = personality.traits();
+        let tuning = &brains.level(level).tuning;
+        let traits = &brains.personalities.of(personality).traits;
         let player = shooter.player;
         let environment = scene.environment(&terrain);
         let simulated_ticks = reach.simulated_ticks;
@@ -328,22 +339,25 @@ impl Scouting {
         let stay_gap = environment
             .nearest_enemy(stay.unit.center())
             .map_or(0, |enemy| distance(enemy.center(), stay.unit.center()));
-        let advancing = options.stagnation >= STAGNATION_TURNS || stay_gap > traits.engage_gap;
+        let engage_gap = options.policy.scale(Dial::Engage, traits.engage_gap);
+        let advancing = options.stagnation >= STAGNATION_TURNS || stay_gap > engage_gap;
+        let crate_bonus = options.policy.scale(Dial::Crates, tuning.crate_rank_bonus);
         let pull = advancing.then_some(stay_gap);
         let mut others: Vec<Destination> = reaches
             .into_iter()
-            .map(|reach| destination_of(&environment, reach, outmatched, pull))
+            .map(|reach| destination_of(&environment, reach, outmatched, pull, tuning, crate_bonus))
             .collect();
         sf_core::sort_by_rank(&mut others, |destination| {
             [-i64::from(destination.rank), 0, 0, 0]
         });
-        others.truncate(level.max_destinations(environment.flood).saturating_sub(1));
+        others.truncate(tuning.max_destinations(environment.flood).saturating_sub(1));
         let stay_danger = environment.danger(&stay.unit);
         let stay_flood_gap = (environment.flood > 0).then(|| environment.flood_gap(&stay.unit));
         let cornered = environment.flood_gap(&stay.unit) <= FLOOD_ESCAPE_MAX_GAP;
-        let mut standing = destination_of(&environment, stay, outmatched, pull);
+        let mut standing =
+            destination_of(&environment, stay, outmatched, pull, tuning, crate_bonus);
         if options.spotted {
-            standing.rank -= SPOTTED_STAY_PENALTY;
+            standing.rank -= tuning.spotted_stay_penalty;
         }
         let mut destinations = vec![standing];
         destinations.extend(others);
@@ -365,16 +379,19 @@ impl Scouting {
             ammo[weapon.index()] = game.ammo(shooter.id, weapon);
         }
         let wounded = shooter.hp * 100 < environment.unit_hp * traits.low_health_percent;
+        let kill_score = kill_score(game, player, tuning.kill_bonus);
+        let opening = game.turns_played() <= traits.patience * game.player_count as u32;
         PlanJob {
             options,
             wounded,
             burrow: None,
             tunnel: None,
-            kill_score: kill_score(game, player),
+            kill_score,
             personality,
             wind: if options.wind_known { game.wind() } else { 0 },
             terrain,
             scene,
+            brains,
             level,
             ammo,
             time_left,
@@ -389,7 +406,7 @@ impl Scouting {
             stay_gap,
             outmatched,
             advancing,
-            opening: game.turns_played() <= traits.patience * game.player_count as u32,
+            opening,
             stay_flood_gap,
             destinations,
             next: 0,
@@ -401,6 +418,10 @@ impl Scouting {
 }
 
 impl PlanJob {
+    fn tuning(&self) -> &Tuning {
+        &self.brains.level(self.level).tuning
+    }
+
     #[cfg(test)]
     pub fn spent_ticks(&self) -> u32 {
         let drafted = self.draft.as_ref().map_or(0, |draft| draft.simulated_ticks);
@@ -420,8 +441,8 @@ impl PlanJob {
     fn sketch(&self, game: &Game, destination: &Destination) -> Draft {
         let remaining = (self.destinations.len() - self.next) as u32;
         let share = self
-            .level
-            .tick_budget()
+            .tuning()
+            .tick_budget
             .saturating_sub(self.simulated_ticks)
             / remaining;
         let moves = destination.reach.buttons.len() as u32;
@@ -442,6 +463,7 @@ impl PlanJob {
             drill_allowed: self.options.drill_allowed,
             priorities: self.options.priorities,
             banned: self.options.banned,
+            brains: self.brains.clone(),
             ..Draft::new(
                 with_shooter(game.units(), &shooter),
                 shooter,
@@ -490,10 +512,12 @@ impl PlanJob {
         if let Some(escape) = planner.escape {
             self.jump = Some(plan_of(destination, Some(escape), escape.score, false));
         }
+        let brains = self.brains.clone();
+        let tuning = &brains.level(self.level).tuning;
         let finishing = self.last_enemy_hp.and_then(|hp| {
             shots
                 .iter()
-                .filter(|shot| can_kill(shot.weapon) && shot.score >= hp + KILL_BONUS)
+                .filter(|shot| can_kill(shot.weapon) && shot.score >= hp + tuning.kill_bonus)
                 .max_by_key(|shot| {
                     (
                         is_unaimed(shot.weapon),
@@ -511,7 +535,7 @@ impl PlanJob {
                 self.finisher = Some(plan_of(destination, Some(shot), shot.score, false));
             }
         }
-        let height_bonus = if self.level == BotLevel::Fort {
+        let height_bonus = if tuning.height_sense {
             environment
                 .tactics(&destination.reach.unit)
                 .map_or(0, |tactics| tactics.height_advantage / FORT_HEIGHT_DIVISOR)
@@ -521,14 +545,17 @@ impl PlanJob {
         let unsafe_penalty = if destination.reach.safe {
             0
         } else {
-            UNSAFE_STAY_PENALTY
+            tuning.unsafe_stay_penalty
         };
         let relative_danger = (destination.danger - self.lowest_danger).max(0);
-        let travel_penalty = relative_danger * self.personality.traits().danger_percent / 100
+        let policy = self.options.policy;
+        let traits = &brains.personalities.of(self.personality).traits;
+        let danger_percent = policy.scale(Dial::Danger, traits.danger_percent);
+        let travel_penalty = relative_danger * danger_percent / 100
             + destination.reach.damage * DAMAGE_PENALTY
             + unsafe_penalty;
         let collect_bonus = if destination.reach.collects {
-            CRATE_PLAN_BONUS
+            policy.scale(Dial::Crates, tuning.crate_plan_bonus)
         } else {
             0
         };
@@ -538,20 +565,21 @@ impl PlanJob {
                 WeaponKind::Teleporter | WeaponKind::Drill | WeaponKind::Grapple => 0,
                 _ => travel_penalty,
             };
-            let taste = if shot.score < KILL_BONUS {
-                self.personality.taste(shot.weapon)
+            let taste = if shot.score < tuning.kill_bonus {
+                let usual = brains.personalities.of(self.personality).taste(shot.weapon);
+                policy.scale(Dial::Weapon(shot.weapon), usual)
             } else {
                 100
             };
             let freshness = if shot.score < self.kill_score {
-                freshness(self.level, shot.weapon, self.options.recent)
+                freshness(tuning, shot.weapon, self.options.recent)
             } else {
                 100
             };
             let liked = shot.score * taste / 100 * freshness / 100;
             let mut score = liked - penalty + height_bonus + collect_bonus;
-            if self.options.spotted && waiting && shot.score < KILL_BONUS {
-                score -= SPOTTED_STAY_PENALTY;
+            if self.options.spotted && waiting && shot.score < tuning.kill_bonus {
+                score -= tuning.spotted_stay_penalty;
             }
             if score <= 0 {
                 continue;
@@ -563,7 +591,7 @@ impl PlanJob {
                 best = Some((score, shot));
             }
             let lingering = self.escaping && destination.danger >= self.stay_danger;
-            if !lingering || shot.score >= KILL_BONUS {
+            if !lingering || shot.score >= tuning.kill_bonus {
                 self.plans
                     .push(plan_of(destination, Some(shot), score, false));
             }
@@ -572,20 +600,30 @@ impl PlanJob {
     }
 
     fn solid(&self) -> bool {
-        self.plans
-            .iter()
-            .any(|plan| plan.shot.is_some_and(|shot| shot.score >= SOLID_SHOT_SCORE))
+        self.plans.iter().any(|plan| {
+            plan.shot
+                .is_some_and(|shot| shot.score >= self.tuning().solid_shot_score)
+        })
     }
 
     fn pressing(&self) -> bool {
         self.options.stagnation >= STAGNATION_TURNS
-            || self.stay_gap > self.personality.traits().engage_gap
+            || self.stay_gap
+                > self.options.policy.scale(
+                    Dial::Engage,
+                    self.brains
+                        .personalities
+                        .of(self.personality)
+                        .traits
+                        .engage_gap,
+                )
     }
 
     fn killing(&self) -> bool {
-        self.plans
-            .iter()
-            .any(|plan| plan.shot.is_some_and(|shot| shot.score >= KILL_BONUS))
+        self.plans.iter().any(|plan| {
+            plan.shot
+                .is_some_and(|shot| shot.score >= self.tuning().kill_bonus)
+        })
     }
 
     pub fn shelters(&self) -> bool {
@@ -596,7 +634,7 @@ impl PlanJob {
             return self.plans.is_empty() && self.refuge_plan().is_none();
         }
         self.wounded
-            || self.options.spotted
+            || self.options.spotted && self.tuning().digs_in_when_spotted
             || self.advancing && !self.solid() && self.advance_plan().is_none()
     }
 
@@ -712,13 +750,19 @@ fn destination_of(
     reach: Reach,
     outmatched: bool,
     pull: Option<i32>,
+    tuning: &Tuning,
+    crate_bonus: i32,
 ) -> Destination {
     let danger = environment.danger(&reach.unit);
     let gap = environment
         .nearest_enemy(reach.unit.center())
         .map_or(0, |enemy| distance(enemy.center(), reach.unit.center()));
-    let unsafe_penalty = if reach.safe { 0 } else { UNSAFE_STAY_PENALTY };
-    let collect_bonus = if reach.collects { CRATE_RANK_BONUS } else { 0 };
+    let unsafe_penalty = if reach.safe {
+        0
+    } else {
+        tuning.unsafe_stay_penalty
+    };
+    let collect_bonus = if reach.collects { crate_bonus } else { 0 };
     let cover = environment.cover_value(&reach.unit);
     let advance = pull.map_or(0, |from| {
         (from - gap).clamp(-ADVANCE_RANK_CLAMP, ADVANCE_RANK_CLAMP) * ADVANCE_RANK_WEIGHT
@@ -731,7 +775,7 @@ fn destination_of(
     Destination {
         danger,
         approach: gap
-            + danger * APPROACH_DANGER_WEIGHT
+            + danger * tuning.approach_danger_weight
             + reach.damage * DAMAGE_PENALTY
             + unsafe_penalty
             - collect_bonus,
@@ -750,7 +794,7 @@ fn spread_order(aim: i32) -> (i32, i32) {
     (offset / (2 * AIM_STEP) % 2, offset)
 }
 
-fn freshness(level: BotLevel, weapon: WeaponKind, recent: [u32; WeaponKind::COUNT]) -> i32 {
+fn freshness(tuning: &Tuning, weapon: WeaponKind, recent: [u32; WeaponKind::COUNT]) -> i32 {
     if matches!(
         weapon,
         WeaponKind::Grapple
@@ -762,11 +806,7 @@ fn freshness(level: BotLevel, weapon: WeaponKind, recent: [u32; WeaponKind::COUN
     ) {
         return 100;
     }
-    let weariness = match level {
-        BotLevel::Fort => FORT_WEARINESS_PERCENT,
-        _ => WEARINESS_PERCENT,
-    };
-    (100 - weariness * recent[weapon.index()] as i32).max(0)
+    (100 - tuning.weariness_percent * recent[weapon.index()] as i32).max(0)
 }
 
 fn can_kill(weapon: WeaponKind) -> bool {
@@ -822,6 +862,7 @@ pub(crate) struct TeleportSweep {
 }
 
 pub(crate) struct Draft {
+    pub(crate) brains: Arc<Brains>,
     pub(crate) shooter: Unit,
     pub(crate) units: Vec<Unit>,
     pub(crate) wind: i32,
@@ -858,6 +899,7 @@ impl Draft {
         personality: Personality,
     ) -> Draft {
         Draft {
+            brains: Brains::shipped().clone(),
             shooter,
             units,
             wind: 0,
@@ -885,6 +927,10 @@ impl Draft {
             banned: Banned::default(),
             progress: Progress::default(),
         }
+    }
+
+    pub(crate) fn tuning(&self) -> &Tuning {
+        &self.brains.level(self.level).tuning
     }
 
     pub(crate) fn paused(&self) -> bool {
@@ -1007,7 +1053,7 @@ impl Planner<'_> {
     }
 
     fn plan_bubble(&mut self, weapon: WeaponKind) {
-        if self.ammo[weapon.index()] == 0 || !self.level.allows(weapon) {
+        if self.ammo[weapon.index()] == 0 || !self.tuning().allows(weapon) {
             return;
         }
         let at = self.shooter.center();
@@ -1031,7 +1077,7 @@ impl Planner<'_> {
         if weapon == WeaponKind::AtomicBomb && self.opening {
             return false;
         }
-        self.level.allows(weapon)
+        self.tuning().allows(weapon)
             || weapon == WeaponKind::Teleporter && (self.env.flood > 0 || self.trapped())
             || self.last_call.is_some() && weapon == WeaponKind::Grapple
             || weapon == WeaponKind::Drill && self.entrenched()
@@ -1065,7 +1111,9 @@ impl Planner<'_> {
             self.progress.cursor = 0;
             self.shortlist();
         }
-        if self.level != BotLevel::Fort {
+        let knocks = self.tuning().weighs_knockback;
+        let steadies = self.tuning().expects_noise && self.tuning().aim_noise > 0;
+        if !knocks && !steadies {
             return true;
         }
         while self.progress.cursor < self.candidates.len() {
@@ -1073,9 +1121,12 @@ impl Planner<'_> {
                 return false;
             }
             let shot = self.candidates[self.progress.cursor];
-            if self.can_fly(shot.weapon) {
+            let index = self.progress.cursor;
+            if steadies {
+                self.candidates[index].score = self.steadied_score(&shot);
+            }
+            if knocks && self.can_fly(shot.weapon) {
                 let bonus = self.knock_bonus(&shot);
-                let index = self.progress.cursor;
                 self.candidates[index].score += bonus;
             }
             self.progress.cursor += 1;
@@ -1087,7 +1138,7 @@ impl Planner<'_> {
         self.progress.pause_at = None;
         self.refine();
         let mut shots = std::mem::take(&mut self.candidates);
-        if self.level == BotLevel::Fort {
+        if self.tuning().reranks_shots {
             sf_core::sort_by_rank(&mut shots, |plan| [-i64::from(self.worth(plan)), 0, 0, 0]);
         }
         (shots, self.best_any)
@@ -1251,12 +1302,12 @@ impl Planner<'_> {
     fn throws(&self, weapon: WeaponKind) -> Vec<(Facing, i32, u32)> {
         let facings = self.facings();
         let mut throws = Vec::new();
-        for sweep in self.level.sweeps() {
+        for sweep in self.tuning().sweeps() {
             let mut aimings: Vec<(Facing, i32)> = facings
                 .iter()
                 .flat_map(|&facing| Self::aims(sweep.aim_offset).map(move |aim| (facing, aim)))
                 .collect();
-            if weapon.behavior() == Behavior::Bouncing && self.level != BotLevel::Fort {
+            if weapon.behavior() == Behavior::Bouncing && self.tuning().spreads_bouncing_aims {
                 sf_core::sort_by_rank(&mut aimings, |&(_, aim)| {
                     let (parity, offset) = spread_order(aim);
                     [i64::from(parity), i64::from(offset), 0, 0]
@@ -1438,7 +1489,7 @@ impl Planner<'_> {
     fn plan_rifle(&mut self, weapon: WeaponKind) -> bool {
         let from = self.shooter.center();
         let offsets: Vec<usize> = self
-            .level
+            .tuning()
             .sweeps()
             .iter()
             .map(|sweep| sweep.aim_offset)
@@ -1680,7 +1731,7 @@ impl Planner<'_> {
         if self.entrenched() && self.env.tunnel_heading(&self.shooter).is_some() {
             self.tunnel = Some(plan);
         }
-        if !self.level.allows(weapon) || !self.env.drill_is_safe(&self.shooter) {
+        if !self.tuning().allows(weapon) || !self.env.drill_is_safe(&self.shooter) {
             return true;
         }
         if self.stuck {
@@ -1694,7 +1745,7 @@ impl Planner<'_> {
     pub(crate) fn plan_teleport(&mut self, weapon: WeaponKind) -> bool {
         let stay_danger = self.stay_danger - self.env.comfort_danger(&self.shooter);
         let trapped = self.trapped();
-        let usual = (self.level.allows(weapon) || trapped)
+        let usual = (self.tuning().allows(weapon) || trapped)
             && (self.stuck || trapped || stay_danger >= TELEPORT_DANGER_THRESHOLD);
         if !usual && self.last_call.is_none() {
             return true;
@@ -1811,7 +1862,13 @@ impl Planner<'_> {
     }
 
     fn assess(&self, after: &[Unit]) -> Outcome {
-        assess(&self.units, after, self.shooter.player, &self.priorities)
+        assess(
+            &self.units,
+            after,
+            self.shooter.player,
+            &self.priorities,
+            Weights::of(self.tuning()),
+        )
     }
 
     fn blasts_of(&mut self, plan: &ShotPlan) -> Vec<Blast> {
@@ -1863,6 +1920,45 @@ impl Planner<'_> {
         }
     }
 
+    pub(crate) fn steadied_score(&mut self, plan: &ShotPlan) -> i32 {
+        if plan.swing.is_some()
+            || matches!(plan.weapon.behavior(), Behavior::Beam | Behavior::Wall)
+            || !matches!(
+                plan.weapon.spec().aiming,
+                Aiming::Angle | Aiming::AngleAndPower
+            )
+        {
+            return plan.score;
+        }
+        let noise = self.tuning().aim_noise;
+        let mut total = 2 * plan.score;
+        for offset in [-noise, noise] {
+            let mut skewed = *plan;
+            skewed.aim_degrees += offset;
+            if let Some(score) = self.replayed_score(&skewed) {
+                total += score.unwrap_or(-plan.score.max(0));
+            }
+        }
+        let floor = if plan.score >= self.tuning().kill_bonus {
+            plan.score / 2 + 1
+        } else {
+            i32::MIN
+        };
+        (total / 4).max(floor)
+    }
+
+    fn replayed_score(&mut self, plan: &ShotPlan) -> Option<Option<i32>> {
+        if plan.weapon.behavior() == Behavior::Bat {
+            let batter = self.aimed(plan.facing, plan.aim_degrees);
+            if fist_targets(&self.units, &batter).is_empty() {
+                return None;
+            }
+            return Some(self.bat_score(plan.weapon, plan.facing, plan.aim_degrees));
+        }
+        let blasts = self.blasts_of(plan);
+        (!blasts.is_empty()).then(|| self.safe_score(plan.weapon, &blasts))
+    }
+
     fn knock_bonus(&mut self, plan: &ShotPlan) -> i32 {
         if plan.weapon.spec().aiming == Aiming::None
             || matches!(plan.weapon.behavior(), Behavior::Payload(_))
@@ -1874,6 +1970,8 @@ impl Planner<'_> {
             return 0;
         }
         let mut after = self.blasted(&blasts);
+        let weights = Weights::of(self.tuning());
+        let lava_push_bonus = self.tuning().lava_push_bonus;
         let player = self.shooter.player;
         let mut bonus = 0;
         let mut flown = 0;
@@ -1908,13 +2006,13 @@ impl Planner<'_> {
                     > 0;
             let mut value = hp - unit.hp;
             if !unit.alive {
-                value += KILL_BONUS;
+                value += weights.kill_bonus;
             }
             if burning {
-                value += LAVA_PUSH_BONUS;
+                value += lava_push_bonus;
             }
             if unit.player == player {
-                bonus -= value * SELF_DAMAGE_WEIGHT;
+                bonus -= value * weights.self_damage;
             } else {
                 bonus += value;
             }
@@ -1929,6 +2027,7 @@ fn assess(
     after: &[Unit],
     player: u8,
     priorities: &[i32; TRACKED_PLAYERS],
+    weights: Weights,
 ) -> Outcome {
     let mut outcome = Outcome {
         score: 0,
@@ -1940,10 +2039,10 @@ fn assess(
         let dealt = before.hp - after.hp;
         let killed = before.alive && !after.alive;
         if before.player == player {
-            outcome.score -= SELF_DAMAGE_WEIGHT * dealt;
+            outcome.score -= weights.self_damage * dealt;
             outcome.own_loss += dealt;
             if killed {
-                outcome.score -= KILL_BONUS * SELF_DAMAGE_WEIGHT;
+                outcome.score -= weights.kill_bonus * weights.self_damage;
                 outcome.own_killed = true;
             }
         } else {
@@ -1954,7 +2053,7 @@ fn assess(
             outcome.score += dealt * priority / BASE_PRIORITY;
             outcome.enemy_loss += dealt;
             if killed {
-                outcome.score += KILL_BONUS;
+                outcome.score += weights.kill_bonus;
             }
         }
     }
@@ -1967,11 +2066,12 @@ pub(crate) fn damage_score(
     player: u8,
     priorities: &[i32; TRACKED_PLAYERS],
     own_hull_loss: i32,
+    weights: Weights,
 ) -> i32 {
-    assess(before, after, player, priorities).score - SELF_DAMAGE_WEIGHT * own_hull_loss
+    assess(before, after, player, priorities, weights).score - weights.self_damage * own_hull_loss
 }
 
-pub(crate) fn kill_score(game: &Game, player: u8) -> i32 {
+pub(crate) fn kill_score(game: &Game, player: u8, kill_bonus: i32) -> i32 {
     let weakest = game
         .units()
         .iter()
@@ -1979,10 +2079,20 @@ pub(crate) fn kill_score(game: &Game, player: u8) -> i32 {
         .map(|unit| unit.hp)
         .min()
         .unwrap_or(0);
-    weakest + KILL_BONUS
+    weakest + kill_bonus
 }
 
+#[cfg(test)]
 pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
+    shot_is_safe_for(game, shot, Brains::shipped(), BotLevel::Fort)
+}
+
+pub(crate) fn shot_is_safe_for(
+    game: &Game,
+    shot: &ShotPlan,
+    brains: &Arc<Brains>,
+    level: BotLevel,
+) -> bool {
     let Some(active) = game.active_unit() else {
         return true;
     };
@@ -1996,10 +2106,11 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
         env: &environment,
         draft: Draft {
             wind: game.wind(),
+            brains: brains.clone(),
             ..Draft::new(
                 game.units().to_vec(),
                 shooter.clone(),
-                BotLevel::Fort,
+                level,
                 Personality::Artilleur,
             )
         },

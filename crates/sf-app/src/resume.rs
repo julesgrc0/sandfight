@@ -167,9 +167,11 @@ pub fn keepable(screen: &Screen) -> Option<Screen> {
     };
     match screen {
         Screen::HostLobby | Screen::NearbyList | Screen::ClientLobby | Screen::Failed(_) => None,
-        Screen::Dev | Screen::DevSprites | Screen::DevSounds | Screen::DevChat => {
-            Some(Screen::Menu)
-        }
+        Screen::Dev
+        | Screen::DevSprites
+        | Screen::DevSounds
+        | Screen::DevChat
+        | Screen::DevBots => Some(Screen::Menu),
         Screen::MissionEnd(weapon) => Some(Screen::Mission(*weapon)),
         Screen::LessonEnd(element) => Some(Screen::Lesson(*element)),
         Screen::Paused(previous) => wrapped(previous, &Screen::Paused),

@@ -83,10 +83,11 @@ pub enum Icon {
     FlaskConical,
     Bomb,
     Truck,
+    Code,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 76] = [
+    pub const ALL: [Icon; 77] = [
         Icon::Play,
         Icon::Pause,
         Icon::Settings,
@@ -163,6 +164,7 @@ impl Icon {
         Icon::FlaskConical,
         Icon::Bomb,
         Icon::Truck,
+        Icon::Code,
     ];
 
     pub fn lucide_name(self) -> &'static str {
@@ -243,6 +245,7 @@ impl Icon {
             Icon::FlaskConical => "flask-conical",
             Icon::Bomb => "bomb",
             Icon::Truck => "truck",
+            Icon::Code => "code",
         }
     }
 }

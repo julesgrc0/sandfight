@@ -1,4 +1,6 @@
+use crate::brain::Brains;
 use crate::weapon::WeaponKind;
+use serde::{Deserialize, Serialize};
 use sf_core::Rng;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -10,7 +12,8 @@ pub enum Personality {
     Rancunier,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Traits {
     pub low_health_percent: i32,
     pub engage_gap: i32,
@@ -20,52 +23,6 @@ pub struct Traits {
     pub grudge_percent: i32,
     pub cover: i32,
 }
-
-const BRAWLER: Traits = Traits {
-    low_health_percent: 10,
-    engage_gap: 60,
-    danger_percent: 60,
-    whim_percent: 15,
-    patience: 1,
-    grudge_percent: 20,
-    cover: 0,
-};
-const CAREFUL: Traits = Traits {
-    low_health_percent: 45,
-    engage_gap: 170,
-    danger_percent: 150,
-    whim_percent: 10,
-    patience: 5,
-    grudge_percent: 10,
-    cover: 20,
-};
-const GUNNER: Traits = Traits {
-    low_health_percent: 25,
-    engage_gap: 120,
-    danger_percent: 100,
-    whim_percent: 10,
-    patience: 3,
-    grudge_percent: 10,
-    cover: 0,
-};
-const JOKER: Traits = Traits {
-    low_health_percent: 25,
-    engage_gap: 110,
-    danger_percent: 90,
-    whim_percent: 60,
-    patience: 2,
-    grudge_percent: 10,
-    cover: 0,
-};
-const BITTER: Traits = Traits {
-    low_health_percent: 20,
-    engage_gap: 110,
-    danger_percent: 90,
-    whim_percent: 15,
-    patience: 4,
-    grudge_percent: 60,
-    cover: 0,
-};
 
 impl Personality {
     pub const ALL: [Personality; 5] = [
@@ -83,36 +40,10 @@ impl Personality {
     }
 
     pub fn traits(self) -> &'static Traits {
-        match self {
-            Personality::Fonceur => &BRAWLER,
-            Personality::Prudent => &CAREFUL,
-            Personality::Artilleur => &GUNNER,
-            Personality::Farceur => &JOKER,
-            Personality::Rancunier => &BITTER,
-        }
+        &Brains::shipped().personalities.of(self).traits
     }
 
     pub fn taste(self, weapon: WeaponKind) -> i32 {
-        use WeaponKind::*;
-        match (self, weapon) {
-            (Personality::Fonceur, Fist | Dynamite | Clone | Grapple | Bat) => 140,
-            (Personality::Fonceur, Rifle) => 130,
-            (Personality::Fonceur, RockWall) => 60,
-            (Personality::Prudent, Mine | RockWall | Girder) => 150,
-            (Personality::Prudent, Teleporter | Drill) => 130,
-            (Personality::Prudent, XRay) => 120,
-            (Personality::Prudent, Fist | Dynamite) => 60,
-            (Personality::Artilleur, Rocket) => 115,
-            (Personality::Artilleur, Grenade) => 125,
-            (
-                Personality::Artilleur,
-                FragGrenade | Airstrike | AtomicBomb | BlessedGrenade | Banana | Napalm,
-            ) => 130,
-            (Personality::Artilleur, Fist) => 80,
-            (Personality::Farceur, SandBomb | WaterBomb | Clone | Grapple | Sheep | Banana) => 160,
-            (Personality::Farceur, LavaCocktail | AcidFlask | Mine) => 150,
-            (Personality::Farceur, Rocket) => 80,
-            _ => 100,
-        }
+        Brains::shipped().personalities.of(self).taste(weapon)
     }
 }

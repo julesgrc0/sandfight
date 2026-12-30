@@ -16,6 +16,7 @@ use crate::bot_reach::RetreatSearch;
 use crate::bot_terrain::{Environment, Posture, Threat, distance, flood_outlook};
 use crate::bot_time::{avoid_repeat, future_value, outlook};
 use crate::bot_weapons::{Blast, SCARCE_AMMO_VALUE, SHARD_PLAN_REACH, vehicle_rival_score};
+use crate::brain_graph::Policy;
 use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
 use crate::input::{Buttons, Command, TickInput};
@@ -189,6 +190,7 @@ impl Duel {
 
 fn artillery_options() -> PlanOptions {
     PlanOptions {
+        policy: Policy::default(),
         wind_known: true,
         allow_moves: true,
         grapple_allowed: true,
@@ -1220,6 +1222,135 @@ fn planner_for<'a>(
     }
 }
 
+fn passes_its_turn_alight(brains: crate::brain::Brains, hp: i32) -> bool {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        ammo_of(&[(WeaponKind::Rifle, -1)]),
+        100,
+    );
+    let id = duel.game.active_unit().expect("a unit");
+    let unit = &mut duel.game.units[usize::from(id)];
+    unit.hp = hp;
+    unit.burning_ticks = crate::tuning::BURN_TICKS;
+    let mut bot =
+        Bot::new(duel.subject, BotLevel::Moyen, 1).with_brains(std::sync::Arc::new(brains));
+    for _ in 0..600 {
+        let input = bot.input(&duel.game);
+        if input.commands.contains(&Command::SkipTurn) {
+            return true;
+        }
+        if !input.commands.is_empty() {
+            return false;
+        }
+        duel.game.step(&input);
+    }
+    false
+}
+
+#[test]
+fn a_bot_about_to_burn_to_death_passes_its_turn() {
+    let shipped = || crate::brain::Brains::shipped().as_ref().clone();
+    assert!(passes_its_turn_alight(shipped(), 20));
+    assert!(!passes_its_turn_alight(shipped(), 60));
+    let mut reckless = shipped();
+    reckless.moyen.tuning.burning_skip_health = 0;
+    assert!(!passes_its_turn_alight(reckless, 20));
+}
+
+#[test]
+fn a_shot_the_aim_noise_would_miss_is_worth_less() {
+    let duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        ammo_of(&[(WeaponKind::Rifle, -1)]),
+        100,
+    );
+    let mut terrain = duel.game.world().clone();
+    terrain.clear_bodies();
+    let environment = Environment::new(&duel.game, &terrain);
+    let mut planner = planner_for(&environment, &duel, u32::MAX, None);
+    planner.draft.brains = {
+        let mut brains = crate::brain::Brains::shipped().as_ref().clone();
+        brains.faible.tuning.aim_noise = 3;
+        std::sync::Arc::new(brains)
+    };
+    let toward = if planner.draft.shooter.center().x < 225 {
+        Facing::Right
+    } else {
+        Facing::Left
+    };
+    let aimed = planner.shot(WeaponKind::Rifle, toward, 0, 20);
+    assert_eq!(planner.steadied_score(&aimed), 10);
+    let killing = ShotPlan { score: 80, ..aimed };
+    assert_eq!(planner.steadied_score(&killing), 41);
+    let called = ShotPlan {
+        weapon: WeaponKind::Airstrike,
+        ..aimed
+    };
+    assert_eq!(planner.steadied_score(&called), 20);
+}
+
+fn bare_terrain(duel: &Duel) -> World {
+    let mut terrain = duel.game.world().clone();
+    terrain.clear_bodies();
+    terrain
+}
+
+fn noisy_planner<'a>(env: &'a Environment<'a>, duel: &Duel, enemy_x: i32) -> Planner<'a> {
+    let mut planner = planner_for(env, duel, u32::MAX, None);
+    let mut brains = crate::brain::Brains::shipped().as_ref().clone();
+    brains.faible.tuning.aim_noise = 3;
+    planner.draft.brains = std::sync::Arc::new(brains);
+    arranged(&mut planner, (20, FLOOR), (enemy_x, FLOOR));
+    planner
+}
+
+#[test]
+fn the_aim_noise_replays_a_bat_swing_with_the_bat() {
+    let duel = armed_duel(WeaponKind::Bat, 2);
+    let terrain = bare_terrain(&duel);
+    let env = Environment::new(&duel.game, &terrain);
+    let mut planner = noisy_planner(&env, &duel, 66);
+    let score = planner
+        .bat_score(WeaponKind::Bat, Facing::Right, 0)
+        .expect("an enemy within reach");
+    let swing = planner.shot(WeaponKind::Bat, Facing::Right, 0, score);
+    assert!(score > 0);
+    assert_eq!(planner.steadied_score(&swing), score);
+    arranged(&mut planner, (20, FLOOR), (300, FLOOR));
+    assert_eq!(planner.steadied_score(&swing), score / 2);
+}
+
+#[test]
+fn the_aim_noise_replays_a_burst_with_its_own_rays() {
+    let duel = armed_duel(WeaponKind::MachineGun, 3);
+    let terrain = bare_terrain(&duel);
+    let env = Environment::new(&duel.game, &terrain);
+    let mut planner = noisy_planner(&env, &duel, 90);
+    let blasts = planner.burst_blasts(Facing::Right, 0);
+    let score = planner
+        .safe_score(WeaponKind::MachineGun, &blasts)
+        .expect("a safe burst");
+    let burst = planner.shot(WeaponKind::MachineGun, Facing::Right, 0, score);
+    assert!(score > 0);
+    assert!(planner.steadied_score(&burst) > score / 2);
+}
+
+#[test]
+fn a_weapon_without_a_blast_keeps_its_score_despite_the_aim_noise() {
+    let duel = armed_duel(WeaponKind::Girder, 2);
+    let terrain = bare_terrain(&duel);
+    let env = Environment::new(&duel.game, &terrain);
+    let mut planner = noisy_planner(&env, &duel, 300);
+    for weapon in [WeaponKind::Girder, WeaponKind::Sheep, WeaponKind::RockWall] {
+        let plan = planner.shot(weapon, Facing::Right, 0, 20);
+        assert_eq!(planner.steadied_score(&plan), 20, "{weapon:?}");
+    }
+}
+
 #[test]
 fn every_simulated_walk_is_counted() {
     for level in LEVELS {
@@ -2040,8 +2171,11 @@ fn a_bot_gets_tired_of_the_same_weapon() {
     let ammo = ammo_of(&[(WeaponKind::Rocket, -1), (WeaponKind::Grenade, -1)]);
     let duel = roomy_duel(ammo, 130);
     let chosen = |recent: &[WeaponKind]| {
-        let mut bot =
-            Bot::new(duel.subject, BotLevel::Moyen, 1).with_personality(Personality::Prudent);
+        let mut brains = crate::brain::Brains::shipped().as_ref().clone();
+        brains.moyen.tuning.expects_noise = false;
+        let mut bot = Bot::new(duel.subject, BotLevel::Moyen, 1)
+            .with_personality(Personality::Prudent)
+            .with_brains(std::sync::Arc::new(brains));
         for &weapon in recent {
             bot.remember_shot(weapon);
         }

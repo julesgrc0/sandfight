@@ -1,7 +1,11 @@
+#[cfg(test)]
 use crate::bot::BotLevel;
 use crate::bot_memory::TRACKED_PLAYERS;
 use crate::bot_planner::damage_score;
 use crate::bot_terrain::{Environment, Walk};
+#[cfg(test)]
+use crate::brain::Brains;
+use crate::brain::Tuning;
 use crate::explosion::{damage_units, falloff};
 use crate::game::Game;
 use crate::input::Buttons;
@@ -80,8 +84,9 @@ impl TankSearch {
         held: Option<Facing>,
         priorities: [i32; TRACKED_PLAYERS],
         budget: u32,
+        weights: Weights,
     ) -> TankSearch {
-        let gunnery = Gunnery::new(game, gunner, priorities, budget);
+        let gunnery = Gunnery::new(game, gunner, priorities, budget, weights);
         TankSearch {
             terrain: cleared_terrain(game),
             sweep: AimSweep::new(&gunnery, tank, held),
@@ -102,7 +107,23 @@ impl TankSearch {
     }
 }
 
+#[derive(Copy, Clone)]
+pub(crate) struct Weights {
+    pub self_damage: i32,
+    pub kill_bonus: i32,
+}
+
+impl Weights {
+    pub(crate) fn of(tuning: &Tuning) -> Weights {
+        Weights {
+            self_damage: tuning.self_damage_weight,
+            kill_bonus: tuning.kill_bonus,
+        }
+    }
+}
+
 pub(crate) struct Gunnery {
+    weights: Weights,
     units: Vec<Unit>,
     vehicles: Vec<Vehicle>,
     wind: i32,
@@ -125,12 +146,14 @@ impl Gunnery {
         gunner: u8,
         priorities: [i32; TRACKED_PLAYERS],
         budget: u32,
+        weights: Weights,
     ) -> Gunnery {
         let mut units = game.units().to_vec();
         let shooter = &mut units[usize::from(gunner)];
         shooter.motion = Motion::Driving;
         let player = shooter.player;
         Gunnery {
+            weights,
             units,
             vehicles: game.vehicles().to_vec(),
             wind: game.wind(),
@@ -183,7 +206,14 @@ impl Gunnery {
             SHELL_DAMAGE,
         )
         .map_or(0, |(_, dealt)| dealt);
-        let score = damage_score(&self.units, &after, self.player, &self.priorities, hull);
+        let score = damage_score(
+            &self.units,
+            &after,
+            self.player,
+            &self.priorities,
+            hull,
+            self.weights,
+        );
         (score, landing)
     }
 }
@@ -438,9 +468,20 @@ pub(crate) struct Survey {
 }
 
 impl Survey {
+    #[cfg(test)]
     pub(crate) fn new(
         game: &Game,
         level: BotLevel,
+        priorities: [i32; TRACKED_PLAYERS],
+    ) -> Option<Survey> {
+        let tuning = &Brains::shipped().level(level).tuning;
+        Survey::informed(game, tuning.tick_budget, Weights::of(tuning), priorities)
+    }
+
+    pub(crate) fn informed(
+        game: &Game,
+        tick_budget: u32,
+        weights: Weights,
         priorities: [i32; TRACKED_PLAYERS],
     ) -> Option<Survey> {
         let active = game.active_unit()?;
@@ -459,7 +500,7 @@ impl Survey {
             .cloned()
             .collect();
         Some(Survey {
-            gunnery: Gunnery::new(game, unit.id, priorities, level.tick_budget() / 2),
+            gunnery: Gunnery::new(game, unit.id, priorities, tick_budget / 2, weights),
             unit,
             vehicles,
             next: 0,

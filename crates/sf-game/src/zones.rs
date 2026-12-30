@@ -1,3 +1,4 @@
+use crate::mapgen::smooth_profile;
 use crate::settings::GameSettings;
 use crate::tuning::SKY_FRACTION;
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,9 @@ const MIN_PLAYERS: usize = 1;
 const MAX_PLAYERS: usize = 8;
 const MIN_BRUSH_RADIUS: i32 = 1;
 const MAX_BRUSH_RADIUS: i32 = 12;
+const MIN_HEIGHT_PERCENT: i32 = 30;
+const MAX_HEIGHT_PERCENT: i32 = 60;
+const ROCK_PERCENT: i32 = 40;
 
 pub fn zone_rect(map_width: i32, map_height: i32, player_count: usize, index: usize) -> IRect {
     let count = player_count.clamp(MIN_PLAYERS, MAX_PLAYERS) as i32;
@@ -25,6 +29,41 @@ pub fn zone_rect(map_width: i32, map_height: i32, player_count: usize, index: us
 pub struct ZoneData {
     pub index: u8,
     pub encoded: Vec<u8>,
+}
+
+pub fn bot_zone(rect: IRect, map_height: i32, seed: u64) -> Vec<(IVec2, Material)> {
+    let lowest = map_height * MIN_HEIGHT_PERCENT / 100;
+    let highest = map_height * MAX_HEIGHT_PERCENT / 100;
+    let profile = smooth_profile(seed, rect.max_x - rect.min_x + 1, lowest, highest);
+    let mut cells = Vec::new();
+    for x in rect.min_x..=rect.max_x {
+        let height = profile[(x - rect.min_x) as usize];
+        let top = map_height - height;
+        let rock_top = map_height - height * ROCK_PERCENT / 100;
+        for y in top.max(rect.min_y)..=(map_height - 1).min(rect.max_y) {
+            let material = if y >= rock_top {
+                Material::Rock
+            } else {
+                Material::Dirt
+            };
+            cells.push((IVec2 { x, y }, material));
+        }
+    }
+    cells
+}
+
+pub fn bot_zone_data(settings: &GameSettings, count: usize, index: usize, seed: u64) -> ZoneData {
+    let settings = settings.sanitized();
+    let (width, height) = settings.map_size.dimensions();
+    let rect = zone_rect(width, height, count, index);
+    let mut world = World::new(width, height, seed);
+    for (position, material) in bot_zone(rect, height, seed) {
+        world.place(position.x, position.y, material);
+    }
+    ZoneData {
+        index: index as u8,
+        encoded: world.encode_materials(rect),
+    }
 }
 
 pub struct BuildCanvas {

@@ -1,4 +1,4 @@
-use crate::support::turns::{bot_input, bots_of};
+use crate::support::turns::{bot_input, reference_bots_of};
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{IRect, IVec2, Rng};
 use sf_game::tuning::{FLIGHT_TICKS, HELICOPTER_ROUNDS, MAX_VEHICLES};
@@ -49,7 +49,7 @@ fn next_turn(game: &mut Game) -> Vec<GameEvent> {
 #[test]
 fn nothing_is_dropped_without_the_option() {
     let mut game = Game::new(GameSettings::default(), 2, &flat_map(), 7);
-    let mut bots = bots_of(&[BotLevel::Moyen, BotLevel::Moyen], 3);
+    let mut bots = reference_bots_of(&[BotLevel::Moyen, BotLevel::Moyen], 3);
     let mut sums = Vec::new();
     for tick in 0..4000 {
         let input = bot_input(&mut bots, &game);

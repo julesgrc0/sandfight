@@ -16,6 +16,7 @@ use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
 use crate::cues::{VehicleHum, cues_for_tick, match_end_cue, timer_cue};
 use crate::dev::DEV_TOOLS;
+use crate::dev::brain_input::BrainEvent;
 use crate::dev::chat_view::ChatEvent;
 use crate::dev::playground::Playground;
 use crate::dev::playground_view::{OverlayFrame, draw_overlays, draw_panel, playground_layout};
@@ -209,6 +210,7 @@ fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
 
 mod battle;
 mod battle_frame;
+mod brain_stage;
 mod dev;
 mod input;
 mod launch;
@@ -302,6 +304,7 @@ pub struct App {
     backdrop: Backdrop,
     source: SpriteSource,
     dev: DevSession,
+    trial_stage: Option<brain_stage::TrialStage>,
     playground: Option<Playground>,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
@@ -438,6 +441,7 @@ impl App {
             backdrop,
             source,
             dev: DevSession::default(),
+            trial_stage: None,
             playground: None,
             launch_theme,
             probe: None,
@@ -714,7 +718,12 @@ impl App {
             Screen::DevSprites if DEV_TOOLS => self.frame_dev_sprites(),
             Screen::DevSounds if DEV_TOOLS => self.frame_dev_sounds(),
             Screen::DevChat if DEV_TOOLS => self.frame_dev_chat(),
-            Screen::Dev | Screen::DevSprites | Screen::DevSounds | Screen::DevChat => {
+            Screen::DevBots if DEV_TOOLS => self.frame_dev_bots(),
+            Screen::Dev
+            | Screen::DevSprites
+            | Screen::DevSounds
+            | Screen::DevChat
+            | Screen::DevBots => {
                 self.screen = Screen::Menu;
             }
             Screen::LocalSetup => self.frame_setup(),

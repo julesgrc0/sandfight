@@ -10,8 +10,8 @@ Pour tous les formats : les espaces et le retour chariot de fin de ligne sont ig
 |---|---|---|
 | `data/sprites/*.sfs` (14 fichiers : units, weapons, held, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor, vehicles) | `sprite <nom> <largeur> <hauteur> <images>` puis `hauteur x images` lignes de `largeur` caractères | sprites ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
 | `data/font.sfs` | `font <hauteur> <ligne de base>` puis `glyph <nom> <largeur>` et `hauteur` lignes de `#` (encre) et `.` | police bitmap, hauteur 11, ASCII imprimable, accents français, lettres espagnoles et portugaises, alphabet russe ; `?` sert de glyphe de repli |
-| `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 76 icônes Lucide 16x16, fichier généré |
-| `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 44 presets de synthèse de type sfxr |
+| `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 77 icônes Lucide 16x16, fichier généré |
+| `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 49 presets de synthèse de type sfxr |
 | `data/shaders/time.fs` | GLSL, embarqué par `TIME_SHADER` (`lib.rs`) | shader de la pilule temporelle |
 | `data/chat.sft` | `quick <id> <Emote> <texte>` (8, 16 au plus), puis blocs `pool <nom>` de lignes `line [w=N] [c=N] <texte>` | messages rapides et répliques par situation |
 

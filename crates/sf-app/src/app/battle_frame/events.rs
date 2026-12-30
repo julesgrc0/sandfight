@@ -1,30 +1,30 @@
 use super::*;
 
-pub(super) struct EventSinks<'a> {
-    pub(super) particles: &'a mut Particles,
-    pub(super) effects: &'a mut Effects,
-    pub(super) ripples: &'a mut Ripples,
-    pub(super) tracker: &'a mut UnitTracker,
-    pub(super) power_marks: &'a mut PowerMarks,
-    pub(super) season_banner: &'a mut Option<(Season, f32)>,
-    pub(super) round_summary: &'a mut Option<(u32, Option<u8>)>,
-    pub(super) match_winner: &'a mut Option<u8>,
-    pub(super) blasts: &'a mut Vec<(f32, f32)>,
-    pub(super) audio: Option<&'a SoundBank>,
-    pub(super) seats: &'a [Seat],
-    pub(super) graphics: GraphicsSettings,
+pub(in crate::app) struct EventSinks<'a> {
+    pub(in crate::app) particles: &'a mut Particles,
+    pub(in crate::app) effects: &'a mut Effects,
+    pub(in crate::app) ripples: &'a mut Ripples,
+    pub(in crate::app) tracker: &'a mut UnitTracker,
+    pub(in crate::app) power_marks: &'a mut PowerMarks,
+    pub(in crate::app) season_banner: &'a mut Option<(Season, f32)>,
+    pub(in crate::app) round_summary: &'a mut Option<(u32, Option<u8>)>,
+    pub(in crate::app) match_winner: &'a mut Option<u8>,
+    pub(in crate::app) blasts: &'a mut Vec<(f32, f32)>,
+    pub(in crate::app) audio: Option<&'a SoundBank>,
+    pub(in crate::app) seats: &'a [Seat],
+    pub(in crate::app) graphics: GraphicsSettings,
 }
 
-pub(super) struct EventMoment<'a> {
-    pub(super) game: &'a Game,
-    pub(super) events: &'a [GameEvent],
-    pub(super) tick: u64,
-    pub(super) round: u32,
-    pub(super) shelled: bool,
-    pub(super) round_ends_screen: bool,
+pub(in crate::app) struct EventMoment<'a> {
+    pub(in crate::app) game: &'a Game,
+    pub(in crate::app) events: &'a [GameEvent],
+    pub(in crate::app) tick: u64,
+    pub(in crate::app) round: u32,
+    pub(in crate::app) shelled: bool,
+    pub(in crate::app) round_ends_screen: bool,
 }
 
-pub(super) fn apply_event(
+pub(in crate::app) fn apply_event(
     sinks: &mut EventSinks<'_>,
     moment: &EventMoment<'_>,
     event: GameEvent,

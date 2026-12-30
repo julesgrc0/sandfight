@@ -1,5 +1,6 @@
 pub mod arsenal;
 pub mod bot;
+mod bot_facts;
 mod bot_forecast;
 mod bot_grapple;
 pub mod bot_memory;
@@ -13,8 +14,11 @@ mod bot_tests;
 pub mod bot_time;
 mod bot_weapons;
 mod bot_worms;
+pub mod brain;
+pub mod brain_graph;
 pub mod devtools;
 pub mod drill;
+pub mod duel;
 pub mod event;
 pub mod explosion;
 pub mod flyover;
@@ -53,6 +57,10 @@ pub use bot_grapple::Swing;
 pub use bot_memory::{Memory, Rival};
 pub use bot_persona::{Personality, Traits};
 pub use bot_terrain::Posture;
+pub use brain::{BrainError, Brains, LevelBrain, PersonaBrain, PersonalityTable, Tuning};
+pub use brain_graph::{
+    Block, CodeStep, Compare, Dial, Fact, Graph, GraphError, Node, Policy, SourceRef, Walked,
+};
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;
 pub use event::GameEvent;
@@ -82,4 +90,4 @@ pub use unit::{
 pub use vehicle::{Vehicle, VehicleKind, VehicleMotion};
 pub use walker::{Walker, WalkerKind, clone_ticks};
 pub use weapon::{Aiming, Behavior, WeaponCategory, WeaponKind, WeaponSpec};
-pub use zones::{BuildCanvas, ZoneData, assemble_world, zone_rect};
+pub use zones::{BuildCanvas, ZoneData, assemble_world, bot_zone, bot_zone_data, zone_rect};

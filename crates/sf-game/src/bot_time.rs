@@ -1,5 +1,5 @@
-use crate::bot::{KILL_BONUS, ShotPlan, TurnPlan};
-use crate::bot_planner::SOLID_SHOT_SCORE;
+use crate::bot::{ShotPlan, TurnPlan};
+use crate::brain::Tuning;
 use crate::game::Game;
 use crate::input::{Buttons, TickInput};
 use crate::weapon::WeaponKind;
@@ -20,8 +20,9 @@ pub(crate) enum PillStep {
     Done,
 }
 
-pub(crate) fn pill_worthy(shot: &ShotPlan) -> bool {
-    shot.weapon != WeaponKind::Bubble && (SOLID_SHOT_SCORE..KILL_BONUS).contains(&shot.score)
+pub(crate) fn pill_worthy(shot: &ShotPlan, tuning: &Tuning) -> bool {
+    shot.weapon != WeaponKind::Bubble
+        && (tuning.solid_shot_score..tuning.kill_bonus).contains(&shot.score)
 }
 
 fn same_shot(shot: ShotPlan, other: ShotPlan) -> bool {
