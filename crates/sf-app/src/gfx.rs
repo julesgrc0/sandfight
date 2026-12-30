@@ -645,7 +645,7 @@ impl GridView {
             camera,
             viewport,
             background,
-            (|_, _| {}, |_, _| {}),
+            (|_, _| {}, |_, _, _| {}),
         );
     }
 
@@ -658,7 +658,7 @@ impl GridView {
         background: Rgba,
         (under, over): (
             impl FnOnce(&mut RaylibTextureMode<'_, '_, RaylibHandle>, SceneryMapping),
-            impl FnOnce(&mut RaylibTextureMode<'_, '_, RaylibHandle>, SceneryMapping),
+            impl FnOnce(&mut RaylibTextureMode<'_, '_, RaylibHandle>, SceneryMapping, &Texture2D),
         ),
     ) {
         let screen = (viewport.w, viewport.h);
@@ -685,7 +685,7 @@ impl GridView {
             -origin.1,
             Color::WHITE,
         );
-        over(&mut mode, mapping);
+        over(&mut mode, mapping, &self.texture);
         let _batches = sf_profile::span(Name::Batches);
         drop(mode);
         draw_stats::record_state_change();

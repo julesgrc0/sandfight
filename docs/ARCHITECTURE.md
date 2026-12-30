@@ -422,6 +422,8 @@ flowchart LR
 - Ombre des grottes (`shade.rs`, `ShadeField`) : opacité en `SHADE_LEVELS` paliers selon la distance au ciel ouvert, un mur plein arrête la propagation.
 - Un changement repeint son rectangle élargi de `SHADE_FADE` (`with_shade_reach`) ; le résultat égale un repeint complet (`partial_repaints_match_a_full_paint`).
 - Web et mobile : `sharp_shader.rs` remplace le shader `mediump` de raylib par un `highp` (texel exact) ; finir un mode shader par `apply()`.
+- Nuages fendus (`cloud.rs`) : les sillages des tirs et des avions changent un nuage en cellules d'un pixel (`Split`) poussées de part et d'autre, qui se referment puis redeviennent un sprite ; purement visuel.
+- Feuillage (`foliage.rs`) : les suites de cellules `Leaves` sont redessinées décalées d'une cellule selon le vent et perdent des feuilles selon la saison ; la simulation n'en lit rien.
 
 ## Langues
 

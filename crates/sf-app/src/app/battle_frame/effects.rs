@@ -36,7 +36,9 @@ impl App {
             run.scene_round = game.round();
             run.whole_scene = game.scene().clone();
             run.scene = run.whole_scene.clone();
+            run.foliage.rebuild(game.world());
         }
+        run.foliage.refresh(game.world(), &dirty);
         for rect in &dirty {
             for sprite in run.scene.prune(game.world(), *rect) {
                 if graphics.particles != ParticleLevel::None {

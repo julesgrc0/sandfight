@@ -1,5 +1,8 @@
 use super::*;
 use crate::cloud::Wake;
+use crate::foliage::Foliage;
+
+const FOLIAGE_SEED_SALT: u32 = 0x1EAF_5EED;
 
 pub(super) struct MatchRun {
     pub(super) mission: Option<MissionRun>,
@@ -12,6 +15,7 @@ pub(super) struct MatchRun {
     pub(super) grid: GridView,
     pub(super) scenery: Option<Scenery>,
     pub(super) weather: Weather,
+    pub(super) foliage: Foliage,
     pub(super) wakes: Vec<Wake>,
     pub(super) wake_tick: u64,
     pub(super) camera: Camera,
@@ -145,6 +149,7 @@ impl MatchRun {
             self.scene_round = game.round();
             self.whole_scene = game.scene().clone();
         }
+        self.foliage.rebuild(game.world());
         self.scene = self.whole_scene.clone();
         let _ = self.scene.prune(game.world(), game.world().bounds());
     }
@@ -282,6 +287,7 @@ impl App {
             grid,
             scenery: None,
             weather: Weather::new(WeatherKind::of(self.launch_theme), now_ms),
+            foliage: Foliage::new(now_ms as u32 ^ FOLIAGE_SEED_SALT),
             wakes: Vec::new(),
             wake_tick: 0,
             camera,
