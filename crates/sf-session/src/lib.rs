@@ -16,7 +16,7 @@ pub use chain::{Digest, Seal, extend, table_code, table_digest};
 pub use client::{ClientPhase, ClientSession, Distrust};
 pub use council::{Echo, Vote};
 pub use host::{HostPhase, HostSession};
-pub use identity::{Identity, PublicKey, Signature, verifies};
+pub use identity::{Identity, NO_IDENTITY, NoEntropy, PublicKey, Signature, verifies};
 pub use journal::{Beat, Run};
 pub use protocol::{
     CHECKSUM_INTERVAL, HOST_SILENCE_MS, LobbyPlayer, MAX_CATCH_UP_TICKS, MAX_CHAT_CHARS,

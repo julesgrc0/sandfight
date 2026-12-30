@@ -2,7 +2,7 @@ use crate::chain::{Digest, table_code, table_digest};
 use crate::council::{Council, Echo, Verdict, Vote};
 use crate::delta;
 use crate::guard::{Guard, Offence, keep_unread};
-use crate::identity::{Identity, PublicKey};
+use crate::identity::{Identity, NO_IDENTITY, PublicKey};
 use crate::journal::{HOST_INDEX, Journal, Merge};
 use crate::link::{Link, absence_ms};
 use crate::protocol::{
@@ -107,7 +107,7 @@ pub struct ClientSession<T: Transport> {
     chat: Vec<(u8, String)>,
     resynced: bool,
     guard: Guard,
-    identity: Identity,
+    identity: Option<Identity>,
     table: Option<Digest>,
     reported_ms: u64,
     proven_seen: u64,
@@ -142,7 +142,7 @@ impl<T: Transport> ClientSession<T> {
             chat: Vec::new(),
             resynced: false,
             guard: Guard::over_the_host(0),
-            identity: Identity::generate(),
+            identity: Identity::generate().ok(),
             table: None,
             reported_ms: 0,
             proven_seen: 0,
@@ -151,7 +151,7 @@ impl<T: Transport> ClientSession<T> {
     }
 
     pub fn with_identity(mut self, identity: Identity) -> ClientSession<T> {
-        self.identity = identity;
+        self.identity = Some(identity);
         self
     }
 
@@ -161,6 +161,10 @@ impl<T: Transport> ClientSession<T> {
 
     pub fn update(&mut self, now_ms: u64) {
         let _turn = sf_profile::span(Name::NetTurn);
+        if self.identity.is_none() {
+            self.phase = ClientPhase::Failed(NO_IDENTITY.to_string());
+            return;
+        }
         let absence = absence_ms(self.now_ms, now_ms);
         self.last_host_ms += absence;
         if self.now_ms > 0 {
@@ -241,7 +245,8 @@ impl<T: Transport> ClientSession<T> {
     }
 
     fn confirm_checks(&mut self) {
-        let (Some(index), Some(table)) = (self.index, &self.table) else {
+        let (Some(index), Some(table), Some(identity)) = (self.index, &self.table, &self.identity)
+        else {
             return;
         };
         while let Some(&(at, checksum)) = self.unconfirmed.front()
@@ -250,7 +255,7 @@ impl<T: Transport> ClientSession<T> {
             self.unconfirmed.pop_front();
             self.council.own(at, checksum);
             let echo = self.host_vote;
-            self.ballot = Some(Vote::sign(&self.identity, table, index, at, checksum, echo));
+            self.ballot = Some(Vote::sign(identity, table, index, at, checksum, echo));
         }
     }
 
@@ -319,9 +324,9 @@ impl<T: Transport> ClientSession<T> {
             self.ballot.take().into_iter().collect()
         };
         let mut report = timeline.report(&self.link, votes, 1, self.now_ms);
-        report
-            .seals
-            .extend(timeline.own_seal(&self.identity, &report));
+        if let Some(identity) = &self.identity {
+            report.seals.extend(timeline.own_seal(identity, &report));
+        }
         self.send_fast(&Message::Report(report));
     }
 
@@ -534,11 +539,14 @@ impl<T: Transport> ClientSession<T> {
     fn handle_event(&mut self, event: TransportEvent) {
         match event {
             TransportEvent::Connected(HOST) => {
+                let Some(key) = self.identity.as_ref().map(Identity::public) else {
+                    return;
+                };
                 let hello = Message::Hello {
                     version: PROTOCOL_VERSION,
                     name: self.name.clone(),
                     skin: self.skin,
-                    key: self.identity.public(),
+                    key,
                 };
                 self.send(&hello);
             }
@@ -713,7 +721,8 @@ impl<T: Transport> ClientSession<T> {
             .iter()
             .enumerate()
             .all(|(seat, key)| !keys[..seat].contains(key));
-        let mine = keys.get(usize::from(index)) == Some(&self.identity.public());
+        let public = self.identity.as_ref().map(Identity::public);
+        let mine = keys.get(usize::from(index)) == public.as_ref();
         (self.players.len() == keys.len() && distinct && mine).then_some(keys)
     }
 
@@ -812,6 +821,29 @@ mod tests {
             .collect();
         client.phase = ClientPhase::Playing;
         client
+    }
+
+    #[test]
+    fn a_client_without_identity_fails_plainly() {
+        let network = MemoryNetwork::new(1);
+        let mut host = network.host();
+        let mut client = ClientSession::new(network.join(), "Zoé");
+        client.identity = None;
+        for step in 1..20 {
+            network.advance(16);
+            client.update(step * 16);
+        }
+        assert_eq!(
+            *client.phase(),
+            ClientPhase::Failed(NO_IDENTITY.to_string())
+        );
+        let mut events = Vec::new();
+        host.poll(&mut events);
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, TransportEvent::Message(..)))
+        );
     }
 
     #[test]

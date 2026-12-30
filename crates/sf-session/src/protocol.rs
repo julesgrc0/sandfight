@@ -37,6 +37,7 @@ pub enum RejectReason {
     Full,
     BadVersion,
     AlreadyStarted,
+    BadKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

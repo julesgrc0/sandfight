@@ -741,7 +741,7 @@ fn a_key_already_seated_or_broken_is_refused() {
     assert!(events.iter().any(|event| matches!(
         event,
         TransportEvent::Message(_, bytes)
-            if decode(bytes) == Ok(Message::Reject(RejectReason::BadVersion))
+            if decode(bytes) == Ok(Message::Reject(RejectReason::BadKey))
     )));
 }
 

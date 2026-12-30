@@ -2,7 +2,7 @@ use crate::chain::{Digest, table_code, table_digest};
 use crate::council::{Ledger, Vote};
 use crate::delta;
 use crate::guard::{Guard, Offence, keep_unread};
-use crate::identity::{Identity, PublicKey, is_a_key};
+use crate::identity::{Identity, NO_IDENTITY, PublicKey, is_a_key};
 use crate::journal::{HOST_INDEX, Journal, Merge};
 use crate::link::{Link, absence_ms};
 use crate::protocol::{
@@ -61,7 +61,7 @@ pub struct HostSession<T: Transport> {
     lingering: Vec<(PeerId, u64)>,
     events: Vec<TransportEvent>,
     checksums: VecDeque<(u64, u64)>,
-    identity: Identity,
+    identity: Option<Identity>,
     ledger: Ledger,
     desynced: Vec<PeerId>,
     next_ping_ms: u64,
@@ -82,8 +82,8 @@ pub struct HostSession<T: Transport> {
 
 impl<T: Transport> HostSession<T> {
     pub fn new(transport: T, settings: GameSettings, host_name: &str, seed: u64) -> HostSession<T> {
-        let identity = Identity::generate();
-        let key = identity.public();
+        let identity = Identity::generate().ok();
+        let key = identity.as_ref().map(Identity::public).unwrap_or_default();
         HostSession {
             transport,
             table: None,
@@ -132,7 +132,7 @@ impl<T: Transport> HostSession<T> {
         if let Some(host) = self.players.iter_mut().find(|player| player.peer == HOST) {
             host.key = identity.public();
         }
-        self.identity = identity;
+        self.identity = Some(identity);
         self
     }
 
@@ -142,6 +142,10 @@ impl<T: Transport> HostSession<T> {
 
     pub fn update(&mut self, now_ms: u64) {
         let _turn = sf_profile::span(Name::NetTurn);
+        if self.identity.is_none() {
+            self.failure = Some(NO_IDENTITY.to_string());
+            return;
+        }
         let absence = absence_ms(self.now_ms, now_ms);
         self.links
             .values_mut()
@@ -192,8 +196,8 @@ impl<T: Transport> HostSession<T> {
         }
         for (at, checksum) in timeline.take_checks() {
             self.checksums.push_back((at, checksum));
-            if let Some(table) = &self.table {
-                let vote = Vote::sign(&self.identity, table, HOST_INDEX, at, checksum, None);
+            if let (Some(identity), Some(table)) = (&self.identity, &self.table) {
+                let vote = Vote::sign(identity, table, HOST_INDEX, at, checksum, None);
                 self.ledger.keep(vote);
             }
         }
@@ -978,8 +982,10 @@ impl<T: Transport> HostSession<T> {
             return self.offend(peer, Offence::Unexpected);
         }
         let usurped = !is_a_key(&key) || self.players.iter().any(|player| player.key == key);
-        let refusal = if version != PROTOCOL_VERSION || usurped {
+        let refusal = if version != PROTOCOL_VERSION {
             Some(RejectReason::BadVersion)
+        } else if usurped {
+            Some(RejectReason::BadKey)
         } else if self.phase != HostPhase::Lobby {
             Some(RejectReason::AlreadyStarted)
         } else if self.players.len() >= usize::from(self.settings.max_players) {
@@ -1118,5 +1124,31 @@ impl<T: Transport> HostSession<T> {
         self.canvas = None;
         self.zones.clear();
         self.phase = HostPhase::Playing;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_net::MemoryNetwork;
+
+    #[test]
+    fn a_host_without_identity_fails_and_answers_nobody() {
+        let network = MemoryNetwork::new(1);
+        let mut host = HostSession::new(network.host(), GameSettings::default(), "Zoé", 3);
+        host.identity = None;
+        let mut guest = network.join();
+        for step in 1..20 {
+            network.advance(16);
+            host.update(step * 16);
+        }
+        assert_eq!(host.failure(), Some(NO_IDENTITY));
+        let mut events = Vec::new();
+        guest.poll(&mut events);
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, TransportEvent::Message(..)))
+        );
     }
 }

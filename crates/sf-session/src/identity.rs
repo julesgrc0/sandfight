@@ -3,6 +3,11 @@ use serde::{Deserialize, Serialize};
 
 pub type PublicKey = [u8; 32];
 
+pub const NO_IDENTITY: &str = "Aléa indisponible : partie impossible";
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct NoEntropy;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signature([u8; 32], [u8; 32]);
 
@@ -27,10 +32,10 @@ pub struct Identity {
 }
 
 impl Identity {
-    pub fn generate() -> Identity {
+    pub fn generate() -> Result<Identity, NoEntropy> {
         let mut seed = [0; 32];
-        getrandom::fill(&mut seed).expect("source d'aléa indisponible");
-        Identity::from_seed(seed)
+        getrandom::fill(&mut seed).map_err(|_| NoEntropy)?;
+        Ok(Identity::from_seed(seed))
     }
 
     pub fn from_seed(seed: [u8; 32]) -> Identity {
@@ -93,6 +98,9 @@ mod tests {
         neutral[0] = 1;
         assert!(!is_a_key(&neutral));
         assert!(is_a_key(&Identity::from_seed([3; 32]).public()));
-        assert_ne!(Identity::generate().public(), Identity::generate().public());
+        assert_ne!(
+            Identity::generate().unwrap().public(),
+            Identity::generate().unwrap().public()
+        );
     }
 }

@@ -26,7 +26,8 @@ use crate::mission_layout::{
     counter_text, end_card, hatch_chip, iconed_room, mission_panel, title_scale,
 };
 use crate::online::{
-    CONNECT_HINT_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION, SEARCHING, VISIBLE_NEARBY,
+    BAD_KEY_TEXT, CONNECT_HINT_TEXT, DISPUTED_HOST_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION,
+    SEARCHING, UNTRUSTED_HOST_TEXT, VISIBLE_NEARBY,
 };
 use crate::safe_layout::{NOTCHES, SafeScreen};
 use crate::screens::{DEV_ITEMS, menu_items, online_items, play_items};
@@ -55,7 +56,7 @@ use sf_game::tutorial::{Defeat, Mission, Outcome};
 use sf_game::tutorial::{LESSONS, Workshop};
 use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
 use sf_lang::{Lang, current, fill, set, tr};
-use sf_session::MAX_NAME_CHARS;
+use sf_session::{MAX_NAME_CHARS, NO_IDENTITY};
 use sf_sim::Material;
 
 const SCREEN: (i32, i32) = (800, 600);
@@ -960,6 +961,25 @@ fn every_weapon_menu_and_card_name_fits() {
                 }
             }
         }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_online_ending_fits_its_line() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        let line = MENU_WIDTH * audit.scale;
+        for text in [
+            UNTRUSTED_HOST_TEXT,
+            DISPUTED_HOST_TEXT,
+            BAD_KEY_TEXT,
+            NO_IDENTITY,
+        ] {
+            audit.check_lines("ending", tr(text), line, 1);
+        }
+        let code = fill(tr("Code de table : {0}"), &[&"WWWWWW"]);
+        audit.check_lines("pause", &code, line, 1);
     });
     audit.assert_clean();
 }

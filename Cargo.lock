@@ -2951,6 +2951,7 @@ name = "sf-app"
 version = "0.1.0"
 dependencies = [
  "env_logger",
+ "getrandom 0.4.4",
  "jni",
  "log",
  "lz4_flex",

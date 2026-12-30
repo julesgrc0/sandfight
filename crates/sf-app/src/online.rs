@@ -5,7 +5,8 @@ use sf_core::IRect;
 use sf_game::{BuildCanvas, Game, GameEvent, GameSettings, TickInput};
 use sf_net::{JoinLink, PeerId, RoomCode, Transport};
 use sf_session::{
-    ClientPhase, ClientSession, HostPhase, HostSession, LobbyPlayer, RejectReason, sanitize_name,
+    ClientPhase, ClientSession, Distrust, HostPhase, HostSession, LobbyPlayer, NO_IDENTITY,
+    RejectReason, sanitize_name,
 };
 
 pub const MAX_ONLINE_PLAYERS: usize = 8;
@@ -19,6 +20,9 @@ pub const SEARCHING: &str = "Recherche...";
 pub const OTHER_VERSION: &str = "Version différente";
 pub const VISIBLE_NEARBY: &str = "Visible à proximité";
 pub const NEARBY_HINT_TEXT: &str = "Connexion lente : rapprochez-vous";
+pub const BAD_KEY_TEXT: &str = "Connexion refusée : identité invalide";
+pub const UNTRUSTED_HOST_TEXT: &str = "Hôte non fiable : partie arrêtée";
+pub const DISPUTED_HOST_TEXT: &str = "Désaccord répété avec l'hôte";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invite {
@@ -98,6 +102,16 @@ pub fn rejection_text(reason: RejectReason) -> &'static str {
         RejectReason::Full => "Salon plein",
         RejectReason::AlreadyStarted => "Partie déjà commencée",
         RejectReason::BadVersion => "Version différente",
+        RejectReason::BadKey => BAD_KEY_TEXT,
+    }
+}
+
+pub fn distrust_text(why: Distrust) -> &'static str {
+    match why {
+        Distrust::Disputed => DISPUTED_HOST_TEXT,
+        Distrust::Forged | Distrust::Unproven | Distrust::TwoFaced | Distrust::Outvoted => {
+            UNTRUSTED_HOST_TEXT
+        }
     }
 }
 
@@ -233,7 +247,7 @@ impl<T: Transport> OnlineMatch<T> {
         match &self.session {
             Session::Host { session, invite } => match session.phase() {
                 HostPhase::Lobby => match session.failure() {
-                    Some(reason) if *invite == Invite::Nearby => {
+                    Some(reason) if *invite == Invite::Nearby || reason == NO_IDENTITY => {
                         OnlinePhase::Failed(reason.to_string())
                     }
                     _ => OnlinePhase::Lobby,
@@ -251,12 +265,21 @@ impl<T: Transport> OnlineMatch<T> {
                     OnlinePhase::Failed(rejection_text(*reason).to_string())
                 }
                 ClientPhase::Failed(reason) => OnlinePhase::Failed(reason.clone()),
-                ClientPhase::Distrusted(_) => OnlinePhase::Failed(HOST_LEFT_TEXT.to_string()),
+                ClientPhase::Distrusted(why) => {
+                    OnlinePhase::Failed(distrust_text(*why).to_string())
+                }
                 ClientPhase::Over if self.left || self.client_match_finished(session) => {
                     OnlinePhase::Over
                 }
                 ClientPhase::Over => OnlinePhase::Failed(HOST_LEFT_TEXT.to_string()),
             },
+        }
+    }
+
+    pub fn table_code(&self) -> Option<String> {
+        match &self.session {
+            Session::Host { session, .. } => session.table_code(),
+            Session::Client { session, .. } => session.table_code(),
         }
     }
 
@@ -699,6 +722,37 @@ mod tests {
             rejection_text(RejectReason::BadVersion),
             "Version différente"
         );
+        assert_eq!(
+            rejection_text(RejectReason::BadKey),
+            "Connexion refusée : identité invalide"
+        );
+    }
+
+    #[test]
+    fn distrust_maps_to_two_french_reasons() {
+        for why in [
+            Distrust::Forged,
+            Distrust::Unproven,
+            Distrust::TwoFaced,
+            Distrust::Outvoted,
+        ] {
+            assert_eq!(distrust_text(why), "Hôte non fiable : partie arrêtée");
+        }
+        assert_eq!(
+            distrust_text(Distrust::Disputed),
+            "Désaccord répété avec l'hôte"
+        );
+    }
+
+    #[test]
+    fn the_host_and_the_clients_read_the_same_table_code() {
+        let mut rig = Rig::new();
+        assert_eq!(rig.host.table_code(), None);
+        rig.start_match(2);
+        let code = rig.host.table_code().expect("table code");
+        for client in &rig.clients {
+            assert_eq!(client.table_code(), Some(code.clone()));
+        }
     }
 
     #[test]
