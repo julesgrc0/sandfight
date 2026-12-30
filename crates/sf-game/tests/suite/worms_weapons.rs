@@ -777,7 +777,7 @@ fn the_third_worms_weapons_match_the_design() {
             WeaponCategory::Shots,
         ),
     ];
-    assert_eq!(WeaponKind::COUNT, 29);
+    assert_eq!(WeaponKind::COUNT, 30);
     for (index, (weapon, name, aiming, blast, behavior, category)) in rows.into_iter().enumerate() {
         let spec = weapon.spec();
         assert_eq!(weapon.index(), 27 + index);
@@ -796,6 +796,7 @@ fn the_third_worms_weapons_match_the_design() {
         shots[2..],
         [
             WeaponKind::MachineGun,
+            WeaponKind::GrenadeLauncher,
             WeaponKind::HomingMissile,
             WeaponKind::XRay
         ]

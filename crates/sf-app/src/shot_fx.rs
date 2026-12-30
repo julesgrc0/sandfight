@@ -59,7 +59,9 @@ const FLARE_COLORS: [Rgba; 2] = [RED, ORANGE];
 pub fn shot_fx(weapon: WeaponKind) -> ShotFx {
     match weapon {
         WeaponKind::Rifle | WeaponKind::MachineGun => ShotFx::Gunshot,
-        WeaponKind::Rocket | WeaponKind::HomingMissile => ShotFx::Launcher,
+        WeaponKind::Rocket | WeaponKind::HomingMissile | WeaponKind::GrenadeLauncher => {
+            ShotFx::Launcher
+        }
         WeaponKind::Grenade
         | WeaponKind::FragGrenade
         | WeaponKind::BlessedGrenade

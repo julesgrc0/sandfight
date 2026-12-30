@@ -454,7 +454,7 @@ mod tests {
             [content.primary, content.others[0], content.others[1]].map(|button| button.action)
         };
         let won = end_content(Outcome::Won, 7, "Tir en cloche");
-        assert_eq!(won.note, "7 / 29 missions");
+        assert_eq!(won.note, "7 / 30 missions");
         assert_eq!(
             actions(&won),
             [EndAction::Next, EndAction::Replay, EndAction::List]

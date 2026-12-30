@@ -5,7 +5,12 @@ use crate::tutorial::mission::Mission;
 use crate::tutorial::mission::Tip;
 use crate::weapon::WeaponKind;
 
-pub(super) static SHOTS: [(Subject, [Mission; 3]); 5] = [
+const SALVO: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::GrenadeLauncher),
+    ..PLAIN
+};
+
+pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
     entry(Mission {
         subject: Subject::Weapon(WeaponKind::Rocket),
         title: "Tir en cloche",
@@ -25,10 +30,53 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 5] = [
     entry(Mission {
         subject: Subject::Weapon(WeaponKind::MachineGun),
         title: "Rafale",
-        steps: &[step("Cribler la cible", Goal::Destroy, AIM_AND_FIRE)],
+        steps: &[step(
+            "Maintenir le tir pour cribler la cible",
+            Goal::Destroy,
+            AIM_AND_FIRE,
+        )],
         others: &[target(330, 0, 20)],
         ..PLAIN
     }),
+    (
+        Subject::Weapon(WeaponKind::GrenadeLauncher),
+        [
+            Mission {
+                title: "Grêle",
+                steps: &[step(
+                    "Toucher les trois cibles groupées",
+                    Goal::Destroy,
+                    AIM_AND_FIRE,
+                )],
+                others: &[target(365, 0, 10), target(385, 0, 10), target(405, 0, 10)],
+                ..SALVO
+            },
+            Mission {
+                title: "Derrière la butte",
+                steps: &[step(
+                    "Arroser les cibles derrière la butte",
+                    Goal::Destroy,
+                    AIM_AND_FIRE,
+                )],
+                ammo: 3,
+                others: &[target(375, 0, 10), target(395, 0, 10), target(415, 0, 10)],
+                relief: &[(0, 130), (320, 130), (335, 106), (350, 106), (365, 130)],
+                ..SALVO
+            },
+            Mission {
+                title: "Averse dispersée",
+                steps: &[step(
+                    "Abattre les trois cibles dispersées",
+                    Goal::Destroy,
+                    AIM_AND_FIRE,
+                )],
+                ammo: 2,
+                wind: -6,
+                others: &[target(345, 0, 10), target(385, 0, 10), target(425, 0, 10)],
+                ..SALVO
+            },
+        ],
+    ),
     entry(Mission {
         subject: Subject::Weapon(WeaponKind::HomingMissile),
         landmark: area(352, 76, 364, 130),

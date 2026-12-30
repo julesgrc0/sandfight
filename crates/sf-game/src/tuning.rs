@@ -109,6 +109,14 @@ pub const SHARD_DAMAGE: i32 = 20;
 pub const SHARD_KNOCKBACK: Fx = Fx::ONE;
 pub const SHARD_GRACE_TICKS: u32 = 8;
 pub const WALL_THICKNESS: i32 = 2;
+pub const LAUNCHER_SALVO: [(i32, i32); 6] = [
+    (-60, 92),
+    (-35, 104),
+    (-12, 96),
+    (12, 108),
+    (35, 94),
+    (60, 102),
+];
 pub const BURST_INTERVAL_TICKS: u32 = 4;
 pub const BURST_SPREAD_TENTHS: [i32; 8] = [0, 12, -8, 18, -15, 6, -20, 10];
 pub const GIRDER_LENGTH: i32 = 28;

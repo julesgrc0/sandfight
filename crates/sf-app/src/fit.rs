@@ -55,12 +55,15 @@ fn wrap<'a>(
     max_width: i32,
     measure: &impl Fn(&str) -> i32,
 ) -> Option<FittedText<'a>> {
-    let split = text
-        .match_indices(' ')
-        .map(|(index, _)| index)
-        .filter(|&index| index > 0 && measure(&text[..index]) <= max_width)
+    let (end, resume) = text
+        .match_indices([' ', '-'])
+        .map(|(index, separator)| {
+            let kept = if separator == "-" { index + 1 } else { index };
+            (kept, index + 1)
+        })
+        .filter(|&(end, _)| end > 0 && measure(&text[..end]) <= max_width)
         .last()?;
-    let rest = text[split + 1..].trim_start();
+    let rest = text[resume..].trim_start();
     if rest.is_empty() {
         return None;
     }
@@ -71,7 +74,7 @@ fn wrap<'a>(
         Cow::Borrowed(rest)
     };
     Some(FittedText {
-        first: Cow::Borrowed(&text[..split]),
+        first: Cow::Borrowed(&text[..end]),
         second: Some(second),
         truncated,
     })
@@ -105,6 +108,14 @@ mod tests {
 
     fn chars(text: &str) -> i32 {
         text.chars().count() as i32 * 6
+    }
+
+    #[test]
+    fn a_hyphenated_name_breaks_after_its_hyphen() {
+        let wrapped = fit_text("Lance-grenades", 8 * 6, 2, chars);
+        assert_eq!(wrapped.first, "Lance-");
+        assert_eq!(wrapped.second.as_deref(), Some("grenades"));
+        assert!(wrapped.is_whole());
     }
 
     #[test]

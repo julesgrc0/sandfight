@@ -23,11 +23,12 @@ use crate::tuning::{
     ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, BANANA_PIECE_DAMAGE,
     BANANA_PIECE_KNOCKBACK, BANANA_PIECE_RADIUS, BANANA_PIECES, BLESSING_TICKS,
     BURST_INTERVAL_TICKS, BURST_SPREAD_TENTHS, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT,
-    FRAGMENTS, GIRDER_UNFOLD_TICKS, GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS,
-    MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS, NAPALM_OIL_RADIUS, PLACE_OFFSET, POWER_TICKS,
-    PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
-    SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, SHEEP_TICKS, SIM_EXPLOSION_DAMAGE_PER_RADIUS,
-    SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
+    FRAGMENTS, GIRDER_UNFOLD_TICKS, GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET, LAUNCHER_SALVO,
+    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS, NAPALM_OIL_RADIUS, PLACE_OFFSET,
+    POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS,
+    SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, SHEEP_TICKS,
+    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
+    TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::vehicle::Vehicle;
@@ -141,20 +142,39 @@ pub(crate) fn launch_projectile(
     power: u32,
     fuse_seconds: u8,
 ) -> Projectile {
-    let direction = aim_direction(unit);
-    let center = unit.center();
-    let origin =
-        FxVec2::from_ints(center.x, center.y) + direction.scale(Fx::from_int(LAUNCH_OFFSET));
-    let speed = MAX_LAUNCH_SPEED * power.max(1) as i32 / POWER_TICKS as i32;
     let fuse = (weapon.behavior() == Behavior::Bouncing)
         .then(|| u32::from(fuse_seconds) * TICKS_PER_SECOND);
     Projectile {
+        fuse,
+        ..thrown(unit, weapon, aim_direction(unit), launch_speed(power))
+    }
+}
+
+pub(crate) fn launcher_salvo(unit: &Unit, power: u32) -> impl Iterator<Item = Projectile> {
+    let grenades = LAUNCHER_SALVO.map(|(offset_tenths, percent)| {
+        thrown(
+            unit,
+            WeaponKind::GrenadeLauncher,
+            aim_direction_off(unit, offset_tenths),
+            launch_speed(power) * percent / 100,
+        )
+    });
+    grenades.into_iter()
+}
+
+fn launch_speed(power: u32) -> Fx {
+    MAX_LAUNCH_SPEED * power.max(1) as i32 / POWER_TICKS as i32
+}
+
+fn thrown(unit: &Unit, weapon: WeaponKind, direction: FxVec2, speed: Fx) -> Projectile {
+    let center = unit.center();
+    Projectile {
         weapon,
         owner: unit.id,
-        pos: origin,
+        pos: FxVec2::from_ints(center.x, center.y) + direction.scale(Fx::from_int(LAUNCH_OFFSET)),
         vel: direction.scale(speed),
         age: 0,
-        fuse,
+        fuse: None,
         load: Load::Weapon,
         homing: None,
     }
@@ -899,13 +919,18 @@ impl Game {
 
     fn fire(&mut self, index: usize) {
         let weapon = self.selected_weapon;
-        if weapon.behavior() == Behavior::Clone {
-            self.spawn_walker(index, WalkerKind::Clone);
-        } else {
-            let mut projectile =
-                launch_projectile(&self.units[index], weapon, self.power, self.fuse_seconds);
-            projectile.homing = homing_of(weapon, self.target);
-            self.projectiles.push(projectile);
+        match weapon.behavior() {
+            Behavior::Clone => self.spawn_walker(index, WalkerKind::Clone),
+            Behavior::Launcher => {
+                let salvo = launcher_salvo(&self.units[index], self.power);
+                self.projectiles.extend(salvo);
+            }
+            _ => {
+                let mut projectile =
+                    launch_projectile(&self.units[index], weapon, self.power, self.fuse_seconds);
+                projectile.homing = homing_of(weapon, self.target);
+                self.projectiles.push(projectile);
+            }
         }
         self.finish_shot(index, weapon);
     }

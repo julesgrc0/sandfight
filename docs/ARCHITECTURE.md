@@ -203,8 +203,9 @@ flowchart LR
 
 ## Projectiles, explosions et clusters
 
-`WeaponKind` compte 29 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+`WeaponKind` compte 30 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
 
+- Lance-grenades (`Behavior::Launcher`) : un tir lâche six petites grenades dans la même image (`LAUNCHER_SALVO`, écarts d'angle et de vitesse) qui explosent au contact, sans vent ; la visée montre la trajectoire centrale.
 - Poutre : le tir lance une boule (`Load::Girder`) qui vole jusqu'à la cible sans collision ni vent puis déploie la barre depuis son centre en 8 tics, autour des unités, caisses et engins présents.
 - Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
 - Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.

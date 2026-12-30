@@ -296,8 +296,13 @@ fn every_power_weapon_charges_and_fires() {
             assert_eq!(game.walkers().len(), 1);
             assert!(game.projectiles().is_empty());
         } else {
-            assert_eq!(game.projectiles().len(), 1, "{weapon:?}");
-            assert_eq!(game.projectiles()[0].weapon, weapon);
+            let thrown = if weapon.behavior() == Behavior::Launcher {
+                6
+            } else {
+                1
+            };
+            assert_eq!(game.projectiles().len(), thrown, "{weapon:?}");
+            assert!(game.projectiles().iter().all(|shot| shot.weapon == weapon));
         }
         assert_eq!(game.phase(), Phase::Retreat, "{weapon:?}");
     }

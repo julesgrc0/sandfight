@@ -17,11 +17,11 @@ use crate::bot_worms::{NAPALM_BURN_REACH, NAPALM_BURN_VALUE, NAPALM_OWN_MARGIN, 
 use crate::brain::{Brains, Tuning};
 use crate::brain_graph::{Dial, Policy};
 use crate::explosion::damage_units;
-use crate::game::{Game, aim_direction, launch_projectile};
+use crate::game::{Game, aim_direction, launch_projectile, launcher_salvo};
 use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
 use crate::tuning::{
-    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED, CLONE_MAX_TICKS, PLACE_OFFSET,
-    airstrike_start_y,
+    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED, CLONE_MAX_TICKS, LAUNCHER_SALVO,
+    PLACE_OFFSET, airstrike_start_y,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, can_turn, step_unit_within};
 use crate::walker::clone_ticks;
@@ -77,7 +77,7 @@ const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const BOUNCING_MIDDLE_AIM: i32 = 40;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 27] = [
+const PLAN_ORDER: [WeaponKind; 28] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -105,6 +105,7 @@ const PLAN_ORDER: [WeaponKind; 27] = [
     WeaponKind::Napalm,
     WeaponKind::Sheep,
     WeaponKind::HomingMissile,
+    WeaponKind::GrenadeLauncher,
 ];
 
 struct Destination {
@@ -1031,9 +1032,10 @@ impl Planner<'_> {
 
     fn plan_weapon(&mut self, weapon: WeaponKind, standing: bool) -> bool {
         match weapon.behavior() {
-            Behavior::Explosive | Behavior::Bouncing | Behavior::Payload(_) => {
-                self.plan_power_weapon(weapon)
-            }
+            Behavior::Explosive
+            | Behavior::Bouncing
+            | Behavior::Payload(_)
+            | Behavior::Launcher => self.plan_power_weapon(weapon),
             Behavior::Hitscan => self.plan_rifle(weapon),
             Behavior::Beam => self.plan_xray(weapon),
             Behavior::Atomic => self.plan_atomic(weapon),
@@ -1156,6 +1158,7 @@ impl Planner<'_> {
         let reserve = match weapon {
             WeaponKind::FragGrenade | WeaponKind::Banana => MAX_SIM_TICKS + SHARD_SIM_RESERVE,
             WeaponKind::Clone => CLONE_MAX_TICKS,
+            WeaponKind::GrenadeLauncher => MAX_SIM_TICKS * LAUNCHER_SALVO.len() as u32,
             _ => MAX_SIM_TICKS,
         };
         self.simulated_ticks + reserve <= self.weapon_limit
@@ -1286,11 +1289,15 @@ impl Planner<'_> {
         power_ticks: u32,
     ) {
         let unit = self.aimed(facing, aim_degrees);
-        let Some(impact) = self.fly(&unit, weapon, power_ticks) else {
+        let impacts = self.throw_impacts(&unit, weapon, power_ticks);
+        if impacts.is_empty() {
             return;
-        };
+        }
         let player = self.shooter.player;
-        let blasts = self.blasts_from(weapon, impact, |unit| unit.player != player);
+        let mut blasts = Vec::new();
+        for impact in impacts {
+            blasts.extend(self.blasts_from(weapon, impact, |unit| unit.player != player));
+        }
         let Some(score) = self.safe_score(weapon, &blasts) else {
             return;
         };
@@ -1338,6 +1345,15 @@ impl Planner<'_> {
     fn fly(&mut self, unit: &Unit, weapon: WeaponKind, power_ticks: u32) -> Option<IVec2> {
         let projectile = launch_projectile(unit, weapon, power_ticks, PLANNED_FUSE_SECONDS);
         self.land(projectile)
+    }
+
+    fn throw_impacts(&mut self, unit: &Unit, weapon: WeaponKind, power_ticks: u32) -> Vec<IVec2> {
+        if weapon.behavior() == Behavior::Launcher {
+            return launcher_salvo(unit, power_ticks)
+                .filter_map(|grenade| self.land(grenade))
+                .collect();
+        }
+        self.fly(unit, weapon, power_ticks).into_iter().collect()
     }
 
     pub(crate) fn land(&mut self, mut projectile: Projectile) -> Option<IVec2> {
@@ -1874,11 +1890,16 @@ impl Planner<'_> {
     fn blasts_of(&mut self, plan: &ShotPlan) -> Vec<Blast> {
         let unit = self.aimed(plan.facing, plan.aim_degrees);
         match plan.weapon.behavior() {
-            Behavior::Explosive | Behavior::Bouncing | Behavior::Payload(_) => {
-                match self.fly(&unit, plan.weapon, plan.power_ticks) {
-                    Some(impact) => self.blasts_from(plan.weapon, impact, |_| true),
-                    None => Vec::new(),
+            Behavior::Explosive
+            | Behavior::Bouncing
+            | Behavior::Payload(_)
+            | Behavior::Launcher => {
+                let impacts = self.throw_impacts(&unit, plan.weapon, plan.power_ticks);
+                let mut blasts = Vec::new();
+                for impact in impacts {
+                    blasts.extend(self.blasts_from(plan.weapon, impact, |_| true));
                 }
+                blasts
             }
             Behavior::Hitscan => rifle_ray(
                 self.env.world,

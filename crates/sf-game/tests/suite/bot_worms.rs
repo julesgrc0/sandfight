@@ -188,6 +188,15 @@ fn a_bat_never_hits_a_teammate() {
 }
 
 #[test]
+fn a_bot_lobs_its_salvo_at_the_enemy() {
+    for level in SKILLED {
+        let game = duel(&flat_map(), WeaponKind::GrenadeLauncher, FAR_X);
+        let played = assert_plays(game, level, WeaponKind::GrenadeLauncher);
+        assert!(played.enemy_loss > 0, "{level:?} {}", played.enemy_loss);
+    }
+}
+
+#[test]
 fn a_machine_gun_fires_up_close() {
     for level in SKILLED {
         let game = duel(&flat_map(), WeaponKind::MachineGun, SHOOTER_X + 40);

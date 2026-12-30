@@ -22,6 +22,7 @@ mod forfeit;
 mod full_match;
 mod hazards;
 mod island;
+mod launcher;
 mod lessons;
 mod map_options;
 mod mapgen;

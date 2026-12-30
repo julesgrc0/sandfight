@@ -133,6 +133,7 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Napalm => SpriteId::CardNapalm,
         WeaponKind::Sheep => SpriteId::CardSheep,
         WeaponKind::HomingMissile => SpriteId::CardHomingMissile,
+        WeaponKind::GrenadeLauncher => SpriteId::CardGrenadeLauncher,
     }
 }
 
@@ -167,6 +168,7 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Napalm => SpriteId::HeldNapalm,
         WeaponKind::Sheep => SpriteId::HeldSheep,
         WeaponKind::HomingMissile => SpriteId::HeldHomingMissile,
+        WeaponKind::GrenadeLauncher => SpriteId::HeldGrenadeLauncher,
     }
 }
 
@@ -201,6 +203,7 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Napalm => SpriteId::WeaponNapalm,
         WeaponKind::Sheep => SpriteId::WeaponSheep,
         WeaponKind::HomingMissile => SpriteId::WeaponHomingMissile,
+        WeaponKind::GrenadeLauncher => SpriteId::WeaponGrenadeLauncher,
     }
 }
 
@@ -223,6 +226,7 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         WeaponKind::Napalm => SpriteId::ProjNapalm,
         WeaponKind::Sheep => SpriteId::ProjSheep,
         WeaponKind::HomingMissile => SpriteId::ProjHomingMissile,
+        WeaponKind::GrenadeLauncher => SpriteId::ProjGrenadeLauncher,
         other => weapon_sprite(other),
     }
 }

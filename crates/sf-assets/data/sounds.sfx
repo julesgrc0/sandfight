@@ -460,3 +460,14 @@ sustain_s 0.18
 decay_s 0.16
 lowpass_hz 1800
 volume 0.4
+
+sound grenade_launcher
+wave noise
+freq_hz 420
+slide -1.4
+sustain_s 0.07
+decay_s 0.18
+punch 0.6
+lowpass_hz 1200
+repeat_s 0.035
+volume 0.55

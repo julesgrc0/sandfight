@@ -26,6 +26,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             WeaponKind::Rocket | WeaponKind::HomingMissile => Some(Sfx::RocketLaunch),
             WeaponKind::Bat => Some(Sfx::BatSwing),
             WeaponKind::MachineGun => Some(Sfx::MachineGun),
+            WeaponKind::GrenadeLauncher => Some(Sfx::GrenadeLauncher),
             WeaponKind::Napalm => Some(Sfx::Napalm),
             _ => Some(Sfx::Shoot),
         },

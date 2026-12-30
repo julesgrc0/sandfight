@@ -33,6 +33,7 @@ pub enum WeaponKind {
     Napalm,
     Sheep,
     HomingMissile,
+    GrenadeLauncher,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -70,6 +71,7 @@ impl WeaponCategory {
                 W::Rocket,
                 W::Rifle,
                 W::MachineGun,
+                W::GrenadeLauncher,
                 W::HomingMissile,
                 W::XRay,
             ],
@@ -134,6 +136,7 @@ pub enum Behavior {
     Napalm,
     Sheep,
     Homing,
+    Launcher,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -456,11 +459,20 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (10, 45, Fx::from_ratio(5, 2)),
         false,
     ),
+    spec(
+        "Lance-grenades",
+        Aiming::AngleAndPower,
+        false,
+        1,
+        2,
+        (5, 14, Fx::ONE),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 29;
-    pub const ALL: [WeaponKind; 29] = [
+    pub const COUNT: usize = 30;
+    pub const ALL: [WeaponKind; 30] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -490,6 +502,7 @@ impl WeaponKind {
         WeaponKind::Napalm,
         WeaponKind::Sheep,
         WeaponKind::HomingMissile,
+        WeaponKind::GrenadeLauncher,
     ];
 
     pub fn index(self) -> usize {
@@ -506,6 +519,7 @@ impl WeaponKind {
             | WeaponKind::Rifle
             | WeaponKind::MachineGun
             | WeaponKind::HomingMissile
+            | WeaponKind::GrenadeLauncher
             | WeaponKind::XRay => WeaponCategory::Shots,
             WeaponKind::Grenade
             | WeaponKind::FragGrenade
@@ -568,6 +582,7 @@ impl WeaponKind {
             WeaponKind::Napalm => Behavior::Napalm,
             WeaponKind::Sheep => Behavior::Sheep,
             WeaponKind::HomingMissile => Behavior::Homing,
+            WeaponKind::GrenadeLauncher => Behavior::Launcher,
         }
     }
 }

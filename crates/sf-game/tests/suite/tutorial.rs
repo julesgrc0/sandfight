@@ -281,6 +281,39 @@ fn a_burst_riddles_the_target() {
 }
 
 #[test]
+fn a_salvo_sweeps_the_grouped_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::GrenadeLauncher);
+    pupil.throw(35, 60);
+    pupil.wins();
+}
+
+#[test]
+fn a_salvo_clears_the_mound() {
+    let mut pupil = Pupil::at(WeaponKind::GrenadeLauncher, Level::Medium);
+    pupil.throw(45, 59);
+    pupil.wins();
+}
+
+#[test]
+fn two_salvos_reach_the_scattered_targets() {
+    let mut pupil = Pupil::at(WeaponKind::GrenadeLauncher, Level::Hard);
+    assert_eq!(pupil.course.game().wind(), -6);
+    pupil.throw(25, 58);
+    pupil.next_turn();
+    pupil.throw(25, 68);
+    pupil.wins();
+}
+
+#[test]
+fn the_burst_mission_asks_to_hold_the_trigger() {
+    let mission = mission_of(WeaponKind::MachineGun);
+    assert_eq!(
+        mission.steps[0].text,
+        "Maintenir le tir pour cribler la cible"
+    );
+}
+
+#[test]
 fn a_girder_bridges_the_gap() {
     let mut pupil = Pupil::facing(WeaponKind::Girder);
     pupil.order(Command::SetTarget(IVec2 { x: 335, y: 132 }));
