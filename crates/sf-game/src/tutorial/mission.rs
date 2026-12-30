@@ -1,4 +1,5 @@
 use super::level::{Level, Subject};
+use super::stars::Par;
 use crate::building::BuildingKind;
 use crate::mapgen::arena::{self, Block};
 use crate::settings::{AimGuide, CrateRate, GameSettings, MapSize, TerrainMode};
@@ -111,6 +112,7 @@ pub struct Mission {
     pub turns: Option<u8>,
     pub wind: i32,
     pub seconds: u32,
+    pub par: Par,
     pub(crate) vehicle: Option<(VehicleKind, Spot)>,
     pub(crate) also: Option<WeaponKind>,
     pub(crate) health: Option<i32>,

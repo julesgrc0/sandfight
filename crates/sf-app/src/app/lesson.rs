@@ -131,7 +131,7 @@ impl App {
         self.zoom_wheel.reset();
         self.key_pan = PanMotion::default();
         self.stats = FrameStats::new();
-        self.tutorial_tab = Some(TutorialTab::Elements);
+        self.tutorial_target = Some(Entry::Element(element));
         self.lesson = Some(Box::new(LessonRun {
             element,
             workshop,
@@ -677,6 +677,7 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
         return PanelView {
             title,
             status: "",
+            stars: 0,
             objective,
             icon,
             emblem,
@@ -691,6 +692,7 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
     PanelView {
         title: tr(described.title),
         status: "",
+        stars: 0,
         objective: shown_task(&lesson.workshop, false).map_or("", |task| tr(task.text)),
         icon: Icon::Crosshair,
         emblem: Emblem::Element(lesson.element),
