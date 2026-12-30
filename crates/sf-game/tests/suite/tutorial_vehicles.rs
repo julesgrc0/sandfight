@@ -1,4 +1,4 @@
-use sf_game::tutorial::{Course, Defeat, Level, Mission, Outcome, PUPIL, Subject, Tip};
+use sf_game::tutorial::{Course, Defeat, Level, MAX_STARS, Mission, Outcome, PUPIL, Subject, Tip};
 use sf_game::{Buttons, Command, Phase, TickInput, Vehicle, VehicleKind, WeaponKind};
 
 const PATIENCE: u32 = 20000;
@@ -157,6 +157,7 @@ impl Driver {
     fn wins(&mut self) {
         self.until(Buttons::empty(), |course| course.outcome().is_some());
         assert_eq!(self.course.outcome(), Some(Outcome::Won));
+        assert_eq!(self.course.stars(), MAX_STARS);
     }
 }
 

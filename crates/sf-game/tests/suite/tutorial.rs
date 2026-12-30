@@ -1,5 +1,7 @@
 use sf_core::{IRect, IVec2};
-use sf_game::tutorial::{Course, Defeat, Level, MarkKind, Mission, Outcome, PUPIL, Subject, Tip};
+use sf_game::tutorial::{
+    Course, Defeat, Level, MAX_STARS, MarkKind, Mission, Outcome, PUPIL, Par, Subject, Tip,
+};
 use sf_game::{Buttons, Command, Phase, TickInput, VehicleKind, WeaponKind};
 
 const PATIENCE: u32 = 3000;
@@ -129,6 +131,7 @@ impl Pupil {
     fn wins(&mut self) {
         self.until(Buttons::empty(), |course| course.outcome().is_some());
         assert_eq!(self.course.outcome(), Some(Outcome::Won));
+        assert_eq!(self.course.stars(), MAX_STARS);
     }
 }
 
@@ -764,4 +767,55 @@ fn the_ammunition_left_is_counted_only_when_it_is_limited() {
     assert_eq!(Course::new(rocket, Level::Easy).ammo_left(), None);
     assert_eq!(Course::new(rocket, Level::Medium).ammo_left(), None);
     assert_eq!(Course::new(rocket, Level::Hard).ammo_left(), Some(3));
+}
+
+#[test]
+fn shot_stars_follow_their_limits() {
+    let par = Par::Shots { three: 2, two: 3 };
+    assert_eq!(par.stars(0, 90_000), 3);
+    assert_eq!(par.stars(2, 90_000), 3);
+    assert_eq!(par.stars(3, 0), 2);
+    assert_eq!(par.stars(4, 0), 1);
+    assert_eq!(par.stars(u8::MAX, 0), 1);
+}
+
+#[test]
+fn time_stars_follow_their_limits() {
+    let par = Par::Seconds { three: 20, two: 40 };
+    assert_eq!(par.stars(9, 1200), 3);
+    assert_eq!(par.stars(0, 1201), 2);
+    assert_eq!(par.stars(0, 2400), 2);
+    assert_eq!(par.stars(0, 2401), 1);
+}
+
+#[test]
+fn a_level_won_slowly_is_worth_one_star() {
+    let mut pupil = Pupil::facing(WeaponKind::Teleporter);
+    assert_eq!(pupil.course.stars(), MAX_STARS);
+    pupil.wait(6000);
+    assert_eq!(pupil.course.stars(), 1);
+    pupil.order(Command::SetTarget(IVec2 { x: 405, y: 124 }));
+    pupil.fire();
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Won));
+    assert_eq!(pupil.course.stars(), 1);
+}
+
+#[test]
+fn a_won_level_keeps_its_stars() {
+    let mut pupil = Pupil::facing(WeaponKind::Teleporter);
+    pupil.order(Command::SetTarget(IVec2 { x: 405, y: 124 }));
+    pupil.fire();
+    pupil.wins();
+    pupil.wait(6000);
+    assert_eq!(pupil.course.stars(), MAX_STARS);
+}
+
+#[test]
+fn a_lost_level_is_worth_no_star() {
+    let mut pupil = Pupil::facing(WeaponKind::Dynamite);
+    pupil.walk_to(328);
+    pupil.fire();
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.stars(), 0);
 }
