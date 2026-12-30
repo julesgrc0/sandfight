@@ -4,14 +4,15 @@ use crate::effects::Discharge;
 use crate::gfx::{color, draw_segment, faded};
 use crate::graphics::ParticleLevel;
 use crate::lightning::{arc_points, arc_seed};
-use crate::particles::{Grain, Particles};
+use crate::particles::{DUST_COLORS, Grain, Particles};
 use crate::shot_fx::SMOKE_COLORS;
 use crate::theme::theme;
 use raylib::prelude::*;
 use sf_assets::palette_color;
-use sf_core::hash32;
+use sf_core::{IRect, hash32};
 use sf_game::tuning::{INTERCEPT_TICKS, TESLA_INTERVAL_TICKS, TICKS_PER_SECOND};
 use sf_game::{Building, BuildingKind, Facing, Game, Hunt, Prey, Shot};
+use sf_sim::World;
 use std::f32::consts::{PI, TAU};
 
 const BARREL_TURN_DEGREES_PER_SECOND: f32 = 150.0;
@@ -49,6 +50,31 @@ const SMOKE_CATCH_UP_TICKS: u64 = 4;
 const PUFF_GRAINS: u32 = 12;
 const PUFF_SPEED: f32 = 18.0;
 const PUFF_DRAG: f32 = 3.0;
+const CRACKLE_WINDOW_TICKS: u64 = 24;
+const CRACKLE_TICKS: u64 = 8;
+const CRACKLE_RARITY: u32 = 3;
+const CRACKLE_NEAR: f32 = 3.0;
+const CRACKLE_FAR: f32 = 5.9;
+const CRACKLE_SPARKS: u32 = 2;
+const SPARK_FALL: (f32, f32) = (4.0, 14.0);
+const SPARK_SCATTER: f32 = 6.0;
+const SPARK_LIFE: f32 = 0.5;
+const COLUMN_PERIOD_TICKS: u64 = 96;
+const COLUMN_TICKS: u64 = 12;
+const COLUMN_HALF_WIDTH: f32 = 1.5;
+const COLUMN_PIECE: f32 = 4.0;
+const ANTENNA_TURN_TICKS: u64 = 120;
+const ANTENNA_REACH: f32 = 3.0;
+const ANTENNA_THICKNESS: f32 = 0.6;
+const BLINK_TICKS: u64 = 60;
+const LIGHT_CELLS: f32 = 1.2;
+const TURRET_LIGHT: Point = (2.5, 4.5);
+const INTERCEPTOR_LIGHT: Point = (3.5, 7.5);
+const DUST_PER_SECOND: u64 = 6;
+const DUST_SPEED: (f32, f32) = (20.0, 40.0);
+const DUST_LIFE: (f32, f32) = (0.6, 1.2);
+const FOUNDATION_DEPTH: i32 = 10;
+const IDLE_CATCH_UP_TICKS: u64 = 4;
 
 type Point = (f32, f32);
 
@@ -329,6 +355,124 @@ pub(crate) fn smoke_missiles(
     }
 }
 
+fn crackle_at(tick: u64, id: u8) -> Option<(Point, Point)> {
+    let window = (tick / CRACKLE_WINDOW_TICKS) as u32;
+    let id = u32::from(id);
+    if tick % CRACKLE_WINDOW_TICKS >= CRACKLE_TICKS
+        || !hash32(window, id, 11).is_multiple_of(CRACKLE_RARITY)
+    {
+        return None;
+    }
+    let point = |salt: u32| {
+        let draw = hash32(window, id, salt);
+        let angle = TAU * (draw % 360) as f32 / 360.0;
+        let share = ((draw >> 10) % 1024) as f32 / 1023.0;
+        let radius = CRACKLE_NEAR + (CRACKLE_FAR - CRACKLE_NEAR) * share;
+        (radius * angle.cos(), radius * angle.sin())
+    };
+    Some((point(13), point(17)))
+}
+
+fn column_progress(tick: u64, id: u8) -> Option<f32> {
+    let shifted = tick + u64::from(hash32(u32::from(id), 0, 19)) % COLUMN_PERIOD_TICKS;
+    let phase = shifted % COLUMN_PERIOD_TICKS;
+    (phase < COLUMN_TICKS).then(|| phase as f32 / COLUMN_TICKS as f32)
+}
+
+fn antenna_half(tick: u64, animations: bool) -> f32 {
+    if !animations {
+        return ANTENNA_REACH;
+    }
+    let turn = (tick % ANTENNA_TURN_TICKS) as f32 / ANTENNA_TURN_TICKS as f32;
+    ANTENNA_REACH * (TAU * turn).cos().abs()
+}
+
+fn light_lit(tick: u64, animations: bool) -> bool {
+    !animations || tick % BLINK_TICKS < BLINK_TICKS / 2
+}
+
+fn foundation_depth(world: &World, x: i32, top: i32) -> i32 {
+    (0..FOUNDATION_DEPTH)
+        .take_while(|&down| world.in_bounds(x, top + down) && !world.is_blocking(x, top + down))
+        .count() as i32
+}
+
+fn foundations(world: &World, base: IRect) -> impl Iterator<Item = (i32, i32)> + '_ {
+    (base.min_x..=base.max_x)
+        .map(move |x| (x, foundation_depth(world, x, base.max_y + 1)))
+        .filter(|&(_, depth)| depth > 0)
+}
+
+fn dust_due(tick: u64) -> bool {
+    tick.is_multiple_of(u64::from(TICKS_PER_SECOND) / DUST_PER_SECOND)
+}
+
+pub(crate) fn emit_idle(
+    game: &Game,
+    elapsed: u64,
+    particles: &mut Particles,
+    level: ParticleLevel,
+) {
+    let now = game.tick();
+    for tick in (0..elapsed.min(IDLE_CATCH_UP_TICKS)).map(|late| now.saturating_sub(late)) {
+        for building in game.buildings() {
+            match building.kind {
+                BuildingKind::Tesla if tick.is_multiple_of(CRACKLE_WINDOW_TICKS) => {
+                    drop_sparks(particles, building, tick, level);
+                }
+                BuildingKind::Fan if dust_due(tick) => {
+                    blow_dust(particles, building.wind_zone(game.world()), building, level);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn drop_sparks(particles: &mut Particles, tower: &Building, tick: u64, level: ParticleLevel) {
+    let Some(((x, y), _)) = crackle_at(tick, tower.id) else {
+        return;
+    };
+    let Some(tint) = palette_color('u') else {
+        return;
+    };
+    let ball = tesla_ball(tower);
+    for _ in 0..CRACKLE_SPARKS {
+        let grain = Grain {
+            x: ball.0 + x,
+            y: ball.1 + y,
+            vx: particles.roll(-SPARK_SCATTER, SPARK_SCATTER),
+            vy: particles.roll(SPARK_FALL.0, SPARK_FALL.1),
+            age: 0.0,
+            life: SPARK_LIFE,
+            tint,
+            weight: 1.0,
+            drag: 0.0,
+            size: 1,
+        };
+        particles.emit(grain, level);
+    }
+}
+
+fn blow_dust(particles: &mut Particles, zone: IRect, fan: &Building, level: ParticleLevel) {
+    if zone.is_empty() {
+        return;
+    }
+    let grain = Grain {
+        x: particles.roll(zone.min_x as f32, zone.max_x as f32 + 1.0),
+        y: particles.roll(zone.min_y as f32, zone.max_y as f32 + 1.0),
+        vx: fan.facing.sign() as f32 * particles.roll(DUST_SPEED.0, DUST_SPEED.1),
+        vy: 0.0,
+        age: 0.0,
+        life: particles.roll(DUST_LIFE.0, DUST_LIFE.1),
+        tint: DUST_COLORS[usize::from(particles.roll(0.0, 1.0) > 0.5)],
+        weight: 0.0,
+        drag: 0.0,
+        size: 1,
+    };
+    particles.emit(grain, level);
+}
+
 struct Canvas<'a, D: RaylibDraw, F: Fn(Point) -> Vector2> {
     d: &'a mut D,
     zoom: f32,
@@ -383,7 +527,105 @@ fn prey_center(frame: &WorldFrame, prey: Prey) -> Option<Point> {
     ))
 }
 
+fn draw_tesla_idle<D: RaylibDraw, F: Fn(Point) -> Vector2>(
+    canvas: &mut Canvas<D, F>,
+    tower: &Building,
+    tick: u64,
+) {
+    let ball = tesla_ball(tower);
+    if let Some((from, to)) = crackle_at(tick, tower.id) {
+        let from = (ball.0 + from.0, ball.1 + from.1);
+        let to = (ball.0 + to.0, ball.1 + to.1);
+        let seed = arc_seed(tick, true);
+        canvas.arc(&crackle(from, to, seed), ARC_CORE * 2.0, ARC_CORE);
+    }
+    if let Some(progress) = column_progress(tick, tower.id) {
+        let foot = tower.rect().max_y as f32;
+        let top = ball.1 + (foot - ball.1 - COLUMN_PIECE) * progress;
+        let lean = if arc_seed(tick, true).is_multiple_of(2) {
+            COLUMN_HALF_WIDTH
+        } else {
+            -COLUMN_HALF_WIDTH
+        };
+        let points = [
+            (ball.0, top),
+            (ball.0 + lean, top + COLUMN_PIECE / 2.0),
+            (ball.0, top + COLUMN_PIECE),
+        ];
+        canvas.arc(&points, ARC_CORE * 2.0, ARC_CORE);
+    }
+}
+
+fn draw_idle<D: RaylibDraw, F: Fn(Point) -> Vector2>(
+    canvas: &mut Canvas<D, F>,
+    frame: &WorldFrame,
+    building: &Building,
+) {
+    let tick = frame.game.tick();
+    let lit = light_lit(tick, frame.animations);
+    let corner = (building.pos.x as f32, building.pos.y as f32);
+    let light = |at: Point| (corner.0 + at.0, corner.1 + at.1);
+    match building.kind {
+        BuildingKind::Turret if lit => {
+            if let Some(green) = palette_color('b') {
+                let (x, y) = light(TURRET_LIGHT);
+                canvas.line((x, y), (x + LIGHT_CELLS, y), LIGHT_CELLS, color(green));
+            }
+        }
+        BuildingKind::Interceptor => {
+            let middle = building.center().x as f32 + 0.5;
+            let half = antenna_half(tick, frame.animations);
+            let top = corner.1 - 1.0;
+            let ink = color(theme().text);
+            canvas.line((middle, top), (middle, corner.1), ANTENNA_THICKNESS, ink);
+            canvas.line(
+                (middle - half, top),
+                (middle + half, top),
+                ANTENNA_THICKNESS,
+                ink,
+            );
+            if lit {
+                let (x, y) = light(INTERCEPTOR_LIGHT);
+                let tint = color(theme().accent);
+                canvas.line((x, y), (x + LIGHT_CELLS, y), LIGHT_CELLS, tint);
+            }
+        }
+        BuildingKind::Tesla if frame.animations => draw_tesla_idle(canvas, building, tick),
+        BuildingKind::Turret | BuildingKind::Tesla | BuildingKind::Fan => {}
+    }
+}
+
 impl BattleView {
+    pub(crate) fn draw_foundations(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let (Some(fill), Some(edge)) = (palette_color('o'), palette_color('k')) else {
+            return;
+        };
+        let zoom = frame.camera.zoom;
+        let origin = to_screen((0, 0));
+        let on_screen =
+            |(x, y): Point| Vector2::new(origin.0 as f32 + x * zoom, origin.1 as f32 + y * zoom);
+        let mut canvas = Canvas {
+            d,
+            zoom,
+            on_screen: &on_screen,
+        };
+        let grounded = frame.game.buildings().iter().filter(|b| b.grounded);
+        for building in grounded {
+            for (x, depth) in foundations(frame.game.world(), building.rect()) {
+                let middle = x as f32 + 0.5;
+                let top = (building.rect().max_y + 1) as f32;
+                let foot = top + depth as f32;
+                canvas.line((middle, top), (middle, foot), 1.0, color(fill));
+                canvas.line((middle, foot - 1.0), (middle, foot), 1.0, color(edge));
+            }
+        }
+    }
+
     pub(crate) fn draw_building_attacks(
         &self,
         d: &mut impl RaylibDraw,
@@ -401,6 +643,7 @@ impl BattleView {
         };
         let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
         for building in frame.game.buildings() {
+            draw_idle(&mut canvas, frame, building);
             match building.kind {
                 BuildingKind::Turret => draw_turret_attack(&mut canvas, frame, building, alpha),
                 BuildingKind::Tesla => draw_tesla_attack(&mut canvas, frame, building, alpha),
@@ -561,6 +804,7 @@ pub(crate) fn barrel_angle(frame: &WorldFrame, building: &Building) -> f32 {
 mod tests {
     use super::*;
     use sf_core::IVec2;
+    use sf_sim::Material;
 
     fn tower(kind: BuildingKind) -> Building {
         Building {
@@ -580,6 +824,52 @@ mod tests {
             charge: 0,
             shots: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_crackles_stay_by_the_ball_and_change_over_time() {
+        let mut seen = Vec::new();
+        for tick in 0..2400 {
+            let Some((from, to)) = crackle_at(tick, 0) else {
+                continue;
+            };
+            for point in [from, to] {
+                assert!(span((0.0, 0.0), point) < 6.0);
+                assert!(span((0.0, 0.0), point) >= CRACKLE_NEAR - 1e-3);
+            }
+            if !seen.contains(&(from, to)) {
+                seen.push((from, to));
+            }
+        }
+        assert!(seen.len() > 10);
+        assert!((0..COLUMN_PERIOD_TICKS).any(|tick| column_progress(tick, 0).is_some()));
+    }
+
+    #[test]
+    fn nothing_idles_without_animations() {
+        for tick in 0..400 {
+            assert_eq!(antenna_half(tick, false), ANTENNA_REACH);
+            assert!(light_lit(tick, false));
+        }
+        assert_ne!(antenna_half(0, true), antenna_half(30, true));
+        assert_ne!(light_lit(0, true), light_lit(30, true));
+        assert_eq!((0..60).filter(|&tick| dust_due(tick)).count(), 6);
+    }
+
+    #[test]
+    fn the_foundations_fill_the_gap_of_a_slope_up_to_ten_cells() {
+        let mut world = World::new(40, 60, 1);
+        for x in 0..6 {
+            for y in 20 + 3 * x..60 {
+                world.place(10 + x, y, Material::Rock);
+            }
+        }
+        let base = IRect::new(10, 8, 16, 19);
+        let filled: Vec<(i32, i32)> = foundations(&world, base).collect();
+        assert_eq!(
+            filled,
+            [(11, 3), (12, 6), (13, 9), (14, 10), (15, 10), (16, 10)]
+        );
     }
 
     #[test]

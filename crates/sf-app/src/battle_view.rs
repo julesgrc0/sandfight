@@ -377,6 +377,7 @@ impl BattleView {
         self.draw_warps(d, frame.effects, zoom, &to_screen);
         scratch.overheads.clear();
         scratch.labels.clear();
+        self.draw_foundations(d, frame, &to_screen);
         self.draw_buildings(d, ui, frame, &mut scratch.labels, &to_screen);
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
