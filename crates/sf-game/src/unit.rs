@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
 
-const LIQUID_CELLS_TO_SWIM: u32 = 23;
+pub(crate) const LIQUID_CELLS_TO_SWIM: u32 = 23;
 const NUDGE_COLUMNS: [i32; 5] = [0, -1, 1, -2, 2];
 const MAX_SLIP_SUPPORT: i32 = 2;
 const MIN_SLIP_LIQUID: i32 = 3;

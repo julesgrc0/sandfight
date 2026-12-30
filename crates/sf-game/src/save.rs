@@ -5,14 +5,14 @@ use crate::objects::CrateKind;
 use crate::projectile::{Load, Projectile};
 use crate::scene::MapScene;
 use crate::time_split::TimeStage;
-use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
+use crate::tuning::{MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::Vehicle;
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 12;
+const SAVE_VERSION: u8 = 13;
 const HEALTH_CRATE_CODE: u8 = 255;
 pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
 const MAX_TICK: u64 = 1 << 48;
@@ -209,6 +209,7 @@ impl Game {
             write_unit(hasher, &walker.body);
             hasher.write_u32(walker.ticks_left);
             hasher.write_u32(walker.stuck);
+            hasher.write_u8(walker.kind as u8);
         }
     }
 
@@ -287,9 +288,10 @@ impl Game {
                     .is_none_or(|at| (flyover.started..=self.tick).contains(&at))
                 && flyover.cargo.iter().all(|item| match *item {
                     Cargo::Unit(id) => usize::from(id) < self.units.len(),
-                    Cargo::Crate { x, .. } | Cargo::Missile { x } | Cargo::Atomic { x } => {
-                        columns.contains(&x)
-                    }
+                    Cargo::Crate { x, .. }
+                    | Cargo::Missile { x }
+                    | Cargo::Atomic { x }
+                    | Cargo::Napalm { x } => columns.contains(&x),
                     Cargo::Vehicle { kind, x } => {
                         (0..=self.world.width() - kind.size().0).contains(&x)
                     }
@@ -318,8 +320,22 @@ impl Game {
                 Load::Shard => {
                     projectile.weapon == WeaponKind::FragGrenade && projectile.fuse.is_none()
                 }
+                Load::Banana => {
+                    projectile.weapon == WeaponKind::Banana && projectile.fuse.is_none()
+                }
                 Load::Shell | Load::Bullet => projectile.fuse.is_none(),
             })
+    }
+
+    fn homing_consistent(&self) -> bool {
+        self.projectiles.iter().all(|projectile| {
+            projectile.homing.is_none_or(|target| {
+                projectile.weapon == WeaponKind::HomingMissile
+                    && projectile.load == Load::Weapon
+                    && projectile.fuse.is_none()
+                    && self.world.in_bounds(target.x, target.y)
+            })
+        })
     }
 
     fn drill_consistent(&self) -> bool {
@@ -374,8 +390,8 @@ impl Game {
                     .is_some_and(|owner| body.player == owner.player)
                     && body.id == walker.owner
                     && !body.shielded
-                    && walker.ticks_left <= CLONE_MAX_TICKS
-                    && walker.stuck <= CLONE_MAX_TICKS
+                    && walker.ticks_left <= walker.kind.max_ticks()
+                    && walker.stuck <= walker.kind.max_ticks()
                     && !matches!(
                         body.motion,
                         Motion::Aboard | Motion::Drilling | Motion::Roped | Motion::Driving
@@ -466,6 +482,7 @@ impl Game {
             && self.flyovers_consistent()
             && self.owners_consistent()
             && self.shards_consistent()
+            && self.homing_consistent()
             && self.drill_consistent()
             && self.rope_consistent()
             && self.walkers_consistent()
@@ -606,6 +623,10 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
                 hasher.write_u8(2);
                 hasher.write_i32(x);
             }
+            Cargo::Napalm { x } => {
+                hasher.write_u8(5);
+                hasher.write_i32(x);
+            }
             Cargo::Atomic { x } => {
                 hasher.write_u8(3);
                 hasher.write_i32(x);
@@ -640,6 +661,10 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
         None => hasher.write_u8(0),
     }
     hasher.write_u8(projectile.load as u8);
+    if let Some(target) = projectile.homing {
+        hasher.write_i32(target.x);
+        hasher.write_i32(target.y);
+    }
 }
 
 #[cfg(test)]
@@ -653,7 +678,7 @@ mod tests {
     };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
-        Unit, Vehicle, VehicleKind, VehicleMotion, Walker, WeaponKind,
+        Unit, Vehicle, VehicleKind, VehicleMotion, Walker, WalkerKind, WeaponKind,
     };
     use sf_core::{Fx, IVec2};
     use sf_sim::World;
@@ -814,6 +839,7 @@ mod tests {
             age: 0,
             fuse: None,
             load: Load::Weapon,
+            homing: None,
         });
         assert!(Game::load(&game.save()).is_ok());
         game.projectiles[0].owner = unknown_unit(&game);
@@ -831,6 +857,7 @@ mod tests {
             age: 0,
             fuse: None,
             load: Load::Shard,
+            homing: None,
         });
         assert!(Game::load(&game.save()).is_ok());
         let mut armed = game.clone();
@@ -1092,6 +1119,7 @@ mod tests {
             body,
             ticks_left: CLONE_MAX_TICKS,
             stuck: 3,
+            kind: WalkerKind::Clone,
         }
     }
 
@@ -1107,6 +1135,54 @@ mod tests {
         let loaded = Game::load(&game.save()).expect("load");
         assert_eq!(loaded.walkers, game.walkers);
         assert_eq!(loaded.checksum(), game.checksum());
+    }
+
+    #[test]
+    fn a_walker_keeps_its_kind_and_refuses_an_unknown_one() {
+        let clone = walking_game();
+        let mut sheep = clone.clone();
+        sheep.walkers[0].kind = WalkerKind::Sheep;
+        let mut bytes = sheep.save();
+        let loaded = Game::load(&bytes).expect("sheep");
+        assert_eq!(loaded.walkers[0].kind, WalkerKind::Sheep);
+        let original = clone.save();
+        let at = original
+            .iter()
+            .zip(&bytes)
+            .position(|(a, b)| a != b)
+            .expect("the kind byte");
+        bytes[at] = 9;
+        assert!(matches!(Game::load(&bytes), Err(LoadError::Corrupt)));
+    }
+
+    #[test]
+    fn load_rejects_a_missile_aimed_off_the_map() {
+        let mut game = manned_game();
+        game.projectiles.push(Projectile {
+            weapon: WeaponKind::HomingMissile,
+            owner: 0,
+            pos: Default::default(),
+            vel: Default::default(),
+            age: 0,
+            fuse: None,
+            load: Load::Weapon,
+            homing: Some(IVec2 { x: 3, y: 4 }),
+        });
+        let loaded = Game::load(&game.save()).expect("missile");
+        assert_eq!(loaded.projectiles, game.projectiles);
+        for target in [
+            IVec2 { x: -1, y: 4 },
+            IVec2 {
+                x: 3,
+                y: game.world.height(),
+            },
+        ] {
+            game.projectiles[0].homing = Some(target);
+            assert_corrupt(&game);
+        }
+        game.projectiles[0].homing = Some(IVec2 { x: 3, y: 4 });
+        game.projectiles[0].weapon = WeaponKind::Rocket;
+        assert_corrupt(&game);
     }
 
     #[test]
@@ -1150,6 +1226,7 @@ mod tests {
             age: 0,
             fuse: None,
             load: Load::Weapon,
+            homing: None,
         });
         game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
         game.walkers.push(walker());

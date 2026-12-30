@@ -95,18 +95,21 @@ impl Personality {
     pub fn taste(self, weapon: WeaponKind) -> i32 {
         use WeaponKind::*;
         match (self, weapon) {
-            (Personality::Fonceur, Fist | Dynamite | Clone | Grapple) => 140,
+            (Personality::Fonceur, Fist | Dynamite | Clone | Grapple | Bat) => 140,
             (Personality::Fonceur, Rifle) => 130,
             (Personality::Fonceur, RockWall) => 60,
-            (Personality::Prudent, Mine | RockWall) => 150,
+            (Personality::Prudent, Mine | RockWall | Girder) => 150,
             (Personality::Prudent, Teleporter | Drill) => 130,
             (Personality::Prudent, XRay) => 120,
             (Personality::Prudent, Fist | Dynamite) => 60,
             (Personality::Artilleur, Rocket) => 115,
             (Personality::Artilleur, Grenade) => 125,
-            (Personality::Artilleur, FragGrenade | Airstrike | AtomicBomb) => 130,
+            (
+                Personality::Artilleur,
+                FragGrenade | Airstrike | AtomicBomb | BlessedGrenade | Banana | Napalm,
+            ) => 130,
             (Personality::Artilleur, Fist) => 80,
-            (Personality::Farceur, SandBomb | WaterBomb | Clone | Grapple) => 160,
+            (Personality::Farceur, SandBomb | WaterBomb | Clone | Grapple | Sheep | Banana) => 160,
             (Personality::Farceur, LavaCocktail | AcidFlask | Mine) => 150,
             (Personality::Farceur, Rocket) => 80,
             _ => 100,

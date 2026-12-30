@@ -288,6 +288,9 @@ fn every_power_weapon_charges_and_fires() {
     {
         let mut game = action_game(duel_settings());
         select(&mut game, weapon);
+        if weapon.spec().aiming.needs_target() {
+            game.step(&command(Command::SetTarget(IVec2 { x: 200, y: 60 })));
+        }
         throw(&mut game, 30);
         if weapon.behavior() == Behavior::Clone {
             assert_eq!(game.walkers().len(), 1);

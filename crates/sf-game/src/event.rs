@@ -61,6 +61,10 @@ pub enum GameEvent {
         x: i32,
         y: i32,
     },
+    Blessing {
+        x: i32,
+        y: i32,
+    },
     Teleported {
         unit: u8,
     },
@@ -72,6 +76,9 @@ pub enum GameEvent {
         unit: u8,
     },
     CloneSpawned {
+        unit: u8,
+    },
+    SheepReleased {
         unit: u8,
     },
     RopeHooked {

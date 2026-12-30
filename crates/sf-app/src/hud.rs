@@ -3,7 +3,8 @@ use crate::stack_text::StackText;
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
 use sf_assets::Icon;
 use sf_game::{
-    GameSettings, HELICOPTER_ROUNDS, Unit, VehicleKind, WIND_MAX, WeaponCategory, WeaponKind,
+    Aiming, Game, GameSettings, HELICOPTER_ROUNDS, Phase, Unit, VehicleKind, WIND_MAX,
+    WeaponCategory, WeaponKind,
 };
 use sf_lang::{fill, tr};
 
@@ -11,7 +12,7 @@ const MENU_COLUMNS: usize = 6;
 const MENU_LABEL_WIDTH: i32 = 45;
 const MENU_ICON_WIDTH: i32 = 16;
 const TIGHT_GAP: i32 = 1;
-const MENU_SIZES: [MenuSize; 5] = [
+const MENU_SIZES: [MenuSize; 6] = [
     MenuSize {
         cell: 28,
         label: MENU_LABEL_WIDTH,
@@ -41,6 +42,12 @@ const MENU_SIZES: [MenuSize; 5] = [
         label: MENU_ICON_WIDTH,
         icons: true,
         gap: TIGHT_GAP,
+    },
+    MenuSize {
+        cell: 24,
+        label: MENU_ICON_WIDTH,
+        icons: true,
+        gap: 0,
     },
 ];
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
@@ -218,13 +225,15 @@ fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
         })
         .map(|(_, rect)| rect)
         .collect();
-    let [preferred @ .., smallest] = MENU_SIZES;
-    preferred
+    let options = options_rect(screen, top);
+    let [.., smallest] = MENU_SIZES;
+    MENU_SIZES
         .into_iter()
         .map(|size| sized_menu(screen, scale, top, size))
         .find(|menu| {
             menu.panel.x >= 0
                 && menu.panel.x + menu.panel.w <= screen.0
+                && menu.panel.y >= options.y + options.h
                 && thumbs.iter().all(|thumb| !menu.panel.intersects(thumb))
         })
         .unwrap_or_else(|| {
@@ -306,6 +315,12 @@ fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> Weapo
 
 const TICKS_PER_SECOND: u32 = 60;
 const URGENT_SECONDS: u32 = 5;
+
+pub fn asks_for_target(game: &Game) -> bool {
+    game.phase() == Phase::Action
+        && game.selected_weapon().spec().aiming == Aiming::TargetAndPower
+        && game.target().is_none()
+}
 
 pub fn timer_seconds(ticks_left: u32) -> u32 {
     ticks_left / TICKS_PER_SECOND
@@ -479,6 +494,7 @@ mod tests {
     use crate::safe_layout::within;
     use crate::safe_layout::{NOTCHES, SAFE_SCREENS, SafeScreen};
     use crate::touch::{PadControl, PadPart};
+    use sf_core::IVec2;
     use sf_game::{Landform, TerrainMode};
 
     #[test]
@@ -605,13 +621,40 @@ mod tests {
         );
         settings.map.landform = Landform::Cavern;
         for weapon in WeaponKind::ALL {
-            let plane = matches!(weapon, WeaponKind::Airstrike | WeaponKind::AtomicBomb);
+            let plane = matches!(
+                weapon,
+                WeaponKind::Airstrike | WeaponKind::AtomicBomb | WeaponKind::Napalm
+            );
             assert_eq!(
                 locked_label(&settings, weapon),
                 plane.then_some("Pas d'avion sous terre"),
                 "{weapon:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_card_asks_for_a_target_until_one_is_set() {
+        let mut game = crate::test_game::game_in_action();
+        let order = |game: &mut Game, command| {
+            game.step(&sf_game::TickInput {
+                buttons: sf_game::Buttons::empty(),
+                commands: vec![command],
+            });
+        };
+        let select = sf_game::Command::SelectWeapon(WeaponKind::HomingMissile);
+        order(&mut game, select);
+        assert!(asks_for_target(&game));
+        order(
+            &mut game,
+            sf_game::Command::SetTarget(IVec2 { x: 20, y: 20 }),
+        );
+        assert!(!asks_for_target(&game));
+        order(
+            &mut game,
+            sf_game::Command::SelectWeapon(WeaponKind::Rocket),
+        );
+        assert!(!asks_for_target(&game));
     }
 
     #[test]
@@ -727,11 +770,11 @@ mod tests {
     }
 
     #[test]
-    fn the_weapon_menu_has_four_rows() {
+    fn the_weapon_menu_has_five_rows() {
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
         let rows: std::collections::HashSet<i32> =
             hud.weapon_cells.iter().map(|cell| cell.y).collect();
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), 5);
     }
 
     #[test]
@@ -739,18 +782,19 @@ mod tests {
         use crate::nav::{Dir, Zone, move_focus};
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
         let zones: Vec<Zone> = hud.weapon_cells.iter().map(Zone::from).collect();
-        let sixth = menu_slot(WeaponKind::Bubble);
         for (row, category) in WeaponCategory::ALL.into_iter().enumerate() {
             let weapons = category.weapons();
             for (column, &weapon) in weapons.iter().enumerate() {
                 let index = menu_slot(weapon);
-                let right = match weapons.get(column + 1) {
-                    Some(&next) => menu_slot(next),
-                    None => sixth,
-                };
-                assert_eq!(move_focus(&zones, index, Dir::Right), right, "{weapon:?}");
-                if let Some(below) = WeaponCategory::ALL.get(row + 1) {
-                    let down = menu_slot(below.weapons()[column]);
+                if let Some(&next) = weapons.get(column + 1) {
+                    let right = menu_slot(next);
+                    assert_eq!(move_focus(&zones, index, Dir::Right), right, "{weapon:?}");
+                }
+                let under = WeaponCategory::ALL
+                    .get(row + 1)
+                    .and_then(|below| below.weapons().get(column));
+                if let Some(&below) = under {
+                    let down = menu_slot(below);
                     assert_eq!(move_focus(&zones, index, Dir::Down), down, "{weapon:?}");
                 }
             }
@@ -758,11 +802,34 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_row_holds_six_weapons() {
+    fn the_tools_row_holds_every_tool() {
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
-        let bottom = hud.weapon_cells[menu_slot(WeaponKind::Bubble)].y;
+        let bottom = hud.weapon_cells[menu_slot(WeaponKind::Fist)].y;
         let row = hud.weapon_cells.iter().filter(|cell| cell.y == bottom);
-        assert_eq!(row.count(), MENU_COLUMNS);
+        assert_eq!(row.count(), WeaponCategory::Tools.weapons().len());
+    }
+
+    #[test]
+    fn five_rows_stay_clear_of_the_controls_on_touch_phones() {
+        for screen in [(667, 375), (844, 390)] {
+            let scale = ui_scale(screen, true);
+            let hud = hud_layout(screen, scale);
+            assert_menu_is_tidy(&hud, scale, "touch phone");
+            let menu = hud.weapon_menu;
+            assert!(menu.x >= 0 && menu.y >= 0, "{screen:?} {menu:?}");
+            assert!(menu.x + menu.w <= screen.0, "{screen:?} {menu:?}");
+            assert!(menu.y + menu.h <= screen.1, "{screen:?} {menu:?}");
+            let options = options_rect(screen, hud.top_bar.h);
+            assert!(!menu.intersects(&options), "{screen:?} {menu:?}");
+            let pad = pad_layout(screen, hud.top_bar.h, hud.weapon_card.h);
+            for (part, rect) in pad.parts() {
+                let held = match part {
+                    PadPart::Dpad => true,
+                    PadPart::Button(control) => FACE_CONTROLS.contains(&control),
+                };
+                assert!(!held || !menu.intersects(&rect), "{screen:?} {part:?}");
+            }
+        }
     }
 
     #[test]

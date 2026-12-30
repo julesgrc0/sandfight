@@ -686,7 +686,10 @@ pub(crate) fn draw_symbol(
 
 fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
     match control {
-        PadControl::Square if hatch.is_some() => hatch.map(|found| tr(found.label())),
+        PadControl::Square if hatch.is_some_and(|hatch| hatch != Hatch::Detonate) => {
+            hatch.map(|found| tr(found.label()))
+        }
+        PadControl::Cross if hatch == Some(Hatch::Detonate) => Some(tr("Exploser")),
         PadControl::Cross => Some(tr("Tir")),
         PadControl::Circle => Some(tr("Saut")),
         PadControl::Square => Some(tr("Salto")),
@@ -696,9 +699,13 @@ fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str
 }
 
 fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
-    (control == PadControl::Square)
-        .then(|| hatch.map(|found| tr(found.label())))
-        .flatten()
+    hatch
+        .filter(|hatch| match control {
+            PadControl::Square => *hatch != Hatch::Detonate,
+            PadControl::Cross => *hatch == Hatch::Detonate,
+            _ => false,
+        })
+        .and_then(|_| face_legend(control, hatch))
 }
 
 fn body_radius(radius: f32) -> f32 {
@@ -1115,6 +1122,15 @@ mod tests {
             face_legend(PadControl::Circle, Some(Hatch::Land)),
             Some("Saut")
         );
+    }
+
+    #[test]
+    fn the_cross_says_it_blows_the_sheep_up() {
+        let hatch = Some(Hatch::Detonate);
+        assert_eq!(face_legend(PadControl::Cross, hatch), Some("Exploser"));
+        assert_eq!(face_legend(PadControl::Square, hatch), Some("Salto"));
+        assert_eq!(hatch_fit(PadControl::Cross, hatch), Some("Exploser"));
+        assert_eq!(hatch_fit(PadControl::Square, hatch), None);
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub struct PadNeeds {
     pub salvo_started: bool,
     pub has_ammo: bool,
     pub target_set: bool,
+    pub sheep_out: bool,
     pub moment: PadMoment,
 }
 
@@ -35,6 +36,7 @@ impl PadNeeds {
             salvo_started: game.shots_left() < weapon.spec().shots,
             has_ammo: unit.is_some_and(|unit| game.ammo(unit.id, weapon) != 0),
             target_set: game.target().is_some(),
+            sheep_out: game.detonable_sheep(),
             moment,
         }
     }
@@ -102,10 +104,13 @@ fn useful_parts(needs: &PadNeeds) -> PadParts {
     let drilling = needs.motion == Some(Motion::Drilling);
     let roped = needs.motion == Some(Motion::Roped);
     let driving = needs.motion == Some(Motion::Driving);
-    let aimed = matches!(spec.aiming, Aiming::Angle | Aiming::AngleAndPower);
+    let aimed = matches!(
+        spec.aiming,
+        Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
+    );
     let loaded = needs.salvo_started || needs.has_ammo;
     let can_fire =
-        action && (driving || (loaded && (spec.aiming != Aiming::Target || needs.target_set)));
+        action && (driving || (loaded && (!spec.aiming.needs_target() || needs.target_set)));
     let confirms = moment.menu_open && (action || intro);
     let can_switch = !driving && ((action && !needs.salvo_started) || intro);
     let (lowest, highest) = moment.zoom_range;
@@ -113,7 +118,7 @@ fn useful_parts(needs: &PadNeeds) -> PadParts {
         (PadPart::Dpad, acting && mobile),
         (
             PadPart::Button(PadControl::Cross),
-            can_fire || confirms || (acting && drilling),
+            can_fire || confirms || (acting && (drilling || needs.sheep_out)),
         ),
         (PadPart::Button(PadControl::Circle), acting && mobile),
         (
@@ -177,6 +182,7 @@ mod tests {
             salvo_started: false,
             has_ammo: true,
             target_set: false,
+            sheep_out: false,
             moment: PadMoment {
                 local_turn: true,
                 menu_open: false,
@@ -319,6 +325,18 @@ mod tests {
     }
 
     #[test]
+    fn the_cross_stays_live_while_a_sheep_runs_and_waits_for_a_target() {
+        let mut retreat = needs(Phase::Retreat, WeaponKind::Sheep, Motion::Grounded);
+        assert!(!live(&retreat).contains(&FIRE));
+        retreat.sheep_out = true;
+        assert!(live(&retreat).contains(&FIRE));
+        let mut missile = needs(Phase::Action, WeaponKind::HomingMissile, Motion::Grounded);
+        assert!(!live(&missile).contains(&FIRE));
+        missile.target_set = true;
+        assert!(live(&missile).contains(&FIRE));
+    }
+
+    #[test]
     fn a_dead_or_absent_unit_cannot_move() {
         let mut gone = needs(Phase::Retreat, WeaponKind::Rocket, Motion::Grounded);
         gone.motion = None;
@@ -411,6 +429,7 @@ mod tests {
     fn aboard_the_pad_drives_and_fires_but_keeps_the_weapon_button_idle() {
         let driving = PadNeeds {
             target_set: false,
+            sheep_out: false,
             has_ammo: false,
             ..needs(Phase::Action, WeaponKind::Airstrike, Motion::Driving)
         };

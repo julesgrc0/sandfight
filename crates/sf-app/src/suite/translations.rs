@@ -360,7 +360,10 @@ fn every_menu_table_is_in_the_catalogue() {
             .flat_map(|button| [button.label(), button.short_label()].map(str::to_string)),
     );
     texts.extend(Category::ALL.map(|category| category.name_fr().to_string()));
-    texts.extend([Hatch::Board, Hatch::Leave, Hatch::Land].map(|hatch| hatch.label().to_string()));
+    texts.extend(
+        [Hatch::Board, Hatch::Leave, Hatch::Land, Hatch::Detonate]
+            .map(|hatch| hatch.label().to_string()),
+    );
     assert_translated(texts.iter().map(String::as_str).filter(|text| worded(text)));
 }
 

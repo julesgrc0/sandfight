@@ -2,14 +2,16 @@ use crate::arsenal::{wall_cells, wall_line, xray_end, xray_targets};
 use crate::bot::ShotPlan;
 use crate::bot_planner::Planner;
 use crate::bot_terrain::distance;
+use crate::bot_worms::{BANANA_PLAN_REACH, rare_thrift};
 use crate::game::{aim_direction, shards};
 use crate::projectile::{ProjectileStep, step_projectile};
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOMBER_HEIGHT, CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN,
-    POWER_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, cargo_top,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, BANANA_PIECE_DAMAGE, BANANA_PIECE_KNOCKBACK,
+    BANANA_PIECE_RADIUS, BOMBER_HEIGHT, CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN, POWER_TICKS,
+    SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, cargo_top,
 };
 use crate::unit::{Facing, Unit};
-use crate::walker::{clone_of, clone_ticks};
+use crate::walker::{WalkerKind, clone_ticks, walker_of};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, IVec2};
 
@@ -29,13 +31,22 @@ pub const WALL_MIN_ENEMY_GAP: i32 = 16;
 pub const WALL_MIN_CELLS: usize = 12;
 pub const WALL_PLAN_SCORE: i32 = 4;
 pub const WALL_COVER_SCORE: i32 = 14;
+pub const SCARCE_AMMO_VALUE: i32 = 40;
+
+pub(crate) fn vehicle_rival_score(score: i32, ammo: i8, lethal: i32) -> i32 {
+    if ammo < 0 || score >= lethal {
+        score
+    } else {
+        (score - SCARCE_AMMO_VALUE / i32::from(ammo.max(1))).max(0)
+    }
+}
 
 pub(crate) fn thrift(weapon: WeaponKind) -> i32 {
     match weapon {
         WeaponKind::AtomicBomb => ATOMIC_THRIFT,
         WeaponKind::XRay => XRAY_THRIFT,
         WeaponKind::Airstrike => AIRSTRIKE_THRIFT,
-        _ => 0,
+        _ => rare_thrift(weapon),
     }
 }
 
@@ -55,6 +66,15 @@ impl Blast {
             radius: spec.radius,
             damage: spec.damage,
             knockback: spec.knockback,
+        }
+    }
+
+    pub fn banana(at: IVec2) -> Blast {
+        Blast {
+            at,
+            radius: BANANA_PIECE_RADIUS,
+            damage: BANANA_PIECE_DAMAGE,
+            knockback: BANANA_PIECE_KNOCKBACK,
         }
     }
 
@@ -94,13 +114,20 @@ impl Planner<'_> {
         shards_matter: impl Fn(&Unit) -> bool,
     ) -> Vec<Blast> {
         let mut blasts = vec![Blast::of(weapon, impact)];
-        let scatters = weapon == WeaponKind::FragGrenade
-            && self.units.iter().any(|unit| {
-                unit.alive
-                    && shards_matter(unit)
-                    && distance(unit.center(), impact) <= SHARD_PLAN_REACH
-            });
-        if scatters {
+        let reach = match weapon {
+            WeaponKind::FragGrenade => SHARD_PLAN_REACH,
+            WeaponKind::Banana => BANANA_PLAN_REACH,
+            _ => return blasts,
+        };
+        let scatters = self.units.iter().any(|unit| {
+            unit.alive && shards_matter(unit) && distance(unit.center(), impact) <= reach
+        });
+        if !scatters {
+            return blasts;
+        }
+        if weapon == WeaponKind::Banana {
+            blasts.extend(self.banana_blasts(impact));
+        } else {
             blasts.extend(self.shard_blasts(impact));
         }
         blasts
@@ -220,9 +247,18 @@ impl Planner<'_> {
     }
 
     pub(crate) fn clone_path(&mut self, facing: Facing, ticks: u32) -> Vec<IVec2> {
+        self.walker_path(facing, WalkerKind::Clone, ticks)
+    }
+
+    pub(crate) fn walker_path(
+        &mut self,
+        facing: Facing,
+        kind: WalkerKind,
+        ticks: u32,
+    ) -> Vec<IVec2> {
         let mut shooter = self.shooter.clone();
         shooter.facing = facing;
-        let mut walker = clone_of(&shooter, self.env.unit_hp, ticks);
+        let mut walker = walker_of(&shooter, self.env.unit_hp, kind, ticks);
         let mut path = Vec::new();
         loop {
             self.simulated_ticks += 1;

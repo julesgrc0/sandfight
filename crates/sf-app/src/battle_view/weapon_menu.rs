@@ -202,6 +202,7 @@ pub(crate) fn category_icon(category: WeaponCategory) -> Icon {
         WeaponCategory::Shots => Icon::Swords,
         WeaponCategory::Explosives => Icon::Alert,
         WeaponCategory::Materials => Icon::Wind,
+        WeaponCategory::Support => Icon::Users,
         WeaponCategory::Tools => Icon::Settings,
     }
 }
@@ -291,7 +292,13 @@ mod tests {
     fn every_category_has_its_own_icon() {
         assert_eq!(
             WeaponCategory::ALL.map(category_icon),
-            [Icon::Swords, Icon::Alert, Icon::Wind, Icon::Settings]
+            [
+                Icon::Swords,
+                Icon::Alert,
+                Icon::Wind,
+                Icon::Users,
+                Icon::Settings
+            ]
         );
     }
 }

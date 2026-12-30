@@ -64,6 +64,19 @@ pub const TURN_INTRO_TICKS: u32 = 90;
 pub const SUPPLY_INTRO_TICKS: u32 = 300;
 pub const RESOLVE_MIN_TICKS: u32 = 30;
 pub const RESOLVE_MAX_TICKS: u32 = 360;
+pub const BLESSING_TICKS: u32 = 60;
+pub const BANANA_PIECES: [(i32, i32); 5] = [
+    (-170, -260),
+    (-85, -340),
+    (0, -380),
+    (85, -340),
+    (170, -260),
+];
+pub const BANANA_PIECE_RADIUS: i32 = 9;
+pub const BANANA_PIECE_DAMAGE: i32 = 35;
+pub const BANANA_PIECE_KNOCKBACK: Fx = Fx::from_int(2);
+pub const NAPALM_OIL_RADIUS: i32 = 4;
+pub const NAPALM_FIRE_RADIUS: i32 = 2;
 pub const SETTLE_MAX_TICKS: u32 = 300;
 pub const DROP_MAX_TICKS: u32 = 1500;
 pub const ROUND_OVER_TICKS: u32 = 240;
@@ -96,6 +109,10 @@ pub const SHARD_DAMAGE: i32 = 20;
 pub const SHARD_KNOCKBACK: Fx = Fx::ONE;
 pub const SHARD_GRACE_TICKS: u32 = 8;
 pub const WALL_THICKNESS: i32 = 2;
+pub const BURST_FAN_TENTHS: [i32; 10] = [-40, -31, -22, -13, -4, 4, 13, 22, 31, 40];
+pub const GIRDER_LENGTH: i32 = 28;
+pub const GIRDER_THICKNESS: i32 = 4;
+pub const GIRDER_RANGE: i32 = 120;
 pub const AIRSTRIKE_MISSILES: i32 = 5;
 pub const AIRSTRIKE_SPACING: i32 = 6;
 pub const AIRSTRIKE_SPEED: Fx = Fx::from_int(3);
@@ -174,6 +191,12 @@ pub const CLONE_MIN_TICKS: u32 = 60;
 pub const CLONE_MAX_TICKS: u32 = 480;
 pub const CLONE_STUCK_TICKS: u32 = 20;
 pub const MAX_WALKERS: usize = 4;
+pub const SHEEP_TICKS: u32 = 600;
+pub const SHEEP_STUCK_TICKS: u32 = 12;
+pub const HOMING_FREE_TICKS: u32 = 30;
+pub const HOMING_GUIDED_TICKS: u32 = 150;
+pub const HOMING_TURN_DEGREES: i32 = 4;
+pub const HOMING_SPEED: Fx = Fx::from_int(4);
 pub const VEHICLE_HP: i32 = 120;
 pub const MAX_VEHICLES: usize = 3;
 pub const VEHICLE_DROP_ODDS: i32 = 5;

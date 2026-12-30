@@ -29,7 +29,6 @@ const ARROW_CARD: i32 = 20;
 const SPRITE: i32 = 24;
 const SMALL_SPRITE: i32 = 12;
 const ROOMY_CARD: i32 = 120;
-const SHELF_SIZE: usize = 5;
 pub const WEAPONS_TAB: &str = "Armes";
 pub const ELEMENTS_TAB: &str = "Bac à sable";
 
@@ -669,7 +668,11 @@ impl UiResources {
         let icon = category_icon(category);
         let iconed = iconed_room(rect, &metrics);
         let plain = rect.w - 2 * metrics.text_pad() * scale;
-        let count = format!("{}/{SHELF_SIZE}", view.progress.done_in(category));
+        let count = format!(
+            "{}/{}",
+            view.progress.done_in(category),
+            category.weapons().len()
+        );
         let (label, icon, room) = if self.text_width(name, scale) <= iconed {
             (name, Some(icon), iconed)
         } else if self.text_width(name, scale) <= plain {

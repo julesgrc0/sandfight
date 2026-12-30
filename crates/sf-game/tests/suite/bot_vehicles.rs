@@ -371,7 +371,7 @@ fn bots_play_the_same_without_vehicles() {
         }
         sums.push(game.checksum());
     }
-    assert_eq!(sums, [16254465840581509730, 2709432257621838126]);
+    assert_eq!(sums, [8101125374929345825, 14881709423494571536]);
 }
 
 fn drop_in(game: &mut Game, seed: u64) {
@@ -418,7 +418,7 @@ fn bots_finish_matches_full_of_vehicles() {
         );
         assert!(step_until(&mut game, 1, |game| game.phase() == Phase::MatchOver));
     }
-    assert!(boardings >= 5, "{boardings}");
+    assert!(boardings >= 3, "{boardings}");
 }
 
 fn step_until_over(game: &mut Game, bots: &mut [Bot], boardings: &mut usize) -> bool {

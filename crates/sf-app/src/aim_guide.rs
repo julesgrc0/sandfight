@@ -36,6 +36,7 @@ struct GuideKey {
     wind: i32,
     weapon: WeaponKind,
     fuse_seconds: u8,
+    target: Option<IVec2>,
     mode: AimGuide,
 }
 
@@ -55,6 +56,7 @@ impl GuideKey {
                 wind: game.wind(),
                 weapon: WeaponKind::Rocket,
                 fuse_seconds: game.fuse_seconds(),
+                target: None,
                 mode,
             });
         }
@@ -63,8 +65,10 @@ impl GuideKey {
             return None;
         }
         let power = match weapon.spec().aiming {
-            Aiming::AngleAndPower if game.charging() => game.power().max(1),
-            Aiming::AngleAndPower => REFERENCE_POWER,
+            Aiming::AngleAndPower | Aiming::TargetAndPower if game.charging() => {
+                game.power().max(1)
+            }
+            Aiming::AngleAndPower | Aiming::TargetAndPower => REFERENCE_POWER,
             Aiming::Angle => 0,
             _ => return None,
         };
@@ -77,6 +81,7 @@ impl GuideKey {
             wind: game.wind(),
             weapon,
             fuse_seconds: game.fuse_seconds(),
+            target: game.target(),
             mode,
         })
     }
@@ -85,7 +90,7 @@ impl GuideKey {
         let unit = game.units().get(usize::from(self.unit))?;
         let full = self.mode == AimGuide::Full;
         Some(match self.weapon.spec().aiming {
-            Aiming::AngleAndPower => {
+            Aiming::AngleAndPower | Aiming::TargetAndPower => {
                 let ticks = if full { FULL_TICKS } else { SHORT_TICKS };
                 GuideShape::Arc(aim_trajectory(game, unit, self.weapon, self.power, ticks))
             }

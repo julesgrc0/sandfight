@@ -36,6 +36,7 @@ pub enum Hatch {
     Board,
     Leave,
     Land,
+    Detonate,
 }
 
 impl Hatch {
@@ -44,12 +45,16 @@ impl Hatch {
             Hatch::Board => "Monter",
             Hatch::Leave => "Descendre",
             Hatch::Land => "Se poser",
+            Hatch::Detonate => "Faire exploser",
         }
     }
 }
 
 pub fn hatch_action(game: &Game) -> Option<Hatch> {
     let unit = game.active_unit()?;
+    if game.detonable_sheep() {
+        return Some(Hatch::Detonate);
+    }
     if let Some(vehicle) = game.vehicle_of(unit) {
         let manoeuvring = matches!(game.phase(), Phase::Action | Phase::Retreat);
         return match vehicle.motion {
@@ -118,6 +123,7 @@ fn verb(weapon: WeaponKind) -> &'static str {
         WeaponKind::Fist => "Frapper",
         WeaponKind::Bubble => "Se protéger",
         WeaponKind::Grapple => "Accrocher",
+        WeaponKind::Sheep => "Lâcher le mouton",
         WeaponKind::TimePill => "Avaler",
         _ => "Tirer",
     }
@@ -210,10 +216,14 @@ impl Controls<'_> {
     }
 
     pub fn hatch(&self, action: Hatch) -> Hint {
+        let control = match action {
+            Hatch::Detonate => Action::Fire,
+            Hatch::Board | Hatch::Leave | Hatch::Land => Action::Backflip,
+        };
         let cap = match self.device {
-            Device::Keyboard => self.key_cap(Action::Backflip),
-            Device::Gamepad => self.pad.buttons(Action::Backflip).next().map(face),
-            Device::Touch => touch_control(Action::Backflip).map(Cap::Button),
+            Device::Keyboard => self.key_cap(control),
+            Device::Gamepad => self.pad.buttons(control).next().map(face),
+            Device::Touch => touch_control(control).map(Cap::Button),
         };
         Hint {
             caps: cap.into_iter().collect(),
@@ -223,9 +233,8 @@ impl Controls<'_> {
 
     fn caps(&self, tip: Tip) -> Vec<Cap> {
         match self.device {
-            Device::Keyboard | Device::Gamepad if tip == Tip::Point => {
-                vec![Cap::Icon(Icon::MouseLeft)]
-            }
+            Device::Keyboard if tip == Tip::Point => vec![Cap::Icon(Icon::MouseLeft)],
+            Device::Gamepad if tip == Tip::Point => vec![Cap::Text(tr("Stick").to_string())],
             Device::Keyboard => actions(tip)
                 .iter()
                 .filter_map(|action| self.key_cap(*action))
@@ -328,6 +337,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_running_sheep_offers_to_blow_it_up_with_the_fire_button() {
+        let mut game = game_in_action();
+        assert_eq!(hatch_action(&game), None);
+        game.step(&sf_game::TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(WeaponKind::Sheep)],
+        });
+        press(&mut game, Buttons::FIRE);
+        assert_eq!(hatch_action(&game), Some(Hatch::Detonate));
+        assert_eq!(Hatch::Detonate.label(), "Faire exploser");
+        for device in [Device::Keyboard, Device::Gamepad, Device::Touch] {
+            let shown = Controls {
+                device,
+                keys: &Bindings::default(),
+                names: &KeyNames::default(),
+                pad: &PadBindings::default(),
+            };
+            assert_eq!(
+                shown.hatch(Hatch::Detonate).caps,
+                shown.hint(Tip::Fire, WeaponKind::Sheep).caps
+            );
+        }
+    }
+
+    #[test]
+    fn a_gamepad_points_with_the_stick_and_a_keyboard_with_the_mouse() {
+        let pad = hint(Device::Gamepad, Tip::Point, WeaponKind::HomingMissile);
+        assert_eq!(pad.caps, [Cap::Text("Stick".to_string())]);
+        let keyboard = hint(Device::Keyboard, Tip::Point, WeaponKind::HomingMissile);
+        assert_eq!(keyboard.caps, [Cap::Icon(Icon::MouseLeft)]);
     }
 
     #[test]

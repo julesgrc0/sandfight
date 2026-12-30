@@ -243,6 +243,15 @@ impl BattleView {
             scale,
             colors.text_dim,
         );
+        if asks_for_target(game) {
+            ui.draw_text(
+                d,
+                tr("Choisir une cible"),
+                (text_x, card.y + 2 * ui.text_size(scale)),
+                scale,
+                colors.accent,
+            );
+        }
         if game.charging() && weapon.spec().aiming.charges() {
             let percent = power_label(power_percent(game.power()));
             let tint = gauge_tint(power_fraction(game.power()));

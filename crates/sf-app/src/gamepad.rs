@@ -437,6 +437,20 @@ impl PadTracker {
     }
 }
 
+impl PadFrame {
+    pub fn release_stick(&mut self, state: &PadState, bindings: &PadBindings) {
+        let pushed = stick_actions(state.stick);
+        self.actions_down.retain(|action| {
+            !pushed
+                .into_iter()
+                .any(|(stick, active)| active && stick == *action)
+                || bindings
+                    .buttons(*action)
+                    .any(|button| state.down.contains(&button))
+        });
+    }
+}
+
 pub fn pause_requested(frame: &PadFrame) -> bool {
     frame.options
 }
@@ -531,6 +545,20 @@ mod tests {
         assert_eq!(held((0.0, -0.9)), [Action::AimUp]);
         assert_eq!(held((0.0, 0.9)), [Action::AimDown]);
         assert_eq!(held((0.5, -0.5)), [Action::Right, Action::AimUp]);
+    }
+
+    #[test]
+    fn a_released_stick_leaves_only_what_the_buttons_hold() {
+        let bindings = PadBindings::default();
+        let held = state(&[Button::DpadLeft, Button::Cross], &[], (0.0, -0.9));
+        let mut pad = frame(&mut PadTracker::default(), &held, false);
+        assert!(pad.actions_down.contains(&Action::AimUp));
+        pad.release_stick(&held, &bindings);
+        assert_eq!(pad.actions_down, [Action::Left, Action::Fire]);
+        let both = state(&[Button::DpadUp], &[], (0.0, -0.9));
+        let mut pad = frame(&mut PadTracker::default(), &both, false);
+        pad.release_stick(&both, &bindings);
+        assert_eq!(pad.actions_down, [Action::AimUp]);
     }
 
     #[test]

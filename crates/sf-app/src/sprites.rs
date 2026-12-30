@@ -2,7 +2,7 @@ use crate::reactions::Mood;
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
 use sf_game::tuning::TICKS_PER_SECOND;
-use sf_game::{CrateKind, Facing, Load, Motion, Unit, WeaponKind};
+use sf_game::{Aiming, CrateKind, Facing, Game, Load, Motion, Phase, Projectile, Unit, WeaponKind};
 
 pub const ANIMATION_TICKS: u64 = 8;
 pub const HURT_TICKS: u64 = 6;
@@ -114,6 +114,14 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::XRay => SpriteId::CardXray,
         WeaponKind::Clone => SpriteId::CardClone,
         WeaponKind::FragGrenade => SpriteId::CardFragGrenade,
+        WeaponKind::Bat => SpriteId::CardBat,
+        WeaponKind::MachineGun => SpriteId::CardMachineGun,
+        WeaponKind::Girder => SpriteId::CardGirder,
+        WeaponKind::BlessedGrenade => SpriteId::CardBlessedGrenade,
+        WeaponKind::Banana => SpriteId::CardBanana,
+        WeaponKind::Napalm => SpriteId::CardNapalm,
+        WeaponKind::Sheep => SpriteId::CardSheep,
+        WeaponKind::HomingMissile => SpriteId::CardHomingMissile,
     }
 }
 
@@ -140,6 +148,14 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Clone => SpriteId::HeldClone,
         WeaponKind::FragGrenade => SpriteId::HeldFragGrenade,
         WeaponKind::Bubble => SpriteId::HeldBubble,
+        WeaponKind::Bat => SpriteId::HeldBat,
+        WeaponKind::MachineGun => SpriteId::HeldMachineGun,
+        WeaponKind::Girder => SpriteId::HeldGirder,
+        WeaponKind::BlessedGrenade => SpriteId::HeldBlessedGrenade,
+        WeaponKind::Banana => SpriteId::HeldBanana,
+        WeaponKind::Napalm => SpriteId::HeldNapalm,
+        WeaponKind::Sheep => SpriteId::HeldSheep,
+        WeaponKind::HomingMissile => SpriteId::HeldHomingMissile,
     }
 }
 
@@ -166,6 +182,14 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::XRay => SpriteId::WeaponXray,
         WeaponKind::Clone => SpriteId::WeaponClone,
         WeaponKind::FragGrenade => SpriteId::WeaponFragGrenade,
+        WeaponKind::Bat => SpriteId::WeaponBat,
+        WeaponKind::MachineGun => SpriteId::WeaponMachineGun,
+        WeaponKind::Girder => SpriteId::WeaponGirder,
+        WeaponKind::BlessedGrenade => SpriteId::WeaponBlessedGrenade,
+        WeaponKind::Banana => SpriteId::WeaponBanana,
+        WeaponKind::Napalm => SpriteId::WeaponNapalm,
+        WeaponKind::Sheep => SpriteId::WeaponSheep,
+        WeaponKind::HomingMissile => SpriteId::WeaponHomingMissile,
     }
 }
 
@@ -174,6 +198,7 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         Load::Shard => return SpriteId::ProjShard,
         Load::Shell => return SpriteId::ProjShell,
         Load::Bullet => return SpriteId::ProjBullet,
+        Load::Banana => return SpriteId::ProjBanana,
         Load::Weapon => {}
     }
     match weapon {
@@ -181,8 +206,18 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         WeaponKind::Airstrike => SpriteId::ProjMissile,
         WeaponKind::Dynamite => SpriteId::ProjDynamiteLit,
         WeaponKind::AtomicBomb => SpriteId::ProjAtomic,
+        WeaponKind::BlessedGrenade => SpriteId::ProjBlessedGrenade,
+        WeaponKind::Banana => SpriteId::ProjBanana,
+        WeaponKind::Napalm => SpriteId::ProjNapalm,
+        WeaponKind::Sheep => SpriteId::ProjSheep,
+        WeaponKind::HomingMissile => SpriteId::ProjHomingMissile,
         other => weapon_sprite(other),
     }
+}
+
+pub fn mirrors_to_the_left(projectile: &Projectile) -> bool {
+    (projectile.load == Load::Shell || projectile.weapon == WeaponKind::HomingMissile)
+        && projectile.vel.x.signum() < 0
 }
 
 pub fn crate_sprite(kind: CrateKind) -> SpriteId {
@@ -203,6 +238,23 @@ pub fn crosshair_cell(unit: &Unit) -> IVec2 {
     IVec2 {
         x: center.x + offset.x.floor(),
         y: center.y + offset.y.floor(),
+    }
+}
+
+pub fn crosshair_cells(game: &Game, reticle: Option<IVec2>) -> [Option<IVec2>; 2] {
+    let flying = game.projectiles().iter().find_map(|shot| shot.homing);
+    let Some(unit) = game
+        .active_unit()
+        .filter(|&id| game.phase() == Phase::Action && game.vehicle_of(id).is_none())
+        .and_then(|id| game.units().get(usize::from(id)))
+    else {
+        return [flying, None];
+    };
+    match game.selected_weapon().spec().aiming {
+        Aiming::None | Aiming::Power => [flying, None],
+        Aiming::Target => [reticle.or(game.target()), None],
+        Aiming::TargetAndPower => [reticle.or(game.target()), Some(crosshair_cell(unit))],
+        Aiming::Angle | Aiming::AngleAndPower => [Some(crosshair_cell(unit)), None],
     }
 }
 
@@ -491,6 +543,31 @@ mod tests {
     }
 
     #[test]
+    fn the_target_stays_marked_through_the_charge_and_the_flight() {
+        let mut game = crate::test_game::game_in_action();
+        let act = |game: &mut Game, buttons, commands: Vec<sf_game::Command>| {
+            game.step(&sf_game::TickInput { buttons, commands });
+        };
+        let none = sf_game::Buttons::empty();
+        let select = sf_game::Command::SelectWeapon(WeaponKind::HomingMissile);
+        act(&mut game, none, vec![select]);
+        assert!(crosshair_cells(&game, None)[0].is_none());
+        let target = IVec2 { x: 40, y: 30 };
+        let reticle = IVec2 { x: 90, y: 30 };
+        act(&mut game, none, vec![sf_game::Command::SetTarget(target)]);
+        assert_eq!(crosshair_cells(&game, None)[0], Some(target));
+        assert_eq!(crosshair_cells(&game, Some(reticle))[0], Some(reticle));
+        for _ in 0..10 {
+            act(&mut game, sf_game::Buttons::FIRE, Vec::new());
+        }
+        assert!(game.charging());
+        assert_eq!(crosshair_cells(&game, None)[0], Some(target));
+        act(&mut game, none, Vec::new());
+        assert_eq!(game.phase(), Phase::Retreat);
+        assert_eq!(crosshair_cells(&game, None), [Some(target), None]);
+    }
+
+    #[test]
     fn every_weapon_has_its_sprites() {
         assert_eq!(card_sprite(WeaponKind::Airstrike), SpriteId::CardAirstrike);
         assert_eq!(card_sprite(WeaponKind::Fist), SpriteId::CardFist);
@@ -519,6 +596,11 @@ mod tests {
             .map(|kind| card_sprite(*kind))
             .collect();
         assert_eq!(distinct.len(), WeaponKind::COUNT);
+        assert_eq!(
+            projectile_sprite(WeaponKind::HomingMissile, Load::Weapon),
+            SpriteId::ProjHomingMissile
+        );
+        assert_eq!(card_sprite(WeaponKind::Sheep), SpriteId::CardSheep);
         assert_eq!(
             projectile_sprite(WeaponKind::AtomicBomb, Load::Weapon),
             SpriteId::ProjAtomic

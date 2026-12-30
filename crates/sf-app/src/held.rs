@@ -64,19 +64,28 @@ const FIRE_FRAME: usize = 2;
 
 pub fn grip(weapon: WeaponKind) -> Grip {
     match weapon {
-        WeaponKind::Rocket => Grip::Shoulder,
-        WeaponKind::Rifle | WeaponKind::XRay | WeaponKind::Grapple => Grip::TwoHands,
+        WeaponKind::Rocket | WeaponKind::HomingMissile => Grip::Shoulder,
+        WeaponKind::Rifle
+        | WeaponKind::XRay
+        | WeaponKind::Grapple
+        | WeaponKind::Bat
+        | WeaponKind::MachineGun => Grip::TwoHands,
         WeaponKind::Grenade
         | WeaponKind::FragGrenade
+        | WeaponKind::BlessedGrenade
+        | WeaponKind::Banana
         | WeaponKind::SandBomb
         | WeaponKind::WaterBomb
         | WeaponKind::LavaCocktail
         | WeaponKind::AcidFlask => Grip::Throw,
         WeaponKind::Dynamite | WeaponKind::Mine | WeaponKind::RockWall => Grip::Place,
-        WeaponKind::Airstrike | WeaponKind::AtomicBomb => Grip::Remote,
-        WeaponKind::Teleporter | WeaponKind::Clone | WeaponKind::Bubble | WeaponKind::TimePill => {
-            Grip::Device
-        }
+        WeaponKind::Airstrike | WeaponKind::AtomicBomb | WeaponKind::Napalm => Grip::Remote,
+        WeaponKind::Teleporter
+        | WeaponKind::Clone
+        | WeaponKind::Bubble
+        | WeaponKind::TimePill
+        | WeaponKind::Girder
+        | WeaponKind::Sheep => Grip::Device,
         WeaponKind::Fist => Grip::Fist,
         WeaponKind::Drill => Grip::Drill,
     }
@@ -84,17 +93,19 @@ pub fn grip(weapon: WeaponKind) -> Grip {
 
 pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
     match weapon {
-        WeaponKind::Rocket => (13.0, 10.0),
+        WeaponKind::Rocket | WeaponKind::HomingMissile => (13.0, 10.0),
         WeaponKind::Grenade
         | WeaponKind::SandBomb
         | WeaponKind::WaterBomb
         | WeaponKind::LavaCocktail
         | WeaponKind::AcidFlask
-        | WeaponKind::FragGrenade => (6.0, 12.0),
+        | WeaponKind::FragGrenade
+        | WeaponKind::BlessedGrenade
+        | WeaponKind::Banana => (6.0, 12.0),
         WeaponKind::Rifle => (9.0, 9.0),
         WeaponKind::Dynamite => (5.0, 8.0),
         WeaponKind::Drill => (7.0, 10.0),
-        WeaponKind::Airstrike | WeaponKind::AtomicBomb => (4.0, 13.0),
+        WeaponKind::Airstrike | WeaponKind::AtomicBomb | WeaponKind::Napalm => (4.0, 13.0),
         WeaponKind::Teleporter => (5.0, 13.0),
         WeaponKind::Mine => (5.0, 6.0),
         WeaponKind::RockWall => (4.0, 11.0),
@@ -104,6 +115,10 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
         WeaponKind::XRay => (5.0, 9.0),
         WeaponKind::Clone => (5.0, 13.0),
         WeaponKind::Bubble => (5.0, 14.0),
+        WeaponKind::Bat => (7.0, 9.0),
+        WeaponKind::MachineGun => (9.0, 9.0),
+        WeaponKind::Girder => (7.0, 13.0),
+        WeaponKind::Sheep => (7.0, 12.0),
     }
 }
 
@@ -405,6 +420,14 @@ mod tests {
             (W::Clone, Device),
             (W::FragGrenade, Throw),
             (W::Bubble, Device),
+            (W::Bat, TwoHands),
+            (W::MachineGun, TwoHands),
+            (W::Girder, Device),
+            (W::BlessedGrenade, Throw),
+            (W::Banana, Throw),
+            (W::Napalm, Remote),
+            (W::Sheep, Device),
+            (W::HomingMissile, Shoulder),
         ];
         assert_eq!(expected.len(), W::COUNT);
         for (weapon, held) in expected {
@@ -480,6 +503,7 @@ mod tests {
             WeaponKind::Clone,
             WeaponKind::Bubble,
             WeaponKind::Teleporter,
+            WeaponKind::Sheep,
         ] {
             assert!(held_pose(&input(weapon)).visible);
             let leaving = held_pose(&fired(weapon, 0.1));
@@ -721,6 +745,10 @@ mod tests {
             W::TimePill,
             W::Grapple,
             W::Fist,
+            W::Bat,
+            W::MachineGun,
+            W::Girder,
+            W::Sheep,
         ] {
             assert_eq!(frame(weapon, 0.1, true), 0, "{weapon:?}");
             assert_eq!(frame(weapon, 0.3, true), 1, "{weapon:?}");
