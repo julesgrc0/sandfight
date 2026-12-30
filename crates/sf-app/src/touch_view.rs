@@ -1124,6 +1124,15 @@ mod tests {
     }
 
     #[test]
+    fn the_cross_says_it_blows_the_sheep_up() {
+        let hatch = Some(Hatch::Detonate);
+        assert_eq!(face_legend(PadControl::Cross, hatch), Some("Exploser"));
+        assert_eq!(face_legend(PadControl::Square, hatch), Some("Salto"));
+        assert_eq!(hatch_fit(PadControl::Cross, hatch), Some("Exploser"));
+        assert_eq!(hatch_fit(PadControl::Square, hatch), None);
+    }
+
+    #[test]
     fn face_legends_share_the_largest_scale_that_fits() {
         assert_eq!(legend_scale(27.4, 2, legend_width), Some(1));
         assert_eq!(legend_scale(82.0, 2, legend_width), Some(2));

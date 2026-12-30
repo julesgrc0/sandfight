@@ -410,11 +410,12 @@ impl BattleView {
         &self,
         d: &mut impl RaylibDraw,
         game: &Game,
+        reticle: Option<IVec2>,
         zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let (width, height) = self.sprite_size(SpriteId::Crosshair);
-        for cell in crosshair_cells(game).into_iter().flatten() {
+        for cell in crosshair_cells(game, reticle).into_iter().flatten() {
             let origin = to_screen((cell.x - width / 2, cell.y - height / 2));
             self.draw_sprite(d, SpriteId::Crosshair, &Placement::neutral(0, origin, zoom));
         }

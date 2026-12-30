@@ -453,6 +453,7 @@ mod tests {
     use crate::safe_layout::within;
     use crate::safe_layout::{NOTCHES, SAFE_SCREENS, SafeScreen};
     use crate::touch::{PadControl, PadPart};
+    use sf_core::IVec2;
     use sf_game::{Landform, TerrainMode};
 
     #[test]
@@ -589,6 +590,30 @@ mod tests {
                 "{weapon:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_card_asks_for_a_target_until_one_is_set() {
+        let mut game = crate::test_game::game_in_action();
+        let order = |game: &mut Game, command| {
+            game.step(&sf_game::TickInput {
+                buttons: sf_game::Buttons::empty(),
+                commands: vec![command],
+            });
+        };
+        let select = sf_game::Command::SelectWeapon(WeaponKind::HomingMissile);
+        order(&mut game, select);
+        assert!(asks_for_target(&game));
+        order(
+            &mut game,
+            sf_game::Command::SetTarget(IVec2 { x: 20, y: 20 }),
+        );
+        assert!(!asks_for_target(&game));
+        order(
+            &mut game,
+            sf_game::Command::SelectWeapon(WeaponKind::Rocket),
+        );
+        assert!(!asks_for_target(&game));
     }
 
     #[test]

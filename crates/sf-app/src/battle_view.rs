@@ -208,6 +208,7 @@ pub struct WorldFrame<'a> {
     pub seconds: f32,
     pub guide: Option<&'a GuideShape>,
     pub wall_preview: Option<&'a [IVec2]>,
+    pub reticle: Option<IVec2>,
     pub palette: &'a RenderPalette,
     pub marks: &'a PowerMarks,
     pub reactions: &'a Reactions,
@@ -587,7 +588,7 @@ impl BattleView {
             draw_wall_preview(d, cells, frame, &to_screen);
         }
         if shows_crosshair(frame.wall_preview) {
-            self.draw_crosshair(d, game, zoom, &to_screen);
+            self.draw_crosshair(d, game, frame.reticle, zoom, &to_screen);
         }
         draw_stats::section(Category::Particles);
         self.draw_grains(d, frame.particles, zoom, &to_screen);

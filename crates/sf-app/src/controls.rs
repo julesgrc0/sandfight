@@ -1,12 +1,13 @@
 use crate::bindings::{Action, Bindings};
 use crate::fast_forward::RATES;
+use crate::gamepad::cursor_step;
 use crate::hud::{HudLayout, menu_slot, menu_weapon};
 use crate::input::FrameInput;
 use crate::layout::Rect;
 use crate::nav::{Dir, Zone, move_focus};
 use crate::spectator::BarHit;
 use sf_core::IVec2;
-use sf_game::{Buttons, Command, Game, Phase, TickInput};
+use sf_game::{Buttons, Command, Game, Phase, TickInput, WeaponKind};
 
 const BUTTON_ACTIONS: [(Action, Buttons); 8] = [
     (Action::Left, Buttons::LEFT),
@@ -48,9 +49,48 @@ pub struct BattleControls {
     choice_press: Buttons,
     tapped: Buttons,
     pending_commands: Vec<Command>,
+    pad_aim: PadAim,
+    reticle: Option<Reticle>,
 }
 
 const CLICK_SLOP: f32 = 4.0;
+const RETICLE_CELLS_PER_SECOND: f32 = 120.0;
+const RETICLE_START_CELLS: i32 = 40;
+
+#[derive(Clone, Copy, Default)]
+struct PadAim {
+    stick: (f32, f32),
+    fire: bool,
+    seconds: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Reticle {
+    weapon: WeaponKind,
+    at: (f32, f32),
+}
+
+impl Reticle {
+    fn cell(self) -> IVec2 {
+        IVec2 {
+            x: self.at.0.round() as i32,
+            y: self.at.1.round() as i32,
+        }
+    }
+}
+
+fn reticle_start(game: &Game) -> (f32, f32) {
+    if let Some(target) = game.target() {
+        return (target.x as f32, target.y as f32);
+    }
+    game.active_unit()
+        .and_then(|id| game.units().get(usize::from(id)))
+        .map_or((0.0, 0.0), |unit| {
+            let center = unit.center();
+            let ahead = center.x + unit.facing.sign() * RETICLE_START_CELLS;
+            (ahead as f32, center.y as f32)
+        })
+}
 
 fn virtual_actions(frame: &FrameInput, pressed: bool) -> &[Action] {
     if pressed {
@@ -172,6 +212,8 @@ impl BattleControls {
         self.menu_open = false;
         self.right_press = None;
         self.menu_cursor = None;
+        self.reticle = None;
+        self.pad_aim = PadAim::default();
         self.choice_press = Buttons::empty();
         self.tapped = Buttons::empty();
         self.pending_commands.clear();
@@ -216,6 +258,69 @@ impl BattleControls {
 
     pub fn pad_menu_step(&mut self, direction: Option<Dir>) {
         self.pad_step = direction;
+    }
+
+    pub fn set_pad_aim(&mut self, stick: (f32, f32), fire: bool, seconds: f32) {
+        self.pad_aim = PadAim {
+            stick,
+            fire,
+            seconds,
+        };
+    }
+
+    pub fn reticle(&self) -> Option<IVec2> {
+        self.reticle.map(Reticle::cell)
+    }
+
+    pub fn stick_places_target(&self, game: &Game) -> bool {
+        !self.watching
+            && !self.chat_open
+            && !self.menu_open
+            && !game.charging()
+            && game.phase() == Phase::Action
+            && game.selected_weapon().spec().aiming.needs_target()
+            && game
+                .active_unit()
+                .is_some_and(|unit| game.vehicle_of(unit).is_none())
+    }
+
+    fn place_with_pad(&mut self, game: &Game, commands: &mut Vec<Command>) {
+        let aim = std::mem::take(&mut self.pad_aim);
+        if !self.stick_places_target(game) {
+            self.reticle = None;
+            return;
+        }
+        let weapon = game.selected_weapon();
+        self.reticle = self.reticle.filter(|reticle| reticle.weapon == weapon);
+        if self.stale.contains(Buttons::FIRE) {
+            return;
+        }
+        let from = self.reticle.map_or_else(|| reticle_start(game), |r| r.at);
+        let bounds = (
+            (game.world().width() - 1) as f32,
+            (game.world().height() - 1) as f32,
+        );
+        let at = cursor_step(
+            from,
+            aim.stick,
+            aim.seconds,
+            RETICLE_CELLS_PER_SECOND,
+            bounds,
+        );
+        if at != from {
+            self.reticle = Some(Reticle { weapon, at });
+        }
+        if !aim.fire {
+            return;
+        }
+        if let Some(reticle) = self.reticle.take() {
+            commands.push(Command::SetTarget(reticle.cell()));
+        } else if game.target().is_none() {
+            self.reticle = Some(Reticle { weapon, at: from });
+        } else {
+            return;
+        }
+        self.stale |= Buttons::FIRE;
     }
 
     pub fn menu_cursor(&self) -> Option<usize> {
@@ -291,6 +396,7 @@ impl BattleControls {
         }
         self.menu_open &= !self.menu_locked;
         self.pad_menu(frame, game, &mut commands);
+        self.place_with_pad(game, &mut commands);
         if frame.left_pressed && !stale_click {
             if game.phase() == Phase::TimeChoice {
                 self.press_choice(frame.mouse);
@@ -392,7 +498,6 @@ mod tests {
     use sf_game::Aiming;
     use sf_game::GameEvent;
     use sf_game::VehicleKind;
-    use sf_game::WeaponKind;
 
     fn held(keys: &[Key]) -> FrameInput {
         FrameInput {
@@ -1248,5 +1353,148 @@ mod tests {
         assert!(!controls.menu_open());
         controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
         assert!(!controls.menu_open());
+    }
+
+    fn game_with(weapon: WeaponKind) -> (Game, BattleControls) {
+        let mut game = game_in_action();
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![Command::SelectWeapon(weapon)],
+        });
+        assert_eq!(game.selected_weapon(), weapon);
+        let controls = controls_for(&game);
+        (game, controls)
+    }
+
+    fn drive(
+        game: &mut Game,
+        controls: &mut BattleControls,
+        frame: &FrameInput,
+        cell: Option<IVec2>,
+        ticks: u32,
+    ) {
+        let mut input = controls.input(frame, cell, game);
+        input.buttons = controls.tick_buttons(input.buttons);
+        game.step(&input);
+        input.commands.clear();
+        for _ in 1..ticks {
+            game.step(&input);
+        }
+    }
+
+    fn pad_cross(game: &mut Game, controls: &mut BattleControls, ticks: u32) {
+        controls.set_pad_aim((0.0, 0.0), true, 0.016);
+        drive(
+            game,
+            controls,
+            &pad_frame(&[Action::Fire], &[Action::Fire]),
+            None,
+            ticks,
+        );
+    }
+
+    fn release(game: &mut Game, controls: &mut BattleControls) {
+        controls.set_pad_aim((0.0, 0.0), false, 0.016);
+        drive(game, controls, &FrameInput::default(), None, 1);
+    }
+
+    fn push_stick(game: &mut Game, controls: &mut BattleControls, stick: (f32, f32)) {
+        controls.set_pad_aim(stick, false, 0.15);
+        drive(game, controls, &FrameInput::default(), None, 1);
+    }
+
+    fn ammo_of(game: &Game, weapon: WeaponKind) -> i8 {
+        let unit = game.active_unit().expect("active unit");
+        game.ammo(unit, weapon)
+    }
+
+    #[test]
+    fn the_stick_and_cross_play_every_targeted_weapon() {
+        for weapon in [
+            WeaponKind::Airstrike,
+            WeaponKind::Napalm,
+            WeaponKind::AtomicBomb,
+            WeaponKind::Teleporter,
+            WeaponKind::Girder,
+            WeaponKind::HomingMissile,
+        ] {
+            let (mut game, mut controls) = game_with(weapon);
+            let stock = ammo_of(&game, weapon);
+            assert!(controls.stick_places_target(&game), "{weapon:?}");
+            push_stick(&mut game, &mut controls, (0.0, -1.0));
+            let reticle = controls.reticle().expect("reticle");
+            assert_eq!(game.target(), None, "{weapon:?}");
+            pad_cross(&mut game, &mut controls, 5);
+            assert_eq!(game.target(), Some(reticle), "{weapon:?}");
+            assert_eq!(controls.reticle(), None);
+            assert!(!game.charging() && !game.shot_fired(), "{weapon:?}");
+            release(&mut game, &mut controls);
+            pad_cross(&mut game, &mut controls, 20);
+            release(&mut game, &mut controls);
+            assert!(game.shot_fired(), "{weapon:?}");
+            assert_eq!(ammo_of(&game, weapon), stock - 1, "{weapon:?}");
+        }
+    }
+
+    #[test]
+    fn cross_shows_the_reticle_before_it_places_it() {
+        let (mut game, mut controls) = game_with(WeaponKind::HomingMissile);
+        pad_cross(&mut game, &mut controls, 3);
+        assert!(controls.reticle().is_some());
+        assert_eq!(game.target(), None);
+        release(&mut game, &mut controls);
+        pad_cross(&mut game, &mut controls, 3);
+        assert!(game.target().is_some());
+    }
+
+    #[test]
+    fn the_stick_keeps_its_usual_job_with_other_weapons() {
+        let (mut game, mut controls) = game_with(WeaponKind::Rocket);
+        assert!(!controls.stick_places_target(&game));
+        push_stick(&mut game, &mut controls, (1.0, 0.0));
+        assert_eq!(controls.reticle(), None);
+        pad_cross(&mut game, &mut controls, 5);
+        assert!(game.charging());
+    }
+
+    #[test]
+    fn a_mouse_designates_the_missile_and_space_charges_it() {
+        let (mut game, mut controls) = game_with(WeaponKind::HomingMissile);
+        let cell = IVec2 { x: 60, y: 20 };
+        drive(
+            &mut game,
+            &mut controls,
+            &click_at((100.0, 100.0)),
+            Some(cell),
+            1,
+        );
+        assert_eq!(game.target(), Some(cell));
+        assert!(!game.charging());
+        drive(&mut game, &mut controls, &pressed(&[Key::Space]), None, 20);
+        assert!(game.charging());
+        drive(&mut game, &mut controls, &FrameInput::default(), None, 1);
+        assert_eq!(game.projectiles()[0].homing, Some(cell));
+    }
+
+    #[test]
+    fn a_finger_designates_the_missile_and_cross_charges_it() {
+        let (mut game, mut controls) = game_with(WeaponKind::HomingMissile);
+        let cell = IVec2 { x: 60, y: 20 };
+        let tap = FrameInput {
+            mouse: (100.0, 100.0),
+            left_pressed: true,
+            left_down: true,
+            ..FrameInput::default()
+        };
+        let cross = pad_frame(&[Action::Fire], &[Action::Fire]);
+        drive(&mut game, &mut controls, &cross, None, 5);
+        assert!(!game.charging());
+        drive(&mut game, &mut controls, &FrameInput::default(), None, 1);
+        drive(&mut game, &mut controls, &tap, Some(cell), 1);
+        assert_eq!(game.target(), Some(cell));
+        drive(&mut game, &mut controls, &cross, None, 20);
+        assert!(game.charging());
+        drive(&mut game, &mut controls, &FrameInput::default(), None, 1);
+        assert_eq!(game.projectiles()[0].homing, Some(cell));
     }
 }

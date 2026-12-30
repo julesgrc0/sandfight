@@ -340,6 +340,31 @@ mod tests {
     }
 
     #[test]
+    fn a_running_sheep_offers_to_blow_it_up_with_the_fire_button() {
+        let mut game = game_in_action();
+        assert_eq!(hatch_action(&game), None);
+        game.step(&sf_game::TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(WeaponKind::Sheep)],
+        });
+        press(&mut game, Buttons::FIRE);
+        assert_eq!(hatch_action(&game), Some(Hatch::Detonate));
+        assert_eq!(Hatch::Detonate.label(), "Faire exploser");
+        for device in [Device::Keyboard, Device::Gamepad, Device::Touch] {
+            let shown = Controls {
+                device,
+                keys: &Bindings::default(),
+                names: &KeyNames::default(),
+                pad: &PadBindings::default(),
+            };
+            assert_eq!(
+                shown.hatch(Hatch::Detonate).caps,
+                shown.hint(Tip::Fire, WeaponKind::Sheep).caps
+            );
+        }
+    }
+
+    #[test]
     fn arrows_are_drawn_and_other_keys_are_named() {
         let walk = hint(Device::Keyboard, Tip::Move, WeaponKind::Mine);
         assert_eq!(

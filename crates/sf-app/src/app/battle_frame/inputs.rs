@@ -110,6 +110,15 @@ impl App {
         run.reactions.set_player_bubbles(
             self.settings.player_bubbles || (DEV_TOOLS && self.playground.is_some()),
         );
+        if run
+            .source
+            .as_ref()
+            .and_then(MatchSource::game)
+            .is_some_and(|game| run.controls.stick_places_target(game))
+        {
+            self.pad_frame
+                .release_stick(&self.pad_state, &self.settings.gamepad);
+        }
         let mut input = self.read_frame_input();
         self.note_device(run);
         let scene = self.mission_scene(run, screen);
@@ -167,6 +176,11 @@ impl App {
             .map(|_| safe.choices());
         run.controls.set_choice_buttons(choosing);
         run.controls.pad_menu_step(self.pad_frame.step);
+        run.controls.set_pad_aim(
+            self.pad_frame.stick,
+            self.pad_frame.actions_pressed.contains(&Action::Fire),
+            self.rl.get_frame_time().min(MAX_ANIMATION_STEP),
+        );
         let mut pad = safe.pad();
         if let Some(source) = run.source.as_ref()
             && let Some(game) = source.game()

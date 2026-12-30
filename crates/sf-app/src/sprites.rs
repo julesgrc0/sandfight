@@ -241,7 +241,7 @@ pub fn crosshair_cell(unit: &Unit) -> IVec2 {
     }
 }
 
-pub fn crosshair_cells(game: &Game) -> [Option<IVec2>; 2] {
+pub fn crosshair_cells(game: &Game, reticle: Option<IVec2>) -> [Option<IVec2>; 2] {
     let flying = game.projectiles().iter().find_map(|shot| shot.homing);
     let Some(unit) = game
         .active_unit()
@@ -252,8 +252,8 @@ pub fn crosshair_cells(game: &Game) -> [Option<IVec2>; 2] {
     };
     match game.selected_weapon().spec().aiming {
         Aiming::None | Aiming::Power => [flying, None],
-        Aiming::Target => [game.target(), None],
-        Aiming::TargetAndPower => [game.target(), Some(crosshair_cell(unit))],
+        Aiming::Target => [reticle.or(game.target()), None],
+        Aiming::TargetAndPower => [reticle.or(game.target()), Some(crosshair_cell(unit))],
         Aiming::Angle | Aiming::AngleAndPower => [Some(crosshair_cell(unit)), None],
     }
 }
@@ -540,6 +540,31 @@ mod tests {
             }),
             SpriteId::UnitGrave
         );
+    }
+
+    #[test]
+    fn the_target_stays_marked_through_the_charge_and_the_flight() {
+        let mut game = crate::test_game::game_in_action();
+        let act = |game: &mut Game, buttons, commands: Vec<sf_game::Command>| {
+            game.step(&sf_game::TickInput { buttons, commands });
+        };
+        let none = sf_game::Buttons::empty();
+        let select = sf_game::Command::SelectWeapon(WeaponKind::HomingMissile);
+        act(&mut game, none, vec![select]);
+        assert!(crosshair_cells(&game, None)[0].is_none());
+        let target = IVec2 { x: 40, y: 30 };
+        let reticle = IVec2 { x: 90, y: 30 };
+        act(&mut game, none, vec![sf_game::Command::SetTarget(target)]);
+        assert_eq!(crosshair_cells(&game, None)[0], Some(target));
+        assert_eq!(crosshair_cells(&game, Some(reticle))[0], Some(reticle));
+        for _ in 0..10 {
+            act(&mut game, sf_game::Buttons::FIRE, Vec::new());
+        }
+        assert!(game.charging());
+        assert_eq!(crosshair_cells(&game, None)[0], Some(target));
+        act(&mut game, none, Vec::new());
+        assert_eq!(game.phase(), Phase::Retreat);
+        assert_eq!(crosshair_cells(&game, None), [Some(target), None]);
     }
 
     #[test]

@@ -325,6 +325,18 @@ mod tests {
     }
 
     #[test]
+    fn the_cross_stays_live_while_a_sheep_runs_and_waits_for_a_target() {
+        let mut retreat = needs(Phase::Retreat, WeaponKind::Sheep, Motion::Grounded);
+        assert!(!live(&retreat).contains(&FIRE));
+        retreat.sheep_out = true;
+        assert!(live(&retreat).contains(&FIRE));
+        let mut missile = needs(Phase::Action, WeaponKind::HomingMissile, Motion::Grounded);
+        assert!(!live(&missile).contains(&FIRE));
+        missile.target_set = true;
+        assert!(live(&missile).contains(&FIRE));
+    }
+
+    #[test]
     fn a_dead_or_absent_unit_cannot_move() {
         let mut gone = needs(Phase::Retreat, WeaponKind::Rocket, Motion::Grounded);
         gone.motion = None;
