@@ -26,6 +26,7 @@ pub enum Defeat {
     Hurt,
     Stuck,
     Empty,
+    OutOfTurns,
     Wrecked,
 }
 
@@ -253,7 +254,7 @@ impl Course {
             return TickInput::default();
         };
         if player == PUPIL {
-            return human;
+            return self.allowed(human);
         }
         let Some(Role::Walker { ticks }) = self.role(player) else {
             return TickInput::default();
@@ -274,6 +275,18 @@ impl Course {
             buttons: Buttons::empty(),
             commands: vec![Command::SkipTurn],
         }
+    }
+
+    fn allowed(&self, mut human: TickInput) -> TickInput {
+        let on_foot = matches!(self.mission.subject, Subject::Vehicle(_))
+            && self.pupil().motion != Motion::Driving;
+        if on_foot {
+            human.buttons.remove(Buttons::FIRE);
+            human.commands.retain(|command| {
+                !matches!(command, Command::SelectWeapon(_) | Command::SetTarget(_))
+            });
+        }
+        human
     }
 
     fn next_heading(&self, player: u8) -> Buttons {
@@ -341,11 +354,12 @@ impl Course {
         if settled && stuck {
             return Some(Outcome::Lost(Defeat::Stuck));
         }
-        let exhausted = match self.mission.vehicle {
-            Some(_) => self.out_of_turns(),
-            None => self.spent(),
-        };
-        exhausted.then_some(Outcome::Lost(Defeat::Empty))
+        match self.mission.vehicle {
+            Some(_) => self
+                .out_of_turns()
+                .then_some(Outcome::Lost(Defeat::OutOfTurns)),
+            None => self.spent().then_some(Outcome::Lost(Defeat::Empty)),
+        }
     }
 
     fn striker(&self) -> crate::weapon::WeaponKind {

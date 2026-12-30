@@ -431,6 +431,7 @@ fn every_end_card_label_fits() {
         (Outcome::Lost(Defeat::Hurt), 0),
         (Outcome::Lost(Defeat::Stuck), 0),
         (Outcome::Lost(Defeat::Empty), 0),
+        (Outcome::Lost(Defeat::OutOfTurns), 0),
         (Outcome::Lost(Defeat::Wrecked), 0),
     ];
     let mut audit = Audit::new();

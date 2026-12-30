@@ -406,6 +406,7 @@ fn every_screen_label_is_in_the_catalogue() {
             Defeat::Hurt,
             Defeat::Stuck,
             Defeat::Empty,
+            Defeat::OutOfTurns,
             Defeat::Wrecked,
         ]
         .map(defeat_text),

@@ -1,5 +1,5 @@
 use sf_game::tutorial::{Course, Defeat, Level, Mission, Outcome, PUPIL, Subject, Tip};
-use sf_game::{Buttons, Command, Phase, TickInput, Vehicle, VehicleKind};
+use sf_game::{Buttons, Command, Phase, TickInput, Vehicle, VehicleKind, WeaponKind};
 
 const PATIENCE: u32 = 20000;
 const KINDS: [VehicleKind; 2] = [VehicleKind::Tank, VehicleKind::Helicopter];
@@ -264,7 +264,10 @@ fn the_third_shell_is_the_last_turn() {
     }
     driver.shell(400);
     driver.next_turn();
-    assert_eq!(driver.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+    assert_eq!(
+        driver.course.outcome(),
+        Some(Outcome::Lost(Defeat::OutOfTurns))
+    );
     assert_eq!(driver.course.turns_left(), Some(0));
 }
 
@@ -285,7 +288,10 @@ fn the_hard_helicopter_gets_a_single_flight() {
     driver.walk_and_board_from_the_left();
     driver.land();
     driver.until(Buttons::empty(), |course| course.outcome().is_some());
-    assert_eq!(driver.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+    assert_eq!(
+        driver.course.outcome(),
+        Some(Outcome::Lost(Defeat::OutOfTurns))
+    );
 }
 
 #[test]
@@ -338,4 +344,44 @@ fn a_pupil_who_leaves_the_tank_is_told_to_board_again() {
     });
     driver.next_turn();
     assert_eq!(driver.course.tips(), [Tip::Move, Tip::Board]);
+}
+
+#[test]
+fn nobody_shoots_on_foot_in_a_vehicle_mission() {
+    for kind in KINDS {
+        for level in Level::ALL {
+            let mut course = Course::new(Subject::Vehicle(kind), level);
+            let health = |course: &Course| -> Vec<i32> {
+                course.game().units().iter().map(|unit| unit.hp).collect()
+            };
+            let before = health(&course);
+            let target = course.game().units().last().map(|unit| unit.center());
+            for tick in 0..600 {
+                let buttons = if tick % 200 < 120 {
+                    Buttons::FIRE
+                } else {
+                    Buttons::empty()
+                };
+                let commands = vec![
+                    Command::SelectWeapon(WeaponKind::Grenade),
+                    Command::SetTarget(target.expect("a unit")),
+                ];
+                course.tick(TickInput { buttons, commands });
+                let game = course.game();
+                assert!(game.projectiles().is_empty(), "{kind:?} {level:?}");
+                assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+                assert_eq!(game.target(), None, "{kind:?} {level:?}");
+            }
+            assert_eq!(health(&course), before, "{kind:?} {level:?}");
+            assert_eq!(course.step(), 0, "{kind:?} {level:?}");
+        }
+    }
+}
+
+#[test]
+fn a_pupil_on_foot_still_walks_in_a_vehicle_mission() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Easy);
+    let start = driver.course.pupil().rect().min_x;
+    driver.hold(Buttons::LEFT | Buttons::FIRE, 30);
+    assert!(driver.course.pupil().rect().min_x < start);
 }

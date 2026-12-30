@@ -244,6 +244,7 @@ pub fn defeat_text(defeat: Defeat) -> &'static str {
         Defeat::Hurt => "Vous avez été blessé",
         Defeat::Stuck => "Objectif hors d'atteinte",
         Defeat::Empty => "Plus de munitions",
+        Defeat::OutOfTurns => "Plus de tours",
         Defeat::Wrecked => "Véhicule détruit",
     }
 }
