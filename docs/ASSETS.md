@@ -71,7 +71,7 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 7. Pas de pixel isolé, d'ombre en coussin, de bande d'un pixel le long du contour ni de tramage ; pentes régulières (1,1,1 ou 2,2,2).
 8. Une arme est le même objet sur la carte, l'objet, la main et le projectile ; la carte la montre en diagonale ou de trois quarts, plus détaillée.
 9. Les cases des gants (`B C D`) restent à leur place sur les trois images : repos, prête, tir (recul d'un pixel, éclat à la bouche).
-10. Le test `tests/suite/weapon_style.rs` contrôle les couleurs, les pixels isolés et le contour.
+10. Le test `tests/suite/weapon_style.rs` contrôle les couleurs, les pixels isolés et le contour de tous les sprites d'armes.
 
 ## Apparences saisonnières
 

@@ -2,59 +2,21 @@ use std::collections::BTreeSet;
 
 use sf_assets::{Catalog, Pixel, SpriteId, palette_key};
 
-const REDRAWN: [&str; 32] = [
-    "rocket",
-    "rifle",
-    "machine_gun",
-    "grenade",
-    "frag_grenade",
-    "dynamite",
-    "homing_missile",
-    "xray",
-    "drill",
-    "bat",
-    "fist",
-    "grapple",
-    "airstrike",
-    "blessed_grenade",
-    "mine",
-    "atomic_bomb",
-    "banana",
-    "sheep",
-    "radio",
-    "missile",
-    "shard",
-    "sand_bomb",
-    "water_bomb",
-    "lava_cocktail",
-    "acid_flask",
-    "napalm",
-    "rock_wall",
-    "teleporter",
-    "time_pill",
-    "clone",
-    "bubble",
-    "girder",
-];
-const KINDS: [&str; 4] = ["weapon", "card", "held", "proj"];
+const PREFIXES: [&str; 4] = ["weapon_", "card_", "held_", "proj_"];
+const VEHICLE_ORDNANCE: [&str; 2] = ["proj_shell", "proj_bullet"];
+const WEAPON_SPRITES: usize = 98;
 const MAX_COLORS: usize = 10;
 const MIN_OUTLINE_PERCENT: usize = 85;
 const DETACHED_KEYS: [char; 5] = ['y', 'z', 'l', 'u', 'w'];
 const UNOUTLINED_KEYS: [char; 9] = ['y', 'z', 'l', 'u', 'v', 'x', 'w', 'B', 'C'];
 
-fn redrawn_sprites() -> Vec<SpriteId> {
+fn weapon_sprites() -> Vec<SpriteId> {
     let found: Vec<SpriteId> = SpriteId::ALL
         .into_iter()
-        .filter(|id| {
-            REDRAWN.iter().any(|weapon| {
-                KINDS.iter().any(|kind| {
-                    let base = format!("{kind}_{weapon}");
-                    id.name() == base || id.name().starts_with(&format!("{base}_"))
-                })
-            })
-        })
+        .filter(|id| PREFIXES.iter().any(|prefix| id.name().starts_with(prefix)))
+        .filter(|id| !VEHICLE_ORDNANCE.contains(&id.name()))
         .collect();
-    assert!(found.len() >= 3 * REDRAWN.len());
+    assert!(found.len() >= WEAPON_SPRITES);
     found
 }
 
@@ -98,7 +60,7 @@ fn opaque(keys: &Keys) -> impl Iterator<Item = (isize, isize, char)> + '_ {
 fn weapon_sprites_share_one_style() {
     let catalog = Catalog::load();
     let mut faults = Vec::new();
-    for id in redrawn_sprites() {
+    for id in weapon_sprites() {
         let mut colors = BTreeSet::new();
         for (index, keys) in frames(&catalog, id).iter().enumerate() {
             let name = id.name();
