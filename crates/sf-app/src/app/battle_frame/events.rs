@@ -10,6 +10,10 @@ use sf_lang::tr;
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
 const DRILL_PALETTE_RADIUS: i32 = 4;
+const BORE_SPARKS: u32 = 12;
+const BORE_HEAD_SPREAD: f32 = 4.0;
+const BORE_DUST_BACK: i32 = 24;
+const BORE_DUST_RADIUS: i32 = 2;
 const BUILDING_DUST_RADIUS: i32 = 4;
 const INTERCEPT_BURST_RADIUS: i32 = 6;
 const INTERCEPT_LABEL_LIFT: i32 = 6;
@@ -133,7 +137,12 @@ pub(in crate::app) fn apply_event(
             .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
     }
     match event {
-        GameEvent::Drilled { x, y, dx, dy, .. } if graphics.particles != ParticleLevel::None => {
+        GameEvent::BoreBit { x, y, .. } => {
+            sinks
+                .particles
+                .sparks((x, y), BORE_SPARKS, graphics.particles);
+        }
+        GameEvent::Drilled { unit, x, y, dx, dy } if graphics.particles != ParticleLevel::None => {
             let away = (-f32::from(dx), -f32::from(dy));
             let length = away.0.hypot(away.1).max(1.0);
             let face = Muzzle {
@@ -145,6 +154,28 @@ pub(in crate::app) fn apply_event(
             sinks
                 .particles
                 .drill(&face, &palette, rocky, graphics.particles);
+            if game
+                .vehicle_of(unit)
+                .is_some_and(|vehicle| vehicle.kind == VehicleKind::Borer)
+            {
+                let wide = Muzzle {
+                    at: (
+                        face.at.0 - f32::from(dy) * BORE_HEAD_SPREAD,
+                        face.at.1 + f32::from(dx) * BORE_HEAD_SPREAD,
+                    ),
+                    aim: face.aim,
+                };
+                sinks
+                    .particles
+                    .drill(&wide, &palette, rocky, graphics.particles);
+                let behind = (
+                    x - i32::from(dx) * BORE_DUST_BACK,
+                    y - i32::from(dy) * BORE_DUST_BACK,
+                );
+                sinks
+                    .particles
+                    .burst(behind, BORE_DUST_RADIUS, &DUST_COLORS, graphics.particles);
+            }
         }
         GameEvent::Toppled { x, y, cells } => {
             let radius = cells.isqrt().clamp(4, 14) as i32;

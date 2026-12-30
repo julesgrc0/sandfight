@@ -252,6 +252,8 @@ pub enum SpriteId {
     HelicopterBody,
     HelicopterRotor,
     HelicopterTail,
+    BorerBody,
+    BorerHead,
     PlaneHauler,
     PlaneHaulerOpen,
     ProjShell,
@@ -312,7 +314,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 221] = [
+    pub const ALL: [SpriteId; 223] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -477,6 +479,8 @@ impl SpriteId {
         SpriteId::HelicopterBody,
         SpriteId::HelicopterRotor,
         SpriteId::HelicopterTail,
+        SpriteId::BorerBody,
+        SpriteId::BorerHead,
         SpriteId::PlaneHauler,
         SpriteId::PlaneHaulerOpen,
         SpriteId::ProjShell,
@@ -710,6 +714,8 @@ impl SpriteId {
             SpriteId::HelicopterBody => "helicopter_body",
             SpriteId::HelicopterRotor => "helicopter_rotor",
             SpriteId::HelicopterTail => "helicopter_tail",
+            SpriteId::BorerBody => "borer_body",
+            SpriteId::BorerHead => "borer_head",
             SpriteId::PlaneHauler => "plane_hauler",
             SpriteId::PlaneHaulerOpen => "plane_hauler_open",
             SpriteId::ProjShell => "proj_shell",

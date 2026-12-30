@@ -66,7 +66,8 @@ fn starts_action(exhibit: Exhibit, event: &GameEvent) -> bool {
         | GameEvent::TimePillTaken { .. }
         | GameEvent::VehicleFired { .. }
         | GameEvent::FlightStarted { .. }
-        | GameEvent::VehicleEntered { .. } => true,
+        | GameEvent::VehicleEntered { .. }
+        | GameEvent::BoringStarted { .. } => true,
         GameEvent::FlyoverStarted { kind } => shown_plane(exhibit, *kind),
         _ => false,
     }

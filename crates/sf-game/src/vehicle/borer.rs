@@ -47,6 +47,10 @@ impl Game {
             && borer.driver == self.active_unit
     }
 
+    pub fn boring_under_way(&self) -> bool {
+        self.vehicles.iter().any(|vehicle| self.at_work(vehicle))
+    }
+
     pub(crate) fn boring_held(&self, index: usize, buttons: Buttons) -> bool {
         let borer = &self.vehicles[index];
         self.at_work(borer)

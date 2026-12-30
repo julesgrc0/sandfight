@@ -53,7 +53,7 @@ pub(super) fn render_sprite(
 fn is_vehicle_sprite(id: SpriteId) -> bool {
     matches!(
         id,
-        SpriteId::TankBody | SpriteId::TankTurret | SpriteId::HelicopterBody
+        SpriteId::TankBody | SpriteId::TankTurret | SpriteId::HelicopterBody | SpriteId::BorerBody
     )
 }
 

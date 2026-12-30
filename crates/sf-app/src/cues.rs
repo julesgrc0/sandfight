@@ -47,6 +47,8 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
                 Sfx::ExplosionLarge
             }),
         GameEvent::Drilled { .. } => Some(Sfx::Dig),
+        GameEvent::BoreBit { .. } => Some(Sfx::Electric),
+        GameEvent::BoringStarted { .. } => Some(Sfx::TankEngine),
         GameEvent::RopeHooked { .. } => Some(Sfx::GrappleHook),
         GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
         GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
@@ -164,7 +166,7 @@ impl VehicleHum {
                 .spots
                 .iter()
                 .any(|&(id, before)| id == vehicle.id && before.x != at.x);
-            if moved && vehicle.kind == VehicleKind::Tank {
+            if moved && vehicle.kind != VehicleKind::Helicopter && !vehicle.boring() {
                 self.rolling_until = tick + ROLLING_TICKS;
             }
             airborne |= matches!(
