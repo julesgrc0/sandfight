@@ -232,9 +232,8 @@ impl Controls<'_> {
 
     fn caps(&self, tip: Tip) -> Vec<Cap> {
         match self.device {
-            Device::Keyboard | Device::Gamepad if tip == Tip::Point => {
-                vec![Cap::Icon(Icon::MouseLeft)]
-            }
+            Device::Keyboard if tip == Tip::Point => vec![Cap::Icon(Icon::MouseLeft)],
+            Device::Gamepad if tip == Tip::Point => vec![Cap::Text("Stick".to_string())],
             Device::Keyboard => actions(tip)
                 .iter()
                 .filter_map(|action| self.key_cap(*action))
@@ -362,6 +361,14 @@ mod tests {
                 shown.hint(Tip::Fire, WeaponKind::Sheep).caps
             );
         }
+    }
+
+    #[test]
+    fn a_gamepad_points_with_the_stick_and_a_keyboard_with_the_mouse() {
+        let pad = hint(Device::Gamepad, Tip::Point, WeaponKind::HomingMissile);
+        assert_eq!(pad.caps, [Cap::Text("Stick".to_string())]);
+        let keyboard = hint(Device::Keyboard, Tip::Point, WeaponKind::HomingMissile);
+        assert_eq!(keyboard.caps, [Cap::Icon(Icon::MouseLeft)]);
     }
 
     #[test]
