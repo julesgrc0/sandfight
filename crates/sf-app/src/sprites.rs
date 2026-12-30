@@ -3,7 +3,10 @@ use raylib::prelude::{Rectangle, Vector2};
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
 use sf_game::tuning::TICKS_PER_SECOND;
-use sf_game::{Aiming, CrateKind, Facing, Game, Load, Motion, Phase, Projectile, Unit, WeaponKind};
+use sf_game::{
+    Aiming, BuildingKind, CrateKind, Facing, Game, Load, Motion, Phase, Projectile, Unit,
+    WeaponKind,
+};
 
 pub const ANIMATION_TICKS: u64 = 8;
 pub const GIRDER_SPIN_TICKS: u64 = 4;
@@ -134,6 +137,14 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Sheep => SpriteId::CardSheep,
         WeaponKind::HomingMissile => SpriteId::CardHomingMissile,
         WeaponKind::GrenadeLauncher => SpriteId::CardGrenadeLauncher,
+        WeaponKind::Turret => SpriteId::CardTurret,
+    }
+}
+
+pub fn building_sprite(kind: BuildingKind) -> Option<SpriteId> {
+    match kind {
+        BuildingKind::Turret => Some(SpriteId::BuildingTurret),
+        BuildingKind::Interceptor | BuildingKind::Tesla | BuildingKind::Fan => None,
     }
 }
 
@@ -169,6 +180,7 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Sheep => SpriteId::HeldSheep,
         WeaponKind::HomingMissile => SpriteId::HeldHomingMissile,
         WeaponKind::GrenadeLauncher => SpriteId::HeldGrenadeLauncher,
+        WeaponKind::Turret => SpriteId::HeldTurret,
     }
 }
 
@@ -204,6 +216,7 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Sheep => SpriteId::WeaponSheep,
         WeaponKind::HomingMissile => SpriteId::WeaponHomingMissile,
         WeaponKind::GrenadeLauncher => SpriteId::WeaponGrenadeLauncher,
+        WeaponKind::Turret => SpriteId::WeaponTurret,
     }
 }
 
@@ -213,7 +226,7 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         Load::Shell => return SpriteId::ProjShell,
         Load::Bullet => return SpriteId::ProjBullet,
         Load::Banana => return SpriteId::ProjBanana,
-        Load::Girder(_) => return SpriteId::ProjGirder,
+        Load::Girder(_) | Load::Kit(_) => return SpriteId::ProjGirder,
         Load::Weapon => {}
     }
     match weapon {

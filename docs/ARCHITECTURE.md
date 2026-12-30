@@ -203,10 +203,12 @@ flowchart LR
 
 ## Projectiles, explosions et clusters
 
-`WeaponKind` compte 30 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+`WeaponKind` compte 31 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
 
 - Lance-grenades (`Behavior::Launcher`) : un tir lâche six petites grenades dans la même image (`LAUNCHER_SALVO`, écarts d'angle et de vitesse) qui explosent au contact, sans vent ; la visée montre la trajectoire centrale.
 - Poutre : le tir lance une boule (`Load::Girder`) qui vole jusqu'à la cible sans collision ni vent puis déploie la barre depuis son centre en 8 tics, autour des unités, caisses et engins présents.
+- Bâtiments (`building/`, `Behavior::Build`) : la cible, à 60 cellules au plus, est le milieu du bas ; une boule (`Load::Kit`) y vole puis le bâtiment (11 x 12 pour la tourelle) apparaît et tombe d'une cellule toutes les 2 images. Une place occupée est refusée sans perdre la munition ; 8 bâtiments au plus. Il arrête balles et projectiles, subit explosions, coups et corrosion, et `resolved()` attend qu'il soit posé.
+- Tourelle : en Action et Retreat, un ennemi visible qui bouge à 110 cellules l'alerte 30 images ; elle tire alors sur l'ennemi visible le plus proche une balle de 2 PV toutes les 5 images, jusqu'à épuiser ses 80 balles. Les positions comparées avant et après les unités et les véhicules ne sont pas sauvegardées.
 - Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
 - Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.
 - Armes à cible à la manette : le stick déplace le réticule, Croix pose la cible (puis charge le missile), la croix directionnelle garde marche et visée.

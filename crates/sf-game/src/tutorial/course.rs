@@ -1,5 +1,6 @@
 use super::level::{Level, Subject};
 use super::mission::{Goal, Mission, Role, Signal, Spot, Step, Tip};
+use crate::building::Building;
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
@@ -112,6 +113,13 @@ fn staged(mission: &Mission) -> Game {
             vehicle.motion = VehicleMotion::Grounded;
         }
     }
+    for &(kind, spot) in mission.buildings {
+        let top_left = standing(&world, spot, kind.size());
+        game.add_building(kind, 1, top_left, Facing::Left);
+    }
+    for building in &mut game.buildings {
+        building.grounded = true;
+    }
     game.last_player = Some(players as u8 - 1);
     game.player_weapons[usize::from(PUPIL)] = mission.weapon();
     game.start_turn();
@@ -126,6 +134,7 @@ fn stage_of(mission: &Mission, game: &Game) -> IRect {
         .units()
         .iter()
         .map(Unit::rect)
+        .chain(game.buildings().iter().map(Building::rect))
         .chain(goals)
         .chain(std::iter::once(mission.landmark))
         .fold(IRect::EMPTY, |whole, part| whole.union(&part));
@@ -321,10 +330,18 @@ impl Course {
             && self.game.ammo(PUPIL, striker) == 0
             && self.game.time_split().is_none()
             && !self.game.in_motion()
-            && !self.game.salvo_under_way();
+            && !self.game.salvo_under_way()
+            && !self.sentry_on_watch();
         self.quiet = if idle { self.quiet + 1 } else { 0 };
         let settled = self.game.world().is_settled() || self.quiet >= EMPTY_SETTLE_TICKS;
         self.quiet >= EMPTY_QUIET_TICKS && settled
+    }
+
+    fn sentry_on_watch(&self) -> bool {
+        self.game
+            .buildings()
+            .iter()
+            .any(|building| building.owner == PUPIL && building.charges > 0)
     }
 
     fn guide_lost(&self) -> bool {
@@ -441,6 +458,7 @@ fn seen(event: &GameEvent, signal: Signal, area: Option<IRect>) -> bool {
         }
         (GameEvent::ShieldHit { unit }, Signal::ShieldHeld) => *unit == PUPIL,
         (GameEvent::TimePillTaken { .. }, Signal::PillTaken) => true,
+        (GameEvent::BuildingDestroyed { .. }, Signal::BuildingWrecked) => true,
         (GameEvent::TimeRewound { stage }, Signal::FirstFutureSeen) => *stage == TimeStage::Second,
         (GameEvent::TimeRewound { stage }, Signal::SecondFutureSeen) => *stage == TimeStage::Choice,
         _ => false,

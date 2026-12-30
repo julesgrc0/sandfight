@@ -1,3 +1,4 @@
+use crate::building::BuildingKind;
 use crate::flyover::FlyoverKind;
 use crate::game::Phase;
 use crate::objects::CrateKind;
@@ -209,5 +210,32 @@ pub enum GameEvent {
         from: IVec2,
         to: IVec2,
         weapon: WeaponKind,
+    },
+    BuildingPlaced {
+        id: u8,
+        x: i32,
+        y: i32,
+    },
+    BuildingFired {
+        id: u8,
+        from: IVec2,
+        to: IVec2,
+    },
+    BuildingDamaged {
+        id: u8,
+        amount: i32,
+    },
+    BuildingDestroyed {
+        x: i32,
+        y: i32,
+        kind: BuildingKind,
+    },
+    BuildingExpired {
+        x: i32,
+        y: i32,
+        kind: BuildingKind,
+    },
+    BuildRefused {
+        unit: u8,
     },
 }

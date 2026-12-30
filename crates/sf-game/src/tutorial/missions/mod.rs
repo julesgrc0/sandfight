@@ -1,3 +1,4 @@
+mod buildings;
 mod explosives;
 mod materials;
 mod shots;
@@ -80,6 +81,7 @@ const PLAIN: Mission = Mission {
     relief: FLAT,
     blocks: &[],
     mines: &[],
+    buildings: &[],
 };
 
 const fn entry(easy: Mission) -> (Subject, [Mission; 3]) {
@@ -89,13 +91,14 @@ const fn entry(easy: Mission) -> (Subject, [Mission; 3]) {
 }
 
 pub(super) fn find(subject: Subject, level: Level) -> &'static Mission {
-    let tables: [&'static [(Subject, [Mission; 3])]; 6] = [
+    let tables: [&'static [(Subject, [Mission; 3])]; 7] = [
         &shots::SHOTS,
         &explosives::EXPLOSIVES,
         &materials::MATERIALS,
         &support::SUPPORT,
         &tools::TOOLS,
         &vehicles::VEHICLES,
+        &buildings::BUILDINGS,
     ];
     let levels = tables
         .into_iter()

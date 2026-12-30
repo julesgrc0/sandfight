@@ -9,6 +9,7 @@ use crate::brain::Tuning;
 use crate::explosion::{damage_units, falloff};
 use crate::game::Game;
 use crate::input::Buttons;
+use crate::projectile::Surroundings;
 use crate::trajectory::projectile_trajectory;
 use crate::tuning::{
     HELICOPTER_ACCELERATION, SHELL_DAMAGE, SHELL_KNOCKBACK, SHELL_RADIUS, TANK_AIM_MAX,
@@ -175,14 +176,11 @@ impl Gunnery {
             *mounted = tank.clone();
             mounted.driver = Some(self.gunner);
         }
-        let flight = projectile_trajectory(
-            terrain,
-            &self.units,
-            &vehicles,
-            self.wind,
-            shell(tank, self.gunner),
-            u32::MAX,
-        );
+        let around = Surroundings {
+            vehicles: &vehicles,
+            ..Surroundings::open(terrain, &self.units, self.wind)
+        };
+        let flight = projectile_trajectory(&around, shell(tank, self.gunner), u32::MAX);
         self.spent += flight.points.len() as u32;
         let landing = flight
             .points

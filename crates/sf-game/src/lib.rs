@@ -16,6 +16,7 @@ mod bot_weapons;
 mod bot_worms;
 pub mod brain;
 pub mod brain_graph;
+pub mod building;
 pub mod devtools;
 pub mod drill;
 pub mod duel;
@@ -61,6 +62,7 @@ pub use brain::{BrainError, Brains, LevelBrain, PersonaBrain, PersonalityTable, 
 pub use brain_graph::{
     Block, CodeStep, Compare, Dial, Fact, Graph, GraphError, Node, Policy, SourceRef, Walked,
 };
+pub use building::{Building, BuildingKind, Kit};
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;
 pub use event::GameEvent;

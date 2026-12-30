@@ -1,4 +1,5 @@
 use super::level::{Level, Subject};
+use crate::building::BuildingKind;
 use crate::mapgen::arena::{self, Block};
 use crate::settings::{AimGuide, CrateRate, GameSettings, MapSize, TerrainMode};
 use crate::vehicle::VehicleKind;
@@ -28,6 +29,7 @@ pub enum Signal {
     FirstFutureSeen,
     SecondFutureSeen,
     ShieldHeld,
+    BuildingWrecked,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -92,6 +94,7 @@ pub struct Mission {
     pub(crate) relief: &'static [(i32, i32)],
     pub(crate) blocks: &'static [Block],
     pub(crate) mines: &'static [Spot],
+    pub(crate) buildings: &'static [(BuildingKind, Spot)],
 }
 
 impl Mission {

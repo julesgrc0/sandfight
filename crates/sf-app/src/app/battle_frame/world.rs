@@ -1,5 +1,5 @@
 use super::*;
-use crate::aim_guide::girder_ring;
+use crate::aim_guide::{building_rings, girder_ring};
 use crate::reactions_view::BubbleSpec;
 use crate::time_shader::TimeLook;
 
@@ -63,6 +63,7 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
             guide,
             wall_preview,
             girder_ring: girder_ring(game, local_turn),
+            building_rings: building_rings(game, local_turn, hovered),
             reticle: run.controls.reticle(),
             palette: run.grid.palette(),
             marks: &run.power_marks,

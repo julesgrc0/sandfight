@@ -1,11 +1,13 @@
 use super::*;
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
-use crate::shot_fx::{ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
+use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use sf_core::IVec2;
 use sf_game::tuning::GIRDER_LENGTH;
 use sf_game::{Load, WeaponKind};
+use sf_lang::tr;
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
+const BUILDING_DUST_RADIUS: i32 = 4;
 const HEAVY_BULLET_STRENGTH: f32 = 1.0;
 const LIGHT_BULLET_STRENGTH: f32 = 0.4;
 const GIRDER_STRAIGHT_REACH: i32 = GIRDER_LENGTH / 2;
@@ -13,6 +15,12 @@ const GIRDER_SLANTED_REACH: i32 = GIRDER_LENGTH * 5 / 14;
 
 fn cell_center(cell: IVec2) -> (f32, f32) {
     (cell.x as f32 + 0.5, cell.y as f32 + 0.5)
+}
+
+fn muzzle_aim(from: IVec2, to: IVec2) -> (f32, f32) {
+    let (x, y) = ((to.x - from.x) as f32, (to.y - from.y) as f32);
+    let length = x.hypot(y).max(1.0);
+    (x / length, y / length)
 }
 
 fn bullet_wake(from: IVec2, to: IVec2) -> Wake {
@@ -126,6 +134,39 @@ pub(in crate::app) fn apply_event(
                 let end = cell_center(to);
                 let muzzle = muzzle_toward(cell_center(from), end);
                 sinks.effects.air_trail(muzzle, end, air_strength(weapon));
+            }
+        }
+        GameEvent::BuildingFired { id, from, to } => {
+            sinks.effects.aim_turret(id, (to.x, to.y));
+            let muzzle = Muzzle {
+                at: cell_center(from),
+                aim: muzzle_aim(from, to),
+            };
+            sinks
+                .particles
+                .shoot(&muzzle, ShotFx::Gunshot, graphics.particles);
+        }
+        GameEvent::BuildingPlaced { x, y, .. } | GameEvent::BuildingExpired { x, y, .. } => {
+            sinks.particles.burst(
+                (x, y),
+                BUILDING_DUST_RADIUS,
+                &DUST_COLORS,
+                graphics.particles,
+            );
+        }
+        GameEvent::BuildingDestroyed { x, y, .. } => {
+            sinks.particles.burst(
+                (x, y),
+                BUILDING_DUST_RADIUS,
+                &FLAME_COLORS,
+                graphics.particles,
+            );
+            sinks.effects.jolt(WRECK_SHAKE);
+        }
+        GameEvent::BuildRefused { unit } => {
+            if let Some(builder) = game.units().get(usize::from(unit)) {
+                let (x, y) = announce_anchor(builder.rect());
+                sinks.effects.announce(x, y, tr("Pas la place").to_string());
             }
         }
         GameEvent::AtomicImpact { .. } => sinks.effects.flash(),

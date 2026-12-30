@@ -12,6 +12,7 @@ mod bot_vehicles;
 mod bot_weapons;
 mod bot_worms;
 mod brain;
+mod buildings;
 mod burial;
 mod cavern;
 mod common;

@@ -8,9 +8,9 @@ pub struct BubbleFace<'a> {
     pub alpha: f32,
 }
 
-pub(super) fn draw_girder_ring(
+pub(super) fn draw_range_ring(
     d: &mut impl RaylibDraw,
-    center: IVec2,
+    (center, radius): (IVec2, i32),
     zoom: f32,
     to_screen: &impl Fn((i32, i32)) -> (i32, i32),
 ) {
@@ -19,7 +19,7 @@ pub(super) fn draw_girder_ring(
         a: RING_ALPHA,
         ..theme().text
     });
-    for cell in ring_cells(center) {
+    for cell in ring_cells(center, radius) {
         let at = to_screen((cell.x, cell.y));
         d.draw_rectangle(at.0, at.1, dot, dot, tint);
     }

@@ -77,7 +77,7 @@ const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const BOUNCING_MIDDLE_AIM: i32 = 40;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 28] = [
+const PLAN_ORDER: [WeaponKind; 29] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -106,6 +106,7 @@ const PLAN_ORDER: [WeaponKind; 28] = [
     WeaponKind::Sheep,
     WeaponKind::HomingMissile,
     WeaponKind::GrenadeLauncher,
+    WeaponKind::Turret,
 ];
 
 struct Destination {
@@ -997,7 +998,11 @@ impl Planner<'_> {
         }
         let usable: Vec<WeaponKind> = PLAN_ORDER
             .into_iter()
-            .filter(|&weapon| self.ammo[weapon.index()] != 0 && self.usable(weapon))
+            .filter(|&weapon| {
+                self.ammo[weapon.index()] != 0
+                    && !matches!(weapon.behavior(), Behavior::Build(_))
+                    && self.usable(weapon)
+            })
             .collect();
         while let Some(&weapon) = usable.get(self.progress.weapon) {
             if self.paused() {

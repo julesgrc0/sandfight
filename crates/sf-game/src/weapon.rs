@@ -1,3 +1,4 @@
+use crate::building::BuildingKind;
 use serde::{Deserialize, Serialize};
 use sf_core::Fx;
 use sf_sim::Material;
@@ -34,6 +35,7 @@ pub enum WeaponKind {
     Sheep,
     HomingMissile,
     GrenadeLauncher,
+    Turret,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -43,15 +45,17 @@ pub enum WeaponCategory {
     Materials,
     Support,
     Tools,
+    Buildings,
 }
 
 impl WeaponCategory {
-    pub const ALL: [WeaponCategory; 5] = [
+    pub const ALL: [WeaponCategory; 6] = [
         WeaponCategory::Shots,
         WeaponCategory::Explosives,
         WeaponCategory::Materials,
         WeaponCategory::Support,
         WeaponCategory::Tools,
+        WeaponCategory::Buildings,
     ];
 
     pub fn name_fr(self) -> &'static str {
@@ -61,6 +65,7 @@ impl WeaponCategory {
             WeaponCategory::Materials => "Matières",
             WeaponCategory::Support => "Renforts",
             WeaponCategory::Tools => "Outils",
+            WeaponCategory::Buildings => "Bâtiments",
         }
     }
 
@@ -107,6 +112,7 @@ impl WeaponCategory {
                 W::Teleporter,
                 W::TimePill,
             ],
+            WeaponCategory::Buildings => &[W::Turret],
         }
     }
 }
@@ -137,6 +143,7 @@ pub enum Behavior {
     Sheep,
     Homing,
     Launcher,
+    Build(BuildingKind),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -468,11 +475,20 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (5, 14, Fx::ONE),
         true,
     ),
+    spec(
+        "Tourelle",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (0, 2, Fx::ZERO),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 30;
-    pub const ALL: [WeaponKind; 30] = [
+    pub const COUNT: usize = 31;
+    pub const ALL: [WeaponKind; 31] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -503,6 +519,7 @@ impl WeaponKind {
         WeaponKind::Sheep,
         WeaponKind::HomingMissile,
         WeaponKind::GrenadeLauncher,
+        WeaponKind::Turret,
     ];
 
     pub fn index(self) -> usize {
@@ -545,6 +562,7 @@ impl WeaponKind {
             | WeaponKind::Grapple
             | WeaponKind::Teleporter
             | WeaponKind::TimePill => WeaponCategory::Tools,
+            WeaponKind::Turret => WeaponCategory::Buildings,
         }
     }
 
@@ -583,6 +601,7 @@ impl WeaponKind {
             WeaponKind::Sheep => Behavior::Sheep,
             WeaponKind::HomingMissile => Behavior::Homing,
             WeaponKind::GrenadeLauncher => Behavior::Launcher,
+            WeaponKind::Turret => Behavior::Build(BuildingKind::Turret),
         }
     }
 }

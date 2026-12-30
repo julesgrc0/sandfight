@@ -336,6 +336,7 @@ pub struct Effects {
     shells: Vec<Shell>,
     pops: Vec<Pop>,
     recoils: Vec<Recoil>,
+    turret_aims: Vec<(u8, (i32, i32))>,
 }
 
 impl Default for Effects {
@@ -359,6 +360,7 @@ impl Effects {
             shells: Vec::new(),
             pops: Vec::new(),
             recoils: Vec::new(),
+            turret_aims: Vec::new(),
         }
     }
 
@@ -479,6 +481,18 @@ impl Effects {
     pub fn recoil(&mut self, vehicle: u8) {
         self.recoils.retain(|recoil| recoil.vehicle != vehicle);
         self.recoils.push(Recoil { vehicle, age: 0.0 });
+    }
+
+    pub fn aim_turret(&mut self, id: u8, target: (i32, i32)) {
+        self.turret_aims.retain(|&(known, _)| known != id);
+        self.turret_aims.push((id, target));
+    }
+
+    pub fn turret_aim(&self, id: u8) -> Option<(i32, i32)> {
+        self.turret_aims
+            .iter()
+            .find(|&&(known, _)| known == id)
+            .map(|&(_, target)| target)
     }
 
     pub fn recoil_of(&self, vehicle: u8) -> f32 {

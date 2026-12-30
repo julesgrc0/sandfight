@@ -191,7 +191,7 @@ fn weapon_table() {
         .map(|weapon| weapon.spec().name_fr)
         .collect();
     assert_eq!(names.len(), WeaponKind::COUNT);
-    assert_eq!(WeaponKind::COUNT, 30);
+    assert_eq!(WeaponKind::COUNT, 31);
     assert_eq!(WeaponKind::ALL[14..21], NEW_WEAPONS);
     let rows = [
         (
@@ -325,7 +325,14 @@ fn every_weapon_belongs_to_exactly_one_category() {
     assert_eq!(listed.len(), WeaponKind::COUNT);
     assert_eq!(
         WeaponCategory::ALL.map(WeaponCategory::name_fr),
-        ["Tirs", "Explosifs", "Matières", "Renforts", "Outils"]
+        [
+            "Tirs",
+            "Explosifs",
+            "Matières",
+            "Renforts",
+            "Outils",
+            "Bâtiments"
+        ]
     );
     assert!(
         WeaponCategory::ALL

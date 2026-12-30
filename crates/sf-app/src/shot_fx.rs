@@ -79,7 +79,9 @@ pub fn shot_fx(weapon: WeaponKind) -> ShotFx {
         | WeaponKind::Bubble
         | WeaponKind::TimePill => ShotFx::Energy,
         WeaponKind::Fist | WeaponKind::Bat => ShotFx::Swing,
-        WeaponKind::Drill | WeaponKind::RockWall | WeaponKind::Girder => ShotFx::Dust,
+        WeaponKind::Drill | WeaponKind::RockWall | WeaponKind::Girder | WeaponKind::Turret => {
+            ShotFx::Dust
+        }
         WeaponKind::Airstrike | WeaponKind::Napalm | WeaponKind::AtomicBomb => ShotFx::Flare,
         WeaponKind::Grapple => ShotFx::Quiet,
     }
@@ -127,7 +129,9 @@ pub fn muzzle_toward(from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
 pub fn trail_of(weapon: WeaponKind, load: Load) -> Trail {
     match load {
         Load::Shell => return Trail::Bomb,
-        Load::Shard | Load::Bullet | Load::Banana | Load::Girder(_) => return Trail::None,
+        Load::Shard | Load::Bullet | Load::Banana | Load::Girder(_) | Load::Kit(_) => {
+            return Trail::None;
+        }
         Load::Weapon => {}
     }
     match weapon {

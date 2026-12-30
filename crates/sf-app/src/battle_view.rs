@@ -55,9 +55,9 @@ use sf_assets::{
 use sf_core::IVec2;
 use sf_game::{
     BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
-    FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase, Season,
-    UNIT_HEIGHT, Unit, Vehicle, WalkerKind, WallPreview, WeaponCategory, WeaponKind, cargo_bay_row,
-    cargo_top, rope_center,
+    FlyoverKind, GIRDER_RANGE, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
+    Season, UNIT_HEIGHT, Unit, Vehicle, WalkerKind, WallPreview, WeaponCategory, WeaponKind,
+    cargo_bay_row, cargo_top, rope_center,
 };
 use sf_profile::Name;
 use sf_sim::{Material, RenderPalette};
@@ -72,7 +72,7 @@ mod units;
 mod weapon_menu;
 
 pub use effects::{BubbleFace, fog_shift, marker_points};
-use effects::{draw_girder_ring, draw_wall_preview, fog_image};
+use effects::{draw_range_ring, draw_wall_preview, fog_image};
 pub(crate) use flyovers::team_of;
 use flyovers::{canopy_origin, opened_rows, screen_point};
 pub use flyovers::{
@@ -211,6 +211,7 @@ pub struct WorldFrame<'a> {
     pub guide: Option<&'a GuideShape>,
     pub wall_preview: Option<&'a WallPreview>,
     pub girder_ring: Option<IVec2>,
+    pub building_rings: Vec<(IVec2, i32)>,
     pub reticle: Option<IVec2>,
     pub palette: &'a RenderPalette,
     pub marks: &'a PowerMarks,
@@ -374,6 +375,7 @@ impl BattleView {
         self.draw_warps(d, frame.effects, zoom, &to_screen);
         scratch.overheads.clear();
         scratch.labels.clear();
+        self.draw_buildings(d, ui, frame, &mut scratch.labels, &to_screen);
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
             if !unit.exposed() {
@@ -587,7 +589,10 @@ impl BattleView {
             self.draw_guide(d, guide, zoom, &to_screen);
         }
         if let Some(center) = frame.girder_ring {
-            draw_girder_ring(d, center, zoom, &to_screen);
+            draw_range_ring(d, (center, GIRDER_RANGE), zoom, &to_screen);
+        }
+        for &ring in &frame.building_rings {
+            draw_range_ring(d, ring, zoom, &to_screen);
         }
         if let Some(preview) = frame.wall_preview {
             draw_wall_preview(d, preview, frame, &to_screen);

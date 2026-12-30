@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 14] = [
+const SPRITE_FILES: [(&str, &str); 15] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -60,6 +60,10 @@ const SPRITE_FILES: [(&str, &str); 14] = [
     (
         "data/sprites/vehicles.sfs",
         include_str!("../data/sprites/vehicles.sfs"),
+    ),
+    (
+        "data/sprites/buildings.sfs",
+        include_str!("../data/sprites/buildings.sfs"),
     ),
 ];
 
@@ -122,6 +126,7 @@ pub enum SpriteId {
     WeaponSheep,
     WeaponHomingMissile,
     WeaponGrenadeLauncher,
+    WeaponTurret,
     CardRocket,
     CardGrenade,
     CardRifle,
@@ -152,6 +157,7 @@ pub enum SpriteId {
     CardSheep,
     CardHomingMissile,
     CardGrenadeLauncher,
+    CardTurret,
     ProjRocket,
     ProjMissile,
     ProjDynamiteLit,
@@ -281,10 +287,12 @@ pub enum SpriteId {
     HeldSheep,
     HeldHomingMissile,
     HeldGrenadeLauncher,
+    HeldTurret,
+    BuildingTurret,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 197] = [
+    pub const ALL: [SpriteId; 201] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -323,6 +331,7 @@ impl SpriteId {
         SpriteId::WeaponSheep,
         SpriteId::WeaponHomingMissile,
         SpriteId::WeaponGrenadeLauncher,
+        SpriteId::WeaponTurret,
         SpriteId::CardRocket,
         SpriteId::CardGrenade,
         SpriteId::CardRifle,
@@ -353,6 +362,7 @@ impl SpriteId {
         SpriteId::CardSheep,
         SpriteId::CardHomingMissile,
         SpriteId::CardGrenadeLauncher,
+        SpriteId::CardTurret,
         SpriteId::ProjRocket,
         SpriteId::ProjMissile,
         SpriteId::ProjDynamiteLit,
@@ -482,6 +492,8 @@ impl SpriteId {
         SpriteId::HeldSheep,
         SpriteId::HeldHomingMissile,
         SpriteId::HeldGrenadeLauncher,
+        SpriteId::HeldTurret,
+        SpriteId::BuildingTurret,
     ];
 
     pub fn density(self) -> i32 {
@@ -545,6 +557,7 @@ impl SpriteId {
             SpriteId::WeaponSheep => "weapon_sheep",
             SpriteId::WeaponHomingMissile => "weapon_homing_missile",
             SpriteId::WeaponGrenadeLauncher => "weapon_grenade_launcher",
+            SpriteId::WeaponTurret => "weapon_turret",
             SpriteId::CardRocket => "card_rocket",
             SpriteId::CardGrenade => "card_grenade",
             SpriteId::CardRifle => "card_rifle",
@@ -575,6 +588,7 @@ impl SpriteId {
             SpriteId::CardSheep => "card_sheep",
             SpriteId::CardHomingMissile => "card_homing_missile",
             SpriteId::CardGrenadeLauncher => "card_grenade_launcher",
+            SpriteId::CardTurret => "card_turret",
             SpriteId::ProjRocket => "proj_rocket",
             SpriteId::ProjMissile => "proj_missile",
             SpriteId::ProjDynamiteLit => "proj_dynamite_lit",
@@ -691,6 +705,8 @@ impl SpriteId {
             SpriteId::HeldSheep => "held_sheep",
             SpriteId::HeldHomingMissile => "held_homing_missile",
             SpriteId::HeldGrenadeLauncher => "held_grenade_launcher",
+            SpriteId::HeldTurret => "held_turret",
+            SpriteId::BuildingTurret => "building_turret",
         }
     }
 }

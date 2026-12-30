@@ -727,3 +727,33 @@ fn a_walking_sheep_is_waited_for_before_losing() {
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
 }
+
+#[test]
+fn a_turret_catches_the_walker() {
+    let mut pupil = Pupil::facing(WeaponKind::Turret);
+    pupil.order(Command::SetTarget(IVec2 { x: 330, y: 129 }));
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn one_turret_covers_both_walkers() {
+    let mut pupil = Pupil::at(WeaponKind::Turret, Level::Medium);
+    pupil.order(Command::SetTarget(IVec2 {
+        x: 280 + 30,
+        y: 129,
+    }));
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn two_rockets_wreck_the_enemy_turret() {
+    let mut pupil = Pupil::at(WeaponKind::Turret, Level::Hard);
+    pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
+    pupil.throw(50, 54);
+    pupil.next_turn();
+    pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
+    pupil.throw(50, 54);
+    pupil.wins();
+}

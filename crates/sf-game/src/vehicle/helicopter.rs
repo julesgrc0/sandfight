@@ -258,6 +258,7 @@ impl Game {
         }
         self.report_explosion(at, BULLET_RADIUS, &outcome, by);
         self.strike_vehicles_but(gunner, BULLET_DAMAGE, |rect| rect.contains(at.x, at.y));
+        self.strike_buildings(BULLET_DAMAGE, |rect| rect.contains(at.x, at.y));
     }
 
     pub(crate) fn land(&mut self, index: usize) {

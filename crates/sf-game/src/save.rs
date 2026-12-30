@@ -1,3 +1,4 @@
+use crate::building::{Building, BuildingKind, Kit};
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::mapgen;
@@ -11,7 +12,7 @@ use crate::tuning::{
 };
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::Vehicle;
-use crate::weapon::WeaponKind;
+use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
@@ -145,6 +146,7 @@ impl Game {
         self.write_arsenal(&mut hasher);
         self.write_time_split(&mut hasher);
         self.write_vehicles(&mut hasher);
+        self.write_buildings(&mut hasher);
         hasher.write_u64(self.world.checksum());
         hasher.finish()
     }
@@ -227,6 +229,16 @@ impl Game {
         }
         hasher.write_u8(u8::from(self.boarded));
         hasher.write_u8(u8::from(self.left));
+    }
+
+    fn write_buildings(&self, hasher: &mut StateHasher) {
+        if self.buildings.is_empty() {
+            return;
+        }
+        hasher.write_u32(self.buildings.len() as u32);
+        for building in &self.buildings {
+            write_building(hasher, building);
+        }
     }
 
     fn write_time_split(&self, hasher: &mut StateHasher) {
@@ -335,6 +347,14 @@ impl Game {
                             .fuse
                             .is_some_and(|fuse| (1..=GIRDER_LAST_FUSE).contains(&fuse))
                 }
+                Load::Kit(Kit::Building(kind, _)) => {
+                    projectile.weapon.behavior() == Behavior::Build(kind)
+                        && projectile.homing.is_some()
+                        && projectile
+                            .fuse
+                            .is_some_and(|fuse| (1..=GIRDER_MAX_FLIGHT_TICKS).contains(&fuse))
+                }
+                Load::Kit(Kit::Stairs(_)) => false,
             })
     }
 
@@ -344,8 +364,8 @@ impl Game {
                 let missile = projectile.weapon == WeaponKind::HomingMissile
                     && projectile.load == Load::Weapon
                     && projectile.fuse.is_none();
-                let girder = matches!(projectile.load, Load::Girder(_));
-                (missile || girder) && self.world.in_bounds(target.x, target.y)
+                let lobbed = matches!(projectile.load, Load::Girder(_) | Load::Kit(_));
+                (missile || lobbed) && self.world.in_bounds(target.x, target.y)
             })
         })
     }
@@ -499,6 +519,7 @@ impl Game {
             && self.rope_consistent()
             && self.walkers_consistent()
             && self.vehicles_consistent()
+            && self.buildings_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -600,6 +621,36 @@ fn write_vehicle(hasher: &mut StateHasher, vehicle: &Vehicle) {
     }
 }
 
+fn write_building(hasher: &mut StateHasher, building: &Building) {
+    hasher.write_u8(building.id);
+    hasher.write_u8(building_code(building.kind));
+    hasher.write_u8(building.owner);
+    hasher.write_i32(building.pos.x);
+    hasher.write_i32(building.pos.y);
+    hasher.write_u8(facing_code(building.facing));
+    hasher.write_i32(building.hp);
+    hasher.write_u16(building.charges);
+    hasher.write_u8(building.turns_left);
+    hasher.write_u32(building.clock);
+    hasher.write_u32(building.alert);
+    hasher.write_u8(u8::from(building.grounded));
+    hasher.write_u32(building.struck.len() as u32);
+    for &unit in &building.struck {
+        hasher.write_u8(unit);
+    }
+}
+
+fn building_code(kind: BuildingKind) -> u8 {
+    kind as u8
+}
+
+fn facing_code(facing: Facing) -> u8 {
+    match facing {
+        Facing::Left => 0,
+        Facing::Right => 1,
+    }
+}
+
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
     match flyover.kind {
         FlyoverKind::Transport => hasher.write_u8(0),
@@ -689,6 +740,15 @@ fn write_load(hasher: &mut StateHasher, load: Load) {
         Load::Girder(lean) => {
             hasher.write_u8(5);
             hasher.write_u8(lean as u8);
+        }
+        Load::Kit(Kit::Stairs(facing)) => {
+            hasher.write_u8(6);
+            hasher.write_u8(facing_code(facing));
+        }
+        Load::Kit(Kit::Building(kind, facing)) => {
+            hasher.write_u8(7);
+            hasher.write_u8(building_code(kind));
+            hasher.write_u8(facing_code(facing));
         }
     }
 }

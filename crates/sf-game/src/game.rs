@@ -2,6 +2,7 @@ use crate::arsenal::{
     UnfoldingGirder, fist_reach, fist_targets, girder_lean, girder_of, girder_rock_cells,
     range_end, rifle_ray_among, teleport_rect, unfolding_cells, wall_of, xray_end, xray_targets,
 };
+use crate::building::Building;
 use crate::drill::Drill;
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
@@ -11,7 +12,9 @@ use crate::map_options::Landform;
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::path::line_walk;
-use crate::projectile::{Load, Projectile, ProjectileStep, girder_ball, step_projectile_among};
+use crate::projectile::{
+    Load, Projectile, ProjectileStep, Surroundings, girder_ball, step_projectile_among,
+};
 use crate::rope::Rope;
 use crate::scene::MapScene;
 use crate::season::Season;
@@ -28,7 +31,7 @@ use crate::tuning::{
     POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS,
     SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, SHEEP_TICKS,
     SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
-    TURN_INTRO_TICKS, WIND_MAX,
+    TURN_INTRO_TICKS, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::vehicle::Vehicle;
@@ -103,6 +106,7 @@ pub struct Game {
     pub(crate) flyovers: Vec<Flyover>,
     pub(crate) walkers: Vec<Walker>,
     pub(crate) vehicles: Vec<Vehicle>,
+    pub(crate) buildings: Vec<Building>,
     pub(crate) boarded: bool,
     pub(crate) left: bool,
     pub(crate) time_split: Option<TimeSplit>,
@@ -268,6 +272,7 @@ impl Game {
             flyovers: Vec::new(),
             walkers: Vec::new(),
             vehicles: Vec::new(),
+            buildings: Vec::new(),
             boarded: false,
             left: false,
             time_split: None,
@@ -306,6 +311,7 @@ impl Game {
             } else {
                 input.buttons
             };
+            let sightings = self.sightings();
             self.step_units(walking);
             self.step_vehicles(walking);
             self.step_drill(input.buttons);
@@ -313,6 +319,7 @@ impl Game {
             self.step_walkers();
             part.next(Name::Projectiles);
             self.step_projectiles();
+            self.step_buildings(sightings);
             self.step_mines();
             self.step_crates();
         }
@@ -320,6 +327,7 @@ impl Game {
         self.stamp_units();
         self.step_world();
         self.wreck_vehicles();
+        self.wreck_buildings();
         self.drop_broken_holds();
         self.advance_phase();
         self.open_time_split();
@@ -612,6 +620,11 @@ impl Game {
                     self.throw_girder(index, target);
                 }
             }
+            Behavior::Build(kind) => {
+                if let Some(target) = target {
+                    self.throw_building(index, target, kind);
+                }
+            }
             Behavior::Teleport => {
                 if let Some(target) = target {
                     self.teleport(index, target);
@@ -660,14 +673,12 @@ impl Game {
         let unit = &self.units[index];
         let spec = self.selected_weapon.spec();
         let from = unit.center();
-        let hit = rifle_ray_among(
-            &self.world,
-            &self.units,
-            &self.vehicles,
-            unit.id,
-            from,
-            direction,
-        );
+        let around = Surroundings {
+            vehicles: &self.vehicles,
+            buildings: &self.buildings,
+            ..Surroundings::open(&self.world, &self.units, self.wind)
+        };
+        let hit = rifle_ray_among(&around, unit.id, from, direction);
         self.events.push(GameEvent::ShotTraced {
             from,
             to: hit.unwrap_or_else(|| range_end(from, direction)),
@@ -695,9 +706,9 @@ impl Game {
             self.strike(target, spec.damage, by);
         }
         let ray: Vec<IVec2> = line_walk(from, to).collect();
-        self.strike_vehicles(spec.damage, |rect| {
-            ray.iter().any(|cell| rect.contains(cell.x, cell.y))
-        });
+        let crossed = |rect: IRect| ray.iter().any(|cell| rect.contains(cell.x, cell.y));
+        self.strike_vehicles(spec.damage, crossed);
+        self.strike_buildings(spec.damage, crossed);
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -717,6 +728,7 @@ impl Game {
         let by = Some(self.units[index].id);
         let reach = fist_reach(&self.units[index]);
         self.strike_vehicles(spec.damage, |rect| !rect.intersect(&reach).is_empty());
+        self.strike_buildings(spec.damage, |rect| !rect.intersect(&reach).is_empty());
         for target in fist_targets(&self.units, &self.units[index]) {
             if self.strike(target, spec.damage, by) {
                 self.units[target].knock(launch);
@@ -725,7 +737,7 @@ impl Game {
         self.finish_shot(index, self.selected_weapon);
     }
 
-    fn strike(&mut self, target: usize, amount: i32, by: Option<u8>) -> bool {
+    pub(crate) fn strike(&mut self, target: usize, amount: i32, by: Option<u8>) -> bool {
         let unit = &mut self.units[target];
         let id = unit.id;
         if unit.shielded {
@@ -746,7 +758,7 @@ impl Game {
     }
 
     fn build_wall(&mut self, index: usize) {
-        let cells = wall_of(&self.world, &self.units, &self.units[index]);
+        let cells = wall_of(self, &self.units[index]);
         self.raise_rock(index, &cells);
     }
 
@@ -815,7 +827,13 @@ impl Game {
 
     fn teleport(&mut self, index: usize, target: IVec2) {
         let id = self.units[index].id;
-        let Some(top_left) = teleport_rect(&self.world, &self.units, id, target) else {
+        let open = teleport_rect(&self.world, &self.units, id, target).filter(|top_left| {
+            let rect = IRect::from_pos_size(top_left.x, top_left.y, UNIT_WIDTH, UNIT_HEIGHT);
+            self.buildings
+                .iter()
+                .all(|building| building.rect().intersect(&rect).is_empty())
+        });
+        let Some(top_left) = open else {
             self.events.push(GameEvent::TeleportFailed);
             return;
         };
@@ -1018,14 +1036,13 @@ impl Game {
         let flying = std::mem::take(&mut self.projectiles);
         for mut projectile in flying {
             self.announce_blessing(&projectile);
-            let outcome = step_projectile_among(
-                &mut projectile,
-                &self.world,
-                &self.units,
-                &self.vehicles,
-                &self.walkers,
-                self.wind,
-            );
+            let around = Surroundings {
+                vehicles: &self.vehicles,
+                walkers: &self.walkers,
+                buildings: &self.buildings,
+                ..Surroundings::open(&self.world, &self.units, self.wind)
+            };
+            let outcome = step_projectile_among(&mut projectile, &around);
             match outcome {
                 ProjectileStep::Flying => {
                     self.unfold_girder(&projectile);
@@ -1067,6 +1084,7 @@ impl Game {
         self.world.drain_events();
         self.report_explosion(at, radius, &outcome, by);
         self.hurt_vehicles(at, radius, damage);
+        self.hurt_buildings(at, radius, damage);
     }
 
     fn detonate(&mut self, projectile: &Projectile, at: IVec2) {
@@ -1099,6 +1117,10 @@ impl Game {
             }
             Load::Girder(_) => {
                 self.unfold_girder(projectile);
+                return;
+            }
+            Load::Kit(kit) => {
+                self.raise_kit(projectile.owner, at, kit);
                 return;
             }
         }
@@ -1229,6 +1251,9 @@ impl Game {
         for vehicle in &self.vehicles {
             self.world.stamp_body(vehicle.rect());
         }
+        for building in &self.buildings {
+            self.world.stamp_body(building.rect());
+        }
     }
 
     fn lost_hold(&self, id: u8, motion: Motion) -> bool {
@@ -1264,6 +1289,7 @@ impl Game {
             self.hurt_walkers(at, radius, damage, knockback, by);
             self.report_explosion(at, radius, &outcome, by);
             self.hurt_vehicles(at, radius, damage);
+            self.hurt_buildings(at, radius, damage);
         }
     }
 
@@ -1320,6 +1346,7 @@ impl Game {
             || self.mines.iter().any(|mine| mine.fuse.is_some())
             || !self.all_grounded()
             || !self.vehicles_at_rest()
+            || !self.buildings_at_rest()
     }
 
     fn has_living_unit(&self, player: usize) -> bool {
@@ -1558,6 +1585,7 @@ impl Game {
         self.flyovers.clear();
         self.walkers.clear();
         self.vehicles.clear();
+        self.buildings.clear();
         self.boarded = false;
         self.left = false;
         self.time_split = None;

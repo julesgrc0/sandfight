@@ -1,8 +1,8 @@
 use crate::support::{Checksums, RawPeer, Rig};
 use sf_core::IVec2;
 use sf_game::{
-    Aiming, Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput,
-    TimeStage, WeaponKind, mapgen, tuning::GIRDER_UNFOLD_TICKS,
+    Aiming, Behavior, Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput,
+    TimeStage, WeaponCategory, WeaponKind, mapgen, tuning::GIRDER_UNFOLD_TICKS,
 };
 use sf_net::{LinkProfile, MAX_REASSEMBLED, compress};
 use sf_session::{
@@ -347,6 +347,64 @@ fn a_client_repaired_while_a_girder_flies_or_unfolds_agrees_with_the_host() {
         .collect();
     assert!(stages.contains(&BallStage::Flying), "{stages:?}");
     assert!(stages.contains(&BallStage::Unfolding), "{stages:?}");
+}
+
+#[test]
+fn every_building_round_trips_in_a_lockstep_session() {
+    for weapon in WeaponCategory::Buildings.weapons() {
+        let mut rig = Rig::new(settings());
+        rig.start_match(2);
+        while rig.controller() != Some(0) || rig.host.game().unwrap().phase() != Phase::Action {
+            rig.tick();
+        }
+        let game = rig.host.game().unwrap();
+        let builder = &game.units()[usize::from(game.active_unit().unwrap())];
+        let feet = IVec2 {
+            x: builder.center().x,
+            y: builder.rect().max_y,
+        };
+        let target = (-40..=40)
+            .flat_map(|dx| {
+                (0..=30).map(move |up| IVec2 {
+                    x: feet.x + dx,
+                    y: feet.y - up,
+                })
+            })
+            .find(|&target| {
+                matches!(weapon.behavior(), Behavior::Build(kind) if game.may_build(builder, kind, target))
+            })
+            .expect("a free site");
+        rig.give(
+            0,
+            TickInput {
+                buttons: Buttons::empty(),
+                commands: vec![Command::SelectWeapon(*weapon), Command::SetTarget(target)],
+            },
+        );
+        rig.tick();
+        rig.give(
+            0,
+            TickInput {
+                buttons: Buttons::FIRE,
+                commands: Vec::new(),
+            },
+        );
+        rig.tick();
+        rig.give(0, TickInput::default());
+        rig.clients[0].corrupt_for_test();
+        let mut built = false;
+        for _ in 0..4 * CHECKSUM_INTERVAL {
+            rig.tick();
+            built |= !rig.host.game().unwrap().buildings().is_empty();
+        }
+        assert!(built, "{weapon:?}");
+        rig.pump(1000);
+        assert_eq!(
+            rig.clients[0].game().unwrap().buildings(),
+            rig.host.game().unwrap().buildings()
+        );
+        assert_same_state(&rig);
+    }
 }
 
 const STAGE_LIMIT: u32 = 4000;
