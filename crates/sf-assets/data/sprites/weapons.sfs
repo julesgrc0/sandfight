@@ -258,13 +258,13 @@ kqkkkkkqrrrrrrrr
 
 sprite weapon_machine_gun 18 8 1
 ..................
-...kkkkkkkkkkkkkk.
-.kkqqmmmmmmmhihiok
-kppqqnnkkknnhihiok
-kqqkkkkhgnkkkqqkk.
-kqqk..khknk.kqqk..
-.kk...knnnk..kk...
-.......kkk........
+.kkkkkkkkkkkkkkkk.
+kpppmmmmmmmmmmmmik
+kqqqnnnnnknknknnik
+kqqqqqkihik.k.kkk.
+.kkkqqkhmhk.......
+...kqkkihik.......
+....k..kkk........
 
 sprite weapon_girder 16 10 1
 .kkkkkkkkkkkkkk.
