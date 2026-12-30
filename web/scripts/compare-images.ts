@@ -1,10 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { crc32, deflateSync } from 'node:zlib';
 import {
 	decode,
 	differenceBetween,
+	encode,
 	gameErrors,
 	serve,
 	type Difference,
@@ -39,33 +39,6 @@ const jobs: Job[] = names.flatMap((scene) =>
 		count: () => {}
 	}))
 );
-
-function chunk(type: string, body: Buffer) {
-	const tagged = Buffer.concat([Buffer.from(type, 'ascii'), body]);
-	const frame = Buffer.alloc(tagged.length + 8);
-	frame.writeUInt32BE(body.length, 0);
-	tagged.copy(frame, 4);
-	frame.writeUInt32BE(crc32(tagged), tagged.length + 4);
-	return frame;
-}
-
-function encode({ width, height, data }: Picture) {
-	const header = Buffer.alloc(13);
-	header.writeUInt32BE(width, 0);
-	header.writeUInt32BE(height, 4);
-	header.set([8, 6, 0, 0, 0], 8);
-	const stride = width * 4;
-	const raw = Buffer.alloc((stride + 1) * height);
-	for (let y = 0; y < height; y++) {
-		data.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
-	}
-	return Buffer.concat([
-		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-		chunk('IHDR', header),
-		chunk('IDAT', deflateSync(raw)),
-		chunk('IEND', Buffer.alloc(0))
-	]);
-}
 
 function highlight(picture: Picture, mask: Uint8Array): Picture {
 	const data = Buffer.alloc(picture.data.length);

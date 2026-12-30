@@ -1,6 +1,6 @@
 use crate::setup::{LocalSetup, MAX_SEATS, MIN_SEATS, Seat};
 #[cfg(any(debug_assertions, feature = "profile"))]
-use crate::showcase_scene::{SceneRequest, Stage};
+use crate::showcase_scene::{SceneRequest, SceneState, Stage};
 use serde::{Deserialize, Serialize};
 use sf_core::IRect;
 use sf_game::launch::LaunchStep;
@@ -322,18 +322,27 @@ impl LocalMatch {
 
     pub fn tick(&mut self, human: TickInput) {
         self.apply_script();
+        let seen = self.game.events().len();
         #[cfg(any(debug_assertions, feature = "profile"))]
         let input = self
             .staged_input()
             .unwrap_or_else(|| self.input_for_tick(human));
         #[cfg(not(any(debug_assertions, feature = "profile")))]
         let input = self.input_for_tick(human);
-        let seen = self.game.events().len();
         self.game.step(&input);
         let added = self.game.events().get(seen..).unwrap_or_default();
         for bot in self.bots.iter_mut().flatten() {
             bot.observe(added, &self.game);
         }
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        if let Some(stage) = self.stage.as_mut() {
+            stage.observe(&self.game, added);
+        }
+    }
+
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    pub fn scene_state(&self) -> Option<SceneState> {
+        self.stage.as_ref().map(Stage::state)
     }
 
     #[cfg(any(debug_assertions, feature = "profile"))]
