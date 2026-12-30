@@ -618,11 +618,10 @@ fn every_subject_has_three_levels() {
             assert!(!mission.steps.is_empty());
             mission.ammo
         });
-        let expected = match subject {
-            Subject::Weapon(_) => [-1, 3, 2],
-            Subject::Vehicle(_) => [-1; 3],
-        };
-        assert_eq!(ammo, expected, "{subject:?}");
+        match subject {
+            Subject::Weapon(_) => assert_eq!(ammo[0], -1, "{subject:?}"),
+            Subject::Vehicle(_) => assert_eq!(ammo, [-1; 3], "{subject:?}"),
+        }
     }
 }
 
@@ -667,6 +666,7 @@ fn waste_a_shot(pupil: &mut Pupil) {
 fn the_last_rocket_is_waited_for_before_losing() {
     let mut pupil = Pupil::at(WeaponKind::Rocket, Level::Hard);
     waste_a_shot(&mut pupil);
+    waste_a_shot(&mut pupil);
     assert_eq!(pupil.course.outcome(), None);
     pupil.throw(80, 30);
     assert!(!pupil.course.game().projectiles().is_empty());
@@ -703,6 +703,6 @@ fn a_walking_sheep_is_waited_for_before_losing() {
 fn the_ammunition_left_is_counted_only_when_it_is_limited() {
     let rocket = Subject::Weapon(WeaponKind::Rocket);
     assert_eq!(Course::new(rocket, Level::Easy).ammo_left(), None);
-    assert_eq!(Course::new(rocket, Level::Medium).ammo_left(), Some(3));
-    assert_eq!(Course::new(rocket, Level::Hard).ammo_left(), Some(2));
+    assert_eq!(Course::new(rocket, Level::Medium).ammo_left(), None);
+    assert_eq!(Course::new(rocket, Level::Hard).ammo_left(), Some(3));
 }

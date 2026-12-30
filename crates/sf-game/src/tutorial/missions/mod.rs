@@ -89,6 +89,10 @@ const fn entry(easy: Mission) -> (Subject, [Mission; 3]) {
     (easy.subject, [easy, medium, hard])
 }
 
+const fn levels(easy: Mission, medium: Mission, hard: Mission) -> (Subject, [Mission; 3]) {
+    (easy.subject, [easy, medium, hard])
+}
+
 pub(super) fn find(subject: Subject, level: Level) -> &'static Mission {
     let tables: [&'static [(Subject, [Mission; 3])]; 6] = [
         &shots::SHOTS,
