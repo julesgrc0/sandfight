@@ -173,10 +173,10 @@ kokddeddek....
 sprite weapon_time_pill 12 8 1
 ..kkkkkkkk..
 .kyyyyuuuuk.
-kyyyywwuvvvk
-kyyywwkwvvvk
-kyyywwkkvvvk
-kzzzzwwxxxxk
+kyywwyuvvvvk
+kywyyyvvvvvk
+kyyyyyvvvvvk
+kzzzzzxxxxxk
 .kzzzzxxxxk.
 ..kkkkkkkk..
 
@@ -210,29 +210,29 @@ koooooookmkmkknkk.
 
 sprite weapon_clone 10 12 1
 .kkkkkkkk.
-kmmmmmmook
+kmmmmmmmmk
 kooooooook
-.kwuHHuvk.
-.kwHHHHvk.
-.kwuGGuvk.
-.kuuHHuvk.
-.kuHHHHvk.
-.kuHuuHvk.
-kmmmmmmook
+.kwxGGxxk.
+.kwxGGxxk.
+.kxGGGGxk.
+.kxGGGGxk.
+.kxGxxGxk.
+.kxGxxGxk.
+kmmmmmmmmk
 kooooooook
 .kkkkkkkk.
 
 sprite weapon_frag_grenade 10 10 1
-.....kk...
-....kmmk..
-...kmmwnk.
-...kmnnok.
-....koook.
-...kpqkk..
-..kpqk....
-.kpqk.....
-kook......
-.kk.......
+...kkkk...
+..kmnnok..
+..kmwook..
+..kmnook..
+..kmnook..
+..kmnook..
+...kpqk...
+...kpqk...
+..kooook..
+...kkkk...
 
 sprite weapon_bubble 12 12 1
 ........kk..
