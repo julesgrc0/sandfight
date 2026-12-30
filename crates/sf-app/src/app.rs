@@ -147,8 +147,8 @@ use sf_game::BuildCanvas;
 use sf_game::stress::{self, Script};
 use sf_game::tutorial::PUPIL;
 use sf_game::{
-    Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TerrainMode, TickInput,
-    TimeStage, VehicleKind, WIND_MAX,
+    Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, TimeStage,
+    VehicleKind, WIND_MAX,
 };
 use sf_game::{Load, SHELL_FIRE_RADIUS};
 use sf_lang::tr;

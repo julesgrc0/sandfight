@@ -173,7 +173,7 @@ impl UiResources {
                 actions.push(SetupAction::Terrain(mode));
             }
         }
-        if terrain == TerrainMode::Generated {
+        if !terrain.is_handmade() {
             let shuffle = MenuButton::new(tr("Nouvelle carte")).icon(Icon::Dices);
             if self.menu_button(d, &panel.shuffle, &shuffle) {
                 actions.push(SetupAction::NewMap);

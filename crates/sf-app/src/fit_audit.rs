@@ -810,7 +810,7 @@ impl Audit {
     ) {
         let screen = self.screen;
         let scale = metrics.scale;
-        let drawn = setup.settings.terrain == TerrainMode::Drawn;
+        let drawn = setup.settings.terrain.is_handmade();
         let content = SetupContent {
             tab: setup.tab,
             lobby,

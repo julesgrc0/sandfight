@@ -529,7 +529,7 @@ impl<T: Transport> HostSession<T> {
             player.index = index as u8;
         }
         self.broadcast_lobby();
-        if self.settings.terrain == TerrainMode::Generated {
+        if !self.settings.terrain.is_handmade() {
             self.zones.clear();
             self.departed.clear();
             self.now_ms = now_ms;
@@ -915,7 +915,7 @@ impl<T: Transport> HostSession<T> {
     fn is_late_zone(&self, peer: PeerId, bytes: &[u8]) -> bool {
         bytes.first() == Some(&ZONE_SUBMIT_TAG)
             && matches!(self.phase, HostPhase::Playing | HostPhase::Over)
-            && self.settings.terrain == TerrainMode::Drawn
+            && self.settings.terrain.is_handmade()
             && self
                 .player_index(peer)
                 .is_some_and(|index| bytes.len() <= self.zone_room(index) + ZONE_HEADER_ROOM)
@@ -1089,14 +1089,17 @@ impl<T: Transport> HostSession<T> {
         let player_count = self.players.len();
         let (world, buried) = match self.settings.terrain {
             TerrainMode::Generated => generate_scene(&self.settings, player_count, self.seed),
-            TerrainMode::Drawn => (
+            TerrainMode::Drawn | TerrainMode::Shaped => (
                 assemble_world(&self.settings, player_count, &self.zones, self.seed),
                 Vec::new(),
             ),
         };
         let game = Game::new(self.settings.clone(), player_count, &world, self.seed)
             .with_buried_crates(buried);
-        let map = (self.settings.terrain == TerrainMode::Drawn)
+        let map = self
+            .settings
+            .terrain
+            .is_handmade()
             .then(|| compress(&world.encode_materials(world.bounds())));
         let keys: Vec<PublicKey> = self.players.iter().map(|player| player.key).collect();
         let table = table_digest(&self.settings, self.seed, map.as_deref(), &keys);

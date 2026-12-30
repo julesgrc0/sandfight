@@ -770,12 +770,12 @@ impl<T: Transport> ClientSession<T> {
         let Some(keys) = self.seated_keys(index, player_count) else {
             return self.fail("clés de la table incohérentes");
         };
-        let map = map.filter(|_| settings.terrain == TerrainMode::Drawn);
+        let map = map.filter(|_| settings.terrain.is_handmade());
         let table = table_digest(&settings, seed, map, &keys);
         let players = usize::from(player_count);
         let scene = match settings.terrain {
             TerrainMode::Generated => Some(generate_scene(&settings, players, seed)),
-            TerrainMode::Drawn => map
+            TerrainMode::Drawn | TerrainMode::Shaped => map
                 .and_then(|map| drawn_world(&settings, map, seed))
                 .map(|world| (world, Vec::new())),
         };

@@ -44,7 +44,7 @@ impl HotSeatBuild {
             ticks_left: 0,
         };
         match setup.settings.terrain {
-            TerrainMode::Drawn => build.advance(),
+            TerrainMode::Drawn | TerrainMode::Shaped => build.advance(),
             TerrainMode::Generated => build.next_seat = setup.seats.len(),
         }
         build
@@ -66,7 +66,7 @@ impl HotSeatBuild {
         if !(MIN_SEATS..=MAX_SEATS).contains(&count) {
             return None;
         }
-        let drawn = setup.settings.terrain == TerrainMode::Drawn;
+        let drawn = setup.settings.terrain.is_handmade();
         let longest = setup.settings.sanitized().build_seconds * TICKS_PER_SECOND;
         let finished = match kept.current {
             Some(index) => {
@@ -201,7 +201,7 @@ impl HotSeatBuild {
         let started = clock();
         let (world, buried) = match self.setup.settings.terrain {
             TerrainMode::Generated => generate_scene(&self.setup.settings, seats.len(), self.seed),
-            TerrainMode::Drawn => (
+            TerrainMode::Drawn | TerrainMode::Shaped => (
                 assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed),
                 Vec::new(),
             ),

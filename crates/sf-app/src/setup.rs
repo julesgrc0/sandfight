@@ -274,7 +274,7 @@ impl LocalSetup {
     pub fn map_fields(&self) -> &'static [SetupField] {
         match self.settings.terrain {
             TerrainMode::Generated => &GENERATED_FIELDS,
-            TerrainMode::Drawn => &DRAWN_FIELDS,
+            TerrainMode::Drawn | TerrainMode::Shaped => &DRAWN_FIELDS,
         }
     }
 
@@ -284,7 +284,7 @@ impl LocalSetup {
             SetupField::GreatBridge => self.settings.map.landform == Landform::Twins,
             SetupField::Caves | SetupField::Vegetation | SetupField::Vehicles => !underground,
             SetupField::Lava => underground || self.settings.map.caves != Caves::None,
-            SetupField::Seasons => self.settings.terrain == TerrainMode::Generated && !underground,
+            SetupField::Seasons => self.settings.terrain.is_natural() && !underground,
             _ => true,
         }
     }

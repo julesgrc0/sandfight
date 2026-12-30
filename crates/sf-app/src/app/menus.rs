@@ -114,7 +114,7 @@ impl App {
         let content = SetupContent {
             tab: self.setup.tab,
             lobby,
-            drawn: self.setup.settings.terrain == TerrainMode::Drawn,
+            drawn: self.setup.settings.terrain.is_handmade(),
             tabs: SetupTab::ALL.map(|tab| self.ui.text_width(tr(tab.label()), metrics.scale)),
             seats: self.setup.seats.len(),
         };

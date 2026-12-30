@@ -65,15 +65,29 @@ pub enum TerrainMode {
     #[default]
     Drawn,
     Generated,
+    Shaped,
 }
 
 impl TerrainMode {
-    pub const ALL: [TerrainMode; 2] = [TerrainMode::Generated, TerrainMode::Drawn];
+    pub const ALL: [TerrainMode; 3] = [
+        TerrainMode::Generated,
+        TerrainMode::Drawn,
+        TerrainMode::Shaped,
+    ];
+
+    pub fn is_handmade(self) -> bool {
+        matches!(self, TerrainMode::Drawn | TerrainMode::Shaped)
+    }
+
+    pub fn is_natural(self) -> bool {
+        matches!(self, TerrainMode::Generated | TerrainMode::Shaped)
+    }
 
     pub fn name_fr(self) -> &'static str {
         match self {
             TerrainMode::Drawn => "Dessiné",
             TerrainMode::Generated => "Généré",
+            TerrainMode::Shaped => "Forme de la carte",
         }
     }
 }
@@ -203,13 +217,22 @@ impl GameSettings {
         if ammo.iter().all(|&count| count == 0) {
             ammo = default_ammo();
         }
+        let map = match self.terrain {
+            TerrainMode::Shaped => MapOptions {
+                landform: Landform::Island,
+                great_bridge: false,
+                ..self.map
+            },
+            TerrainMode::Drawn | TerrainMode::Generated => self.map,
+        };
         GameSettings {
             map_size: self.map_size,
             terrain: self.terrain,
-            map: self.map,
-            seasons: match self.terrain {
-                TerrainMode::Generated if !self.is_underground() => self.seasons,
-                _ => SeasonMode::Off,
+            map,
+            seasons: if self.terrain.is_natural() && !self.is_underground() {
+                self.seasons
+            } else {
+                SeasonMode::Off
             },
             aim_guide: self.aim_guide,
             max_players: self.max_players.clamp(2, 8),
@@ -255,7 +278,7 @@ impl GameSettings {
     pub fn sea_margin(&self) -> i32 {
         match self.terrain {
             TerrainMode::Generated if self.is_underground() => CAVERN_MARGIN,
-            TerrainMode::Generated => SEA_MARGIN,
+            TerrainMode::Generated | TerrainMode::Shaped => SEA_MARGIN,
             TerrainMode::Drawn => 0,
         }
     }

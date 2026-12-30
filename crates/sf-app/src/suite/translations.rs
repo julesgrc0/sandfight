@@ -329,7 +329,7 @@ fn every_game_table_is_in_the_catalogue() {
     }
     texts.extend(WeaponCategory::ALL.map(WeaponCategory::name_fr));
     texts.extend(MapSize::ALL.map(MapSize::name_fr));
-    texts.extend([TerrainMode::Drawn, TerrainMode::Generated].map(TerrainMode::name_fr));
+    texts.extend(TerrainMode::ALL.map(TerrainMode::name_fr));
     texts.extend(AimGuide::ALL.map(AimGuide::name_fr));
     texts.extend(Material::ALL.map(|material| material.props().name_fr));
     texts.extend(sf_game::Season::ALL.map(sf_game::Season::name_fr));

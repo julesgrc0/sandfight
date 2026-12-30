@@ -156,7 +156,7 @@ fn opening(config: DuelConfig, seed: u64, terrain: TerrainMode) -> Game {
     };
     let (world, buried) = match terrain {
         TerrainMode::Generated => generate_scene(&settings, PLAYERS, seed),
-        TerrainMode::Drawn => {
+        TerrainMode::Drawn | TerrainMode::Shaped => {
             let zones: Vec<_> = (0..PLAYERS)
                 .map(|index| bot_zone_data(&settings, PLAYERS, index, seed ^ index as u64))
                 .collect();

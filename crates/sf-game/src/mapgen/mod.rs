@@ -21,7 +21,7 @@ mod walk;
 
 use crate::map_options::{Climate, Landform, LavaPools, MapOptions, Structures, Vegetation};
 use crate::scene::BridgePart;
-use crate::settings::{GameSettings, TerrainMode};
+use crate::settings::GameSettings;
 pub(crate) use cavern::WALL_REACH;
 pub use island::sea_level;
 use noise::fold_seed;
@@ -525,7 +525,7 @@ fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
 
 pub fn bridge_parts(settings: &GameSettings, world: &World, seed: u64) -> Vec<BridgePart> {
     let settings = settings.sanitized();
-    let bridged = settings.terrain == TerrainMode::Generated
+    let bridged = settings.terrain.is_natural()
         && settings.map.landform == Landform::Twins
         && settings.map.great_bridge;
     if !bridged {
