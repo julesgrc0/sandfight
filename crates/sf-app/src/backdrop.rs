@@ -418,6 +418,7 @@ impl Backdrop {
             wind: 0.0,
             planes: &home_plane_spots(&self.home),
             blasts: &blasts,
+            wakes: &[],
             view: (0.0, 0.0, width as f32, height as f32),
             look: look.sprites(),
             level,

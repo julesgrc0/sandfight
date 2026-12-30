@@ -1,4 +1,5 @@
 use super::*;
+use crate::cloud::Wake;
 
 pub(super) struct MatchRun {
     pub(super) mission: Option<MissionRun>,
@@ -11,6 +12,8 @@ pub(super) struct MatchRun {
     pub(super) grid: GridView,
     pub(super) scenery: Option<Scenery>,
     pub(super) weather: Weather,
+    pub(super) wakes: Vec<Wake>,
+    pub(super) wake_tick: u64,
     pub(super) camera: Camera,
     pub(super) brush: Brush,
     pub(super) material: Material,
@@ -134,6 +137,7 @@ impl MatchRun {
         .clear();
         self.director.reset();
         self.grid.invalidate();
+        self.wakes.clear();
         let Some(game) = self.source.as_ref().and_then(MatchSource::game) else {
             return;
         };
@@ -278,6 +282,8 @@ impl App {
             grid,
             scenery: None,
             weather: Weather::new(WeatherKind::of(self.launch_theme), now_ms),
+            wakes: Vec::new(),
+            wake_tick: 0,
             camera,
             brush,
             material,

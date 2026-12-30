@@ -131,6 +131,7 @@ impl TrialStage {
             round_summary: &mut self.round_summary,
             match_winner: &mut self.winner,
             blasts: &mut self.blasts,
+            wakes: &mut Vec::new(),
             audio: None,
             seats: &[],
             graphics,

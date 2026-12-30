@@ -1,4 +1,6 @@
 use super::*;
+use crate::cloud::{BULLET_WAKE_RADIUS, Wake, bullet_wake};
+use sf_game::Behavior;
 
 pub(in crate::app) struct EventSinks<'a> {
     pub(in crate::app) particles: &'a mut Particles,
@@ -10,6 +12,7 @@ pub(in crate::app) struct EventSinks<'a> {
     pub(in crate::app) round_summary: &'a mut Option<(u32, Option<u8>)>,
     pub(in crate::app) match_winner: &'a mut Option<u8>,
     pub(in crate::app) blasts: &'a mut Vec<(f32, f32)>,
+    pub(in crate::app) wakes: &'a mut Vec<Wake>,
     pub(in crate::app) audio: Option<&'a SoundBank>,
     pub(in crate::app) seats: &'a [Seat],
     pub(in crate::app) graphics: GraphicsSettings,
@@ -58,6 +61,11 @@ pub(in crate::app) fn apply_event(
             }
         }
         GameEvent::Beam { from, to, .. } => {
+            sinks.wakes.push(Wake {
+                from: (from.x as f32 + 0.5, from.y as f32 + 0.5),
+                to: (to.x as f32 + 0.5, to.y as f32 + 0.5),
+                radius: BULLET_WAKE_RADIUS,
+            });
             sinks.effects.beam((from.x, from.y), (to.x, to.y));
         }
         GameEvent::AtomicImpact { .. } => sinks.effects.flash(),
@@ -121,6 +129,16 @@ pub(in crate::app) fn apply_event(
         }
         GameEvent::WeaponFired { unit, weapon } => {
             sinks.tracker.mark_fired(unit, tick);
+            if weapon.behavior() == Behavior::Hitscan
+                && let Some(shooter) = game.units().get(usize::from(unit))
+            {
+                sinks.wakes.push(bullet_wake(
+                    game.world(),
+                    shooter.center(),
+                    shooter.facing,
+                    shooter.aim_degrees,
+                ));
+            }
             if weapon.spec().aiming.charges()
                 && let Some(shooter) = game.units().get(usize::from(unit))
             {

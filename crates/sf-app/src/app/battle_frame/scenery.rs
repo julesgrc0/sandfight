@@ -1,4 +1,5 @@
 use super::*;
+use crate::cloud::projectile_wakes;
 use crate::look::Look;
 
 pub(super) struct Terrain {
@@ -115,6 +116,10 @@ impl App {
                 WEATHER_GAME_DENSITY,
             );
         }
+        let mut wakes = std::mem::take(&mut run.wakes);
+        let played = game.tick().saturating_sub(run.wake_tick);
+        run.wake_tick = game.tick();
+        wakes.extend(projectile_wakes(game.projectiles(), played));
         let mut advance = || {
             let Some(scenery) = run.scenery.as_mut() else {
                 return;
@@ -130,6 +135,7 @@ impl App {
                     if interpolate { alpha } else { 0.0 },
                 ),
                 blasts,
+                wakes: &wakes,
                 view: (
                     view_origin.0 as f32,
                     view_origin.1 as f32,

@@ -111,6 +111,7 @@ impl App {
                 round_summary: &mut run.round_summary,
                 match_winner: &mut run.match_winner,
                 blasts: &mut blasts,
+                wakes: &mut run.wakes,
                 audio: self.audio.as_ref(),
                 seats: &run.seats,
                 graphics,

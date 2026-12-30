@@ -17,6 +17,7 @@ pub mod calendar;
 pub mod camera;
 pub mod camera_mode;
 pub mod chat_table;
+pub mod cloud;
 pub mod compact_plan;
 pub mod controls;
 pub mod cues;
