@@ -1,11 +1,11 @@
 use crate::building::{Building, Hunt, Kit, gust_at};
 use crate::path::line_walk;
 use crate::tuning::{
-    GIRDER_MAX_FLIGHT_TICKS, GIRDER_MIN_FLIGHT_TICKS, GIRDER_THROW_SPEED, GIRDER_UNFOLD_TICKS,
-    GRAVITY, GRENADE_RESTITUTION, HOMING_FREE_TICKS, HOMING_GUIDED_TICKS, HOMING_SPEED,
-    HOMING_TURN_DEGREES, INTERCEPT_SLOWDOWN, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED,
-    PROJECTILE_MAX_TICKS, REST_SPEED, SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED,
-    STAIRS_UNFOLD_TICKS, WIND_ACCEL_PER_UNIT, WIND_MACHINE_SHOVE,
+    CRUISE_ALTITUDE_PERCENT, CRUISE_SPEED, GIRDER_MAX_FLIGHT_TICKS, GIRDER_MIN_FLIGHT_TICKS,
+    GIRDER_THROW_SPEED, GIRDER_UNFOLD_TICKS, GRAVITY, GRENADE_RESTITUTION, HOMING_FREE_TICKS,
+    HOMING_GUIDED_TICKS, HOMING_SPEED, HOMING_TURN_DEGREES, INTERCEPT_SLOWDOWN, OWNER_GRACE_TICKS,
+    PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS, REST_SPEED, SHARD_GRACE_TICKS, SHELL_GRAVITY,
+    SHELL_SPEED, STAIRS_UNFOLD_TICKS, WIND_ACCEL_PER_UNIT, WIND_MACHINE_SHOVE,
 };
 use crate::unit::Unit;
 use crate::vehicle::Vehicle;
@@ -34,6 +34,7 @@ pub enum Load {
     Shard,
     Shell,
     Bullet,
+    Cruise(u8),
     Banana,
     Girder(GirderLean),
     Kit(Kit),
@@ -221,11 +222,15 @@ pub(crate) fn step_projectile_among(
     let stride = if projectile.hunted.is_some() {
         projectile.vel.scale(Fx::from_ratio(1, INTERCEPT_SLOWDOWN))
     } else {
-        fly(projectile, wind);
-        blow(
-            projectile,
-            gust_at(buildings, world, projectile.pos.floor()),
-        );
+        if matches!(projectile.load, Load::Cruise(_)) {
+            cruise(projectile, world.height());
+        } else {
+            fly(projectile, wind);
+            blow(
+                projectile,
+                gust_at(buildings, world, projectile.pos.floor()),
+            );
+        }
         projectile.vel
     };
     let start = projectile.pos.floor();
@@ -257,7 +262,32 @@ pub(crate) fn step_projectile_among(
         last = cell;
     }
     projectile.pos += stride;
-    ProjectileStep::Flying
+    arrival(projectile).map_or(ProjectileStep::Flying, ProjectileStep::Impact)
+}
+
+fn cruise(projectile: &mut Projectile, height: i32) {
+    let Some(target) = projectile.homing else {
+        return;
+    };
+    let ceiling = (height * CRUISE_ALTITUDE_PERCENT / 100).min(target.y);
+    let at = projectile.pos.floor();
+    let climbing = projectile.vel.y < Fx::ZERO && at.y > ceiling;
+    let plunging = projectile.vel.y > Fx::ZERO;
+    let (x, y) = if climbing {
+        (0, -(at.y - ceiling).min(CRUISE_SPEED))
+    } else if !plunging && at.x != target.x {
+        ((target.x - at.x).clamp(-CRUISE_SPEED, CRUISE_SPEED), 0)
+    } else {
+        (0, (target.y - at.y).clamp(1, CRUISE_SPEED))
+    };
+    projectile.vel = FxVec2::from_ints(x, y);
+}
+
+fn arrival(projectile: &Projectile) -> Option<IVec2> {
+    let target = projectile.homing?;
+    let plunging = projectile.vel.y > Fx::ZERO;
+    (matches!(projectile.load, Load::Cruise(_)) && plunging && projectile.pos.floor().y >= target.y)
+        .then_some(target)
 }
 
 fn is_harmless(projectile: &Projectile) -> bool {
@@ -388,7 +418,9 @@ fn hits_vehicle(
         let rect = vehicle.rect();
         let launched_from = vehicle.driver == Some(projectile.owner)
             || owner.is_some_and(|unit| !unit.rect().intersect(&rect).is_empty());
-        let own_fire = projectile.load == Load::Bullet && vehicle.driver == Some(projectile.owner);
+        let own_fire = (projectile.load == Load::Bullet
+            && vehicle.driver == Some(projectile.owner))
+            || projectile.load == Load::Cruise(vehicle.id);
         rect.contains(cell.x, cell.y) && !own_fire && !(fresh && launched_from)
     })
 }

@@ -1,12 +1,17 @@
-use super::submarine::berths;
+use super::submarine::{berths, submerged};
 use super::{VehicleKind, VehicleMotion};
+use crate::bot::{Bot, BotLevel};
+use crate::building::BuildingKind;
+use crate::event::GameEvent;
 use crate::flyover::Cargo;
 use crate::game::{Game, Phase};
-use crate::input::{Buttons, TickInput};
+use crate::input::{Buttons, Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, MapSize};
 use crate::tuning::{
-    SUBMARINE_DRAFT, SUBMARINE_HP, SUBMARINE_MISSILES, SUBMARINE_WIDTH, UNIT_HEIGHT, UNIT_WIDTH,
+    CRUISE_RADIUS, SUBMARINE_DRAFT, SUBMARINE_FUSE_TICKS, SUBMARINE_HP, SUBMARINE_MISSILES,
+    SUBMARINE_WIDTH, UNIT_HEIGHT, UNIT_WIDTH,
 };
+use crate::unit::Facing;
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
 
@@ -240,5 +245,285 @@ fn a_pilot_boards_from_the_shore_and_steps_back_onto_it() {
         );
     } else {
         assert_eq!(game.vehicles[sub].motion, VehicleMotion::Flying);
+    }
+}
+
+const RADAR: IVec2 = IVec2 { x: 420, y: 199 };
+
+fn manned() -> (Game, u8) {
+    let mut game = pool([92, 472]);
+    let sub = launch(&mut game, 100, 190);
+    game.active_unit = Some(0);
+    game.shot_fired = false;
+    game.boarded = false;
+    game.step(&held(Buttons::BACKFLIP));
+    run(&mut game, 1);
+    assert_eq!(game.vehicles[sub].motion, VehicleMotion::Flying);
+    game.drain_events();
+    let id = game.vehicles[sub].id;
+    (game, id)
+}
+
+fn launch_at(game: &mut Game, target: IVec2) {
+    game.step(&TickInput {
+        buttons: Buttons::empty(),
+        commands: vec![Command::SetTarget(target)],
+    });
+    game.step(&held(Buttons::FIRE));
+    run(game, 1);
+}
+
+fn follow(game: &mut Game) -> Vec<GameEvent> {
+    let mut events = game.drain_events();
+    for _ in 0..1000 {
+        if !game.missile_under_way(game.vehicles[0].id) {
+            return events;
+        }
+        run(game, 1);
+        events.extend(game.drain_events());
+    }
+    panic!("the missile never landed");
+}
+
+fn blasts(events: &[GameEvent]) -> Vec<IVec2> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::Explosion { x, y, radius } if radius == CRUISE_RADIUS => {
+                Some(IVec2 { x, y })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_missile_lands_on_its_target_even_behind_a_mountain() {
+    let (mut game, _) = manned();
+    fill(
+        &mut game.world,
+        IRect::new(300, 60, 340, FLOOR - 1),
+        Material::Rock,
+    );
+    let targets = (0..14)
+        .map(|index| IVec2 {
+            x: 383 + index * 6,
+            y: 199,
+        })
+        .chain((0..6).map(|index| IVec2 {
+            x: 6 + index * 10,
+            y: 199,
+        }));
+    for target in targets {
+        let mut shot = game.clone();
+        launch_at(&mut shot, target);
+        let hits = blasts(&follow(&mut shot));
+        assert_eq!(hits.len(), 1, "{target:?}");
+        let off = (hits[0].x - target.x)
+            .abs()
+            .max((hits[0].y - target.y).abs());
+        assert!(off <= 2, "{target:?} {:?}", hits[0]);
+    }
+}
+
+#[test]
+fn only_one_missile_flies_at_a_time_and_there_are_three() {
+    let (mut game, id) = manned();
+    launch_at(&mut game, RADAR);
+    launch_at(&mut game, RADAR);
+    assert_eq!(game.projectiles.len(), 1);
+    assert_eq!(game.vehicles[0].rounds, 2);
+    follow(&mut game);
+    launch_at(&mut game, RADAR);
+    follow(&mut game);
+    game.step(&held(Buttons::BACKFLIP));
+    for _ in 0..2000 {
+        if game.phase == Phase::Action && game.active_unit == Some(0) {
+            break;
+        }
+        run(&mut game, 1);
+        if game.phase == Phase::Action && game.active_unit != Some(0) {
+            game.enter_resolve();
+        }
+    }
+    assert_eq!(game.vehicles[0].motion, VehicleMotion::Grounded);
+    assert_eq!(game.vehicles[0].rounds, 1);
+    game.step(&held(Buttons::UP));
+    launch_at(&mut game, IVec2 { x: 460, y: 199 });
+    assert_eq!(game.vehicles[0].rounds, 0);
+    follow(&mut game);
+    launch_at(&mut game, RADAR);
+    assert!(!game.missile_under_way(id));
+}
+
+fn spent() -> (Game, u8) {
+    let (mut game, id) = manned();
+    game.vehicles[0].rounds = 1;
+    launch_at(&mut game, IVec2 { x: 460, y: 199 });
+    let events = follow(&mut game);
+    assert!(events.contains(&GameEvent::SelfDestructArmed { vehicle: id }));
+    (game, id)
+}
+
+fn until_destroyed(game: &mut Game) -> (u32, Vec<GameEvent>) {
+    let mut events = Vec::new();
+    for tick in 1..=SUBMARINE_FUSE_TICKS + 100 {
+        run(game, 1);
+        events.extend(game.drain_events());
+        if game.vehicles.is_empty() {
+            return (tick, events);
+        }
+    }
+    panic!("it never blew up");
+}
+
+#[test]
+fn it_destroys_itself_thirty_seconds_after_the_last_missile() {
+    let (mut game, id) = spent();
+    let left = game.vehicles[0].clock;
+    let turns = game.turns_played;
+    let health = game.units[0].hp;
+    let (ticks, events) = until_destroyed(&mut game);
+    assert_eq!(left, SUBMARINE_FUSE_TICKS);
+    assert_eq!(ticks, SUBMARINE_FUSE_TICKS);
+    assert!(game.turns_played > turns);
+    assert!(events.iter().any(
+        |event| matches!(event, GameEvent::UnitEjected { vehicle, unit: 0 } if *vehicle == id)
+    ));
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, GameEvent::Explosion { radius: 18, .. }))
+    );
+    assert!(game.units[0].hp < health);
+}
+
+#[test]
+fn an_intercepted_missile_still_arms_the_fuse() {
+    let (mut game, id) = manned();
+    game.add_building(
+        BuildingKind::Interceptor,
+        1,
+        IVec2 { x: 400, y: 187 },
+        Facing::Left,
+    )
+    .expect("tower");
+    game.buildings[0].grounded = true;
+    game.vehicles[0].rounds = 1;
+    launch_at(&mut game, RADAR);
+    let events = follow(&mut game);
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, GameEvent::Intercepted { .. }))
+    );
+    assert!(blasts(&events).is_empty());
+    run(&mut game, 1);
+    assert!(game.vehicles[0].clock > 0, "{id}");
+}
+
+#[test]
+fn a_dive_never_leaves_the_water() {
+    let (game, _) = manned();
+    for buttons in [
+        Buttons::UP,
+        Buttons::LEFT,
+        Buttons::RIGHT,
+        Buttons::DOWN,
+        Buttons::UP | Buttons::LEFT,
+        Buttons::DOWN | Buttons::RIGHT,
+    ] {
+        let mut dive = game.clone();
+        for _ in 0..600 {
+            dive.step(&held(buttons));
+            let rect = dive.vehicles[0].rect();
+            dive.world.clear_bodies();
+            assert!(submerged(&dive.world, rect), "{buttons:?} {rect:?}");
+            assert!(!dive.world.rect_blocked(rect), "{buttons:?} {rect:?}");
+        }
+    }
+}
+
+#[test]
+fn it_surfaces_when_the_dive_is_over() {
+    let (mut game, _) = manned();
+    for _ in 0..90 {
+        game.step(&held(Buttons::DOWN | Buttons::RIGHT));
+    }
+    assert!(game.vehicles[0].rect().max_y > SURFACE + 20);
+    game.step(&held(Buttons::BACKFLIP));
+    run(&mut game, 200);
+    assert_eq!(game.vehicles[0].motion, VehicleMotion::Grounded);
+    assert_eq!(game.vehicles[0].rect().max_y, SURFACE + 7);
+}
+
+#[test]
+fn saves_and_replays_keep_a_dive_a_missile_and_a_fuse() {
+    let (diving, _) = manned();
+    let mut flying = diving.clone();
+    launch_at(&mut flying, RADAR);
+    let (armed, _) = spent();
+    for mut game in [diving, flying, armed] {
+        let mut loaded = Game::load(&game.save()).expect("save");
+        assert_eq!(loaded.checksum(), game.checksum());
+        run(&mut game, 300);
+        run(&mut loaded, 300);
+        assert_eq!(loaded.checksum(), game.checksum());
+    }
+}
+
+#[test]
+fn a_bot_fires_its_three_missiles_and_steps_ashore() {
+    let mut game = pool([92, 440]);
+    launch(&mut game, 100, 190);
+    fill(
+        &mut game.world,
+        IRect::new(300, 100, 340, FLOOR - 1),
+        Material::Rock,
+    );
+    let mut bot = Bot::new(0, BotLevel::Fort, 3);
+    game.units[1].hp = 10_000;
+    game.units[0].hp = 10_000;
+    let (mut fired, mut left) = (0, false);
+    for _ in 0..12_000 {
+        let input = if game.active_player == Some(0) {
+            bot.input(&game)
+        } else {
+            if game.phase == Phase::Action {
+                game.enter_resolve();
+            }
+            TickInput::default()
+        };
+        game.step(&input);
+        for event in game.drain_events() {
+            fired += u32::from(matches!(event, GameEvent::VehicleFired { .. }));
+            left |= matches!(event, GameEvent::VehicleLeft { .. });
+        }
+        if left {
+            break;
+        }
+    }
+    assert_eq!(fired, 3);
+    assert!(left, "{:?}", game.vehicles);
+    assert!(game.units[0].alive);
+}
+
+#[test]
+fn a_broken_submarine_save_is_refused() {
+    let mut game = pool([40, 420]);
+    launch(&mut game, 200, 190);
+    let breaks: [fn(&mut Game); 4] = [
+        |game| game.vehicles[0].rounds = SUBMARINE_MISSILES + 1,
+        |game| game.vehicles[0].clock = 5,
+        |game| {
+            game.vehicles[0].rounds = 0;
+            game.vehicles[0].clock = SUBMARINE_FUSE_TICKS + 1;
+        },
+        |game| game.vehicles[0].hp = SUBMARINE_HP + 1,
+    ];
+    for (index, broken) in breaks.iter().enumerate() {
+        let mut copy = game.clone();
+        broken(&mut copy);
+        assert!(Game::load(&copy.save()).is_err(), "{index}");
     }
 }

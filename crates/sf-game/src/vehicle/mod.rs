@@ -1,5 +1,5 @@
 mod helicopter;
-mod submarine;
+pub(crate) mod submarine;
 #[cfg(test)]
 mod submarine_tests;
 pub(crate) mod tank;
@@ -13,9 +13,10 @@ use crate::input::Buttons;
 use crate::tuning::{
     BARREL_LENGTH, BULLET_TICKS, EJECT_VELOCITY, GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT,
     HELICOPTER_ROUNDS, HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES,
-    PARACHUTE_FALL_SPEED, SUBMARINE_HEIGHT, SUBMARINE_HP, SUBMARINE_MISSILES, SUBMARINE_WATERLINE,
-    SUBMARINE_WIDTH, TANK_AIM_MAX, TANK_AIM_MIN, TANK_FINE_TICKS, TANK_HEIGHT, TANK_TICKS_PER_CELL,
-    TANK_WIDTH, TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS,
+    PARACHUTE_FALL_SPEED, SUBMARINE_BLAST_DAMAGE, SUBMARINE_BLAST_RADIUS, SUBMARINE_FUSE_TICKS,
+    SUBMARINE_HEIGHT, SUBMARINE_HP, SUBMARINE_MISSILES, SUBMARINE_WATERLINE, SUBMARINE_WIDTH,
+    TANK_AIM_MAX, TANK_AIM_MIN, TANK_FINE_TICKS, TANK_HEIGHT, TANK_TICKS_PER_CELL, TANK_WIDTH,
+    TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS,
     VEHICLE_DROWN_DAMAGE, VEHICLE_HP, VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES,
     WRECK_DAMAGE, WRECK_KNOCKBACK, WRECK_RADIUS,
 };
@@ -151,7 +152,7 @@ pub(crate) fn obstructed(world: &World, rect: IRect, kind: VehicleKind) -> bool 
     }
 }
 
-fn afloat(world: &World, row: IRect) -> bool {
+pub(super) fn afloat(world: &World, row: IRect) -> bool {
     half_filled(world, row, |material| material == Material::Water)
 }
 
@@ -165,11 +166,11 @@ pub(crate) fn supported(world: &World, rect: IRect, kind: VehicleKind) -> bool {
             .is_some_and(|draught| afloat(world, hull_row(rect, row - draught)))
 }
 
-fn hull_row(rect: IRect, row: i32) -> IRect {
+pub(super) fn hull_row(rect: IRect, row: i32) -> IRect {
     IRect::new(rect.min_x, row, rect.max_x, row)
 }
 
-fn bobs_up(world: &World, rect: IRect, kind: VehicleKind) -> bool {
+pub(super) fn bobs_up(world: &World, rect: IRect, kind: VehicleKind) -> bool {
     let ceiling = hull_row(rect, rect.min_y - 1);
     let capped = kind == VehicleKind::Submarine && obstructed(world, ceiling, kind);
     rect.min_y > 0
@@ -367,7 +368,10 @@ impl Game {
             vehicle: target,
             unit: id,
         });
-        if self.vehicles[vehicle].kind == VehicleKind::Helicopter {
+        if self.vehicles[vehicle].kind == VehicleKind::Submarine {
+            self.target = None;
+        }
+        if self.vehicles[vehicle].kind != VehicleKind::Tank {
             self.take_off(vehicle);
         }
         true
@@ -551,8 +555,11 @@ impl Game {
         self.release_dead_drivers();
         for index in 0..self.vehicles.len() {
             let from = self.vehicles[index].pos.floor();
+            let diver = self.vehicles[index].kind == VehicleKind::Submarine;
             match self.vehicles[index].motion {
+                VehicleMotion::Landing if diver => self.surface_submarine(index),
                 VehicleMotion::Landing => self.land(index),
+                VehicleMotion::Flying if diver => self.steer_submarine(index, buttons),
                 VehicleMotion::Flying => {
                     self.vehicles[index].fall(&self.world);
                     self.fly(index, buttons);
@@ -718,18 +725,17 @@ impl Game {
             self.abort_flight(index);
             let vehicle = self.vehicles.remove(index);
             let center = vehicle.center();
+            let (radius, damage) = if self.scuttled(&vehicle) {
+                (SUBMARINE_BLAST_RADIUS, SUBMARINE_BLAST_DAMAGE)
+            } else {
+                (WRECK_RADIUS, WRECK_DAMAGE)
+            };
             self.events.push(GameEvent::VehicleDestroyed {
                 vehicle: vehicle.id,
                 x: center.x,
                 y: center.y,
             });
-            self.explode_at(
-                center,
-                WRECK_RADIUS,
-                WRECK_DAMAGE,
-                WRECK_KNOCKBACK,
-                self.active_unit,
-            );
+            self.explode_at(center, radius, damage, WRECK_KNOCKBACK, self.active_unit);
             self.drop_doomed();
         }
     }
@@ -799,10 +805,9 @@ impl Game {
                     && vehicle.aim_held == 0
             }
             VehicleKind::Submarine => {
-                !matches!(
-                    vehicle.motion,
-                    VehicleMotion::Flying | VehicleMotion::Landing
-                ) && vehicle.clock == 0
+                (vehicle.motion != VehicleMotion::Flying || vehicle.driver.is_some())
+                    && vehicle.clock <= SUBMARINE_FUSE_TICKS
+                    && (vehicle.clock == 0 || vehicle.rounds == 0)
                     && vehicle.rounds <= SUBMARINE_MISSILES
                     && vehicle.aim_held == 0
             }

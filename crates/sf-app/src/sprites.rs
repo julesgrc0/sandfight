@@ -266,6 +266,7 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         Load::Bullet => return SpriteId::ProjBullet,
         Load::Banana => return SpriteId::ProjBanana,
         Load::Girder(_) | Load::Kit(_) => return SpriteId::ProjGirder,
+        Load::Cruise(_) => return SpriteId::ProjHomingMissile,
         Load::Weapon => {}
     }
     match weapon {
@@ -291,7 +292,7 @@ enum Nose {
 
 fn nose(projectile: &Projectile) -> Option<Nose> {
     match (projectile.load, projectile.weapon) {
-        (Load::Shell, _) => Some(Nose::Right),
+        (Load::Shell | Load::Cruise(_), _) => Some(Nose::Right),
         (Load::Weapon, WeaponKind::Rocket | WeaponKind::HomingMissile) => Some(Nose::Right),
         (Load::Weapon, WeaponKind::Airstrike) => Some(Nose::Down),
         _ => None,

@@ -135,6 +135,7 @@ pub fn muzzle_toward(from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
 pub fn trail_of(weapon: WeaponKind, load: Load) -> Trail {
     match load {
         Load::Shell => return Trail::Bomb,
+        Load::Cruise(_) => return Trail::Rocket,
         Load::Shard | Load::Bullet | Load::Banana | Load::Girder(_) | Load::Kit(_) => {
             return Trail::None;
         }
