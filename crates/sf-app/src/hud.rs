@@ -3,7 +3,7 @@ use crate::stack_text::StackText;
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
 use sf_assets::Icon;
 use sf_game::{
-    Aiming, Game, GameSettings, HELICOPTER_ROUNDS, Phase, Unit, VehicleKind, WIND_MAX,
+    Aiming, Behavior, Game, GameSettings, HELICOPTER_ROUNDS, Phase, Unit, VehicleKind, WIND_MAX,
     WeaponCategory, WeaponKind,
 };
 use sf_lang::{fill, tr};
@@ -463,6 +463,11 @@ pub fn ammo_label(ammo: i8) -> HudText {
     StackText::filled(tr("Munitions : {0}"), &[&AmmoLabel(ammo)])
 }
 
+pub fn clip_label(weapon: WeaponKind, shots_left: u8) -> Option<HudText> {
+    (weapon.behavior() == Behavior::Burst)
+        .then(|| StackText::filled(tr("Balles : {0}"), &[&shots_left]))
+}
+
 pub fn power_label(percent: u32) -> HudText {
     StackText::filled(tr("Puissance : {0} %"), &[&percent])
 }
@@ -882,6 +887,14 @@ mod tests {
         assert_eq!(wind_bar(max * 3.0, &gauge).w, 40);
         assert_eq!(wind_bar(max / 4.0, &gauge).w, 10);
         assert_eq!((right.y, right.h), (4, 12));
+    }
+
+    #[test]
+    fn only_an_automatic_weapon_counts_its_clip() {
+        let left = clip_label(WeaponKind::MachineGun, 27).expect("clip");
+        assert_eq!(left.as_str(), "Balles : 27");
+        assert!(clip_label(WeaponKind::Rifle, 1).is_none());
+        assert!(clip_label(WeaponKind::Rocket, 1).is_none());
     }
 
     #[test]

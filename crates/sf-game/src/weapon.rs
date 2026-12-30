@@ -397,9 +397,9 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         "Mitraillette",
         Aiming::Angle,
         false,
-        1,
+        40,
         3,
-        (1, 6, Fx::HALF),
+        (1, 2, Fx::from_ratio(1, 4)),
         false,
     ),
     spec(

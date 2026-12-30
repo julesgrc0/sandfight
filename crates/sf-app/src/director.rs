@@ -3,7 +3,7 @@ use crate::framing::Framing;
 use crate::hud::hud_layout_for;
 use crate::layout::ui_scale;
 use sf_core::{IRect, IVec2};
-use sf_game::{Game, GameEvent, Motion, Unit};
+use sf_game::{Behavior, Game, GameEvent, Motion, Phase, Unit};
 
 const DAMAGE_SECONDS: f32 = 1.6;
 const WALKED_CELLS: i32 = 2;
@@ -32,6 +32,7 @@ struct Trail {
 #[derive(Default)]
 struct Shot {
     shooter: u8,
+    burst: bool,
     moved: bool,
     impacts: Vec<Impact>,
     victims: Vec<u8>,
@@ -95,6 +96,14 @@ impl Shot {
     }
 }
 
+fn burst_under_way(game: &Game) -> bool {
+    let spec = game.selected_weapon().spec();
+    game.phase() == Phase::Action
+        && game.selected_weapon().behavior() == Behavior::Burst
+        && game.shots_left() > 0
+        && game.shots_left() < spec.shots
+}
+
 fn square(at: IVec2, radius: i32) -> IRect {
     IRect {
         min_x: at.x - radius,
@@ -134,19 +143,28 @@ impl Director {
             .enumerate()
             .rev()
             .find_map(|(index, event)| match *event {
-                GameEvent::WeaponFired { unit, .. } => Some((index, unit)),
+                GameEvent::WeaponFired { unit, weapon } => Some((index, unit, weapon)),
                 _ => None,
             });
-        if let Some((_, shooter)) = fired {
-            self.shot = Some(Shot {
-                shooter,
-                ..Shot::default()
-            });
+        if let Some((_, shooter, weapon)) = fired {
+            let burst = weapon.behavior() == Behavior::Burst;
+            let goes_on = burst
+                && self
+                    .shot
+                    .as_ref()
+                    .is_some_and(|shot| shot.burst && shot.shooter == shooter);
+            if !goes_on {
+                self.shot = Some(Shot {
+                    shooter,
+                    burst,
+                    ..Shot::default()
+                });
+            }
         }
         let Some(shot) = self.shot.as_mut() else {
             return;
         };
-        let after_shot = fired.map_or(0, |(index, _)| index + 1);
+        let after_shot = fired.map_or(0, |(index, _, _)| index + 1);
         for (index, event) in events.iter().enumerate() {
             match *event {
                 GameEvent::UnitJumped { unit } if unit == shot.shooter && index >= after_shot => {
@@ -158,6 +176,10 @@ impl Director {
     }
 
     pub fn update(&mut self, game: &Game, dt: f32) {
+        if burst_under_way(game) {
+            self.stage = Stage::Player;
+            return;
+        }
         if shot_in_flight(game) {
             self.stage = Stage::Shot;
             if let Some(shot) = self.shot.as_mut() {
@@ -483,6 +505,30 @@ mod tests {
             rig.director.shot.as_ref().expect("shot").impacts.len(),
             blasts.len()
         );
+    }
+
+    #[test]
+    fn a_burst_under_way_keeps_the_camera_on_the_gunner() {
+        let mut rig = Rig::new();
+        rig.command(Command::SelectWeapon(WeaponKind::MachineGun));
+        let mut blasts = 0;
+        for _ in 0..80 {
+            rig.events.clear();
+            rig.hold(Buttons::FIRE, 1);
+            blasts += rig
+                .events
+                .iter()
+                .filter(|event| matches!(event, GameEvent::Explosion { .. }))
+                .count();
+            assert_eq!(rig.director.stage(), Stage::Player);
+        }
+        assert!(blasts > 1);
+        assert_eq!(
+            rig.director.shot.as_ref().expect("shot").impacts.len(),
+            blasts
+        );
+        rig.hold(Buttons::FIRE, 90);
+        assert_eq!(rig.director.stage(), Stage::Damage);
     }
 
     #[test]

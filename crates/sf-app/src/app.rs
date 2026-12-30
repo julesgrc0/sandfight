@@ -14,7 +14,7 @@ use crate::camera::{Camera, PanMotion};
 use crate::camera_mode::{CameraIntent, PointerGesture, Tracking, TurnFacts};
 use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
-use crate::cues::{VehicleHum, cues_for_tick, match_end_cue, timer_cue};
+use crate::cues::{GunRattle, VehicleHum, cues_for_tick, match_end_cue, timer_cue};
 use crate::dev::DEV_TOOLS;
 use crate::dev::brain_input::BrainEvent;
 use crate::dev::chat_view::ChatEvent;

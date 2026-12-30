@@ -254,7 +254,7 @@ fn a_bat_swing_sends_the_target_into_the_lava() {
 #[test]
 fn a_burst_riddles_the_target() {
     let mut pupil = Pupil::facing(WeaponKind::MachineGun);
-    pupil.fire();
+    pupil.hold(Buttons::FIRE, 160);
     pupil.wins();
 }
 

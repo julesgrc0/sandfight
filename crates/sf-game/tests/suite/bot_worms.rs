@@ -137,7 +137,8 @@ fn play(game: &mut Game, level: BotLevel) -> Played {
 fn assert_plays(mut game: Game, level: BotLevel, weapon: WeaponKind) -> Played {
     assert_eq!(chosen(&game, level), Some(weapon), "{level:?}");
     let played = play(&mut game, level);
-    assert_eq!(played.fired, [weapon], "{level:?}");
+    let shots = usize::from(weapon.spec().shots);
+    assert_eq!(played.fired, vec![weapon; shots], "{level:?}");
     assert_eq!(played.own_loss, 0, "{level:?} {weapon:?}");
     played
 }
@@ -196,15 +197,42 @@ fn a_machine_gun_fires_up_close() {
 }
 
 #[test]
-fn a_machine_gun_holds_its_fire_behind_a_teammate() {
+fn a_bot_holds_the_trigger_until_the_clip_is_empty() {
     for level in SKILLED {
-        let game = crowded(
-            &flat_map(),
-            WeaponKind::MachineGun,
-            SHOOTER_X + 20,
-            SHOOTER_X + 34,
-        );
-        assert_abstains(&game, level, WeaponKind::MachineGun);
+        let mut game = duel(&flat_map(), WeaponKind::MachineGun, SHOOTER_X + 40);
+        let mut bots = bots_of(&[level, level], SEED);
+        let mut pressed = Vec::new();
+        for _ in 0..4_000 {
+            if game.phase() != Phase::Action {
+                break;
+            }
+            let input = bot_input(&mut bots, &game);
+            if game.selected_weapon() == WeaponKind::MachineGun && game.shots_left() < 40 {
+                pressed.push(input.buttons.contains(Buttons::FIRE));
+            }
+            game.step(&input);
+        }
+        assert_eq!(game.shots_left(), 0, "{level:?}");
+        assert!(pressed.len() >= 150, "{level:?} {}", pressed.len());
+        assert!(pressed.iter().all(|&held| held), "{level:?}");
+    }
+}
+
+#[test]
+fn a_machine_gun_holds_its_fire_behind_a_teammate() {
+    const MATE_X: i32 = SHOOTER_X + 20;
+    for level in SKILLED {
+        let game = crowded(&flat_map(), WeaponKind::MachineGun, MATE_X, SHOOTER_X + 34);
+        let plan = Bot::new(active_player(&game), level, SEED)
+            .with_personality(Personality::Artilleur)
+            .plan_turn(&game)
+            .expect("plan");
+        let fires = plan
+            .shot
+            .is_some_and(|shot| shot.weapon == WeaponKind::MachineGun);
+        assert!(!fires || plan.destination.x > MATE_X, "{level:?} {plan:?}");
+        let mut played = game.clone();
+        assert_eq!(play(&mut played, level).own_loss, 0, "{level:?}");
     }
 }
 

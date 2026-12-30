@@ -1,6 +1,7 @@
 use crate::setup::Seat;
 use sf_assets::Sfx;
 use sf_core::IVec2;
+use sf_game::tuning::BURST_INTERVAL_TICKS;
 use sf_game::{
     FlyoverKind, Game, GameEvent, Phase, Vehicle, VehicleKind, VehicleMotion, WeaponKind,
 };
@@ -149,6 +150,19 @@ impl VehicleHum {
         if airborne && beat(&mut self.rotor_at, tick, ROTOR_TICKS) {
             cues.push(Sfx::Rotor);
         }
+        cues
+    }
+}
+
+#[derive(Default)]
+pub struct GunRattle {
+    next: u64,
+}
+
+impl GunRattle {
+    pub fn spaced(&mut self, mut cues: Vec<Sfx>, tick: u64) -> Vec<Sfx> {
+        let period = u64::from(BURST_INTERVAL_TICKS);
+        cues.retain(|&cue| cue != Sfx::MachineGun || beat(&mut self.next, tick, period));
         cues
     }
 }
@@ -336,6 +350,18 @@ mod tests {
     fn other_events_are_silent() {
         assert_eq!(cue_for(&GameEvent::PhaseChanged(Phase::Action)), None);
         assert_eq!(cue_for(&GameEvent::ProjectileLost), None);
+    }
+
+    #[test]
+    fn a_gun_is_heard_at_most_once_every_four_ticks() {
+        let mut rattle = GunRattle::default();
+        let shot = || vec![Sfx::MachineGun, Sfx::ExplosionSmall];
+        let heard: Vec<u64> = (100..112)
+            .filter(|&tick| rattle.spaced(shot(), tick).contains(&Sfx::MachineGun))
+            .collect();
+        assert_eq!(heard, [100, 104, 108]);
+        assert_eq!(rattle.spaced(shot(), 109), [Sfx::ExplosionSmall]);
+        assert_eq!(rattle.spaced(shot(), 20), shot());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{IRect, IVec2};
-use sf_game::tuning::{BURST_FAN_TENTHS, MAX_HP, RIFLE_RANGE};
+use sf_game::tuning::{MAX_HP, RIFLE_RANGE};
 use sf_game::{
     Behavior, Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
     TickInput, VehicleKind, WeaponKind, teleport_rect, wall_preview,
@@ -543,9 +543,12 @@ fn every_bullet_of_a_burst_is_traced() {
     settings.ammo[WeaponKind::MachineGun.index()] = 1;
     let mut game = action_game(settings);
     select(&mut game, WeaponKind::MachineGun);
-    game.step(&held(Buttons::FIRE));
-    let shots = traced(&game.drain_events());
-    assert_eq!(shots.len(), BURST_FAN_TENTHS.len());
+    let mut shots = Vec::new();
+    for _ in 0..160 {
+        game.step(&held(Buttons::FIRE));
+        shots.extend(traced(&game.drain_events()));
+    }
+    assert_eq!(shots.len(), 40);
     assert!(
         shots
             .iter()

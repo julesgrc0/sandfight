@@ -822,6 +822,24 @@ mod tests {
     }
 
     #[test]
+    fn a_trigger_held_on_keys_or_virtual_buttons_empties_the_machine_gun() {
+        for frame in [held(&[Key::Space]), virtual_held(&[Action::Fire])] {
+            let mut game = game_in_action();
+            game.step(&TickInput {
+                commands: vec![Command::SelectWeapon(WeaponKind::MachineGun)],
+                ..TickInput::default()
+            });
+            let mut controls = controls_for(&game);
+            controls.input(&FrameInput::default(), None, &game);
+            for _ in 0..160 {
+                let input = controls.input(&frame, None, &game);
+                game.step(&input);
+            }
+            assert_eq!(game.shots_left(), 0);
+        }
+    }
+
+    #[test]
     fn virtual_pressed_actions_set_fuse_and_toggle_menu() {
         let game = game_in_action();
         let mut controls = controls_for(&game);

@@ -15,7 +15,7 @@ use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 14;
+const SAVE_VERSION: u8 = 15;
 const HEALTH_CRATE_CODE: u8 = 255;
 const GIRDER_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + GIRDER_UNFOLD_TICKS;
 pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;

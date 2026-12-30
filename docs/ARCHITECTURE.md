@@ -98,7 +98,7 @@ sequenceDiagram
 
 ## Déroulé d'une partie
 
-`Game::step(&TickInput)` tourne à 60 ticks par seconde ; seule l'intention du joueur actif entre dans `TickInput`. `SAVE_VERSION` vaut 14.
+`Game::step(&TickInput)` tourne à 60 ticks par seconde ; seule l'intention du joueur actif entre dans `TickInput`. `SAVE_VERSION` vaut 15.
 
 ```mermaid
 stateDiagram-v2
@@ -359,7 +359,7 @@ stateDiagram-v2
 - Prévision (`bot_forecast.rs`) : tir et retraite joués sur une copie, par tranches ; un tir refusé est banni, 4 replanifications au plus.
 - Niveaux : Moyen et Fort ne creusent pas pour se cacher quand ils sont repérés, cèdent peu au caprice et préfèrent le cocktail de lave ; Moyen décote les tirs que sa propre erreur ferait manquer ; tous deux passent leur tour quand le feu va les achever. Faible n'a rien de cela.
 - Un changement de comportement écrit dans le code passe par un champ de `Tuning`, dont l'ancienne valeur est dans `crates/sf-game/tests/data/bots-reference.json` : les deux camps d'un duel partagent le même code.
-- Armes à part (`bot_worms.rs`), simulées avec les fonctions du jeu : la batte cherche la lave, l'acide, l'eau ou le bas de la carte, la mitraillette tire à courte portée en vue directe, la poutre abrite d'un tir ou franchit un trou, le missile guidé sert surtout quand la ligne droite est coupée. Grenade bénie, banane et napalm comptent leur grand rayon, leurs morceaux et leur feu.
+- Armes à part (`bot_worms.rs`), simulées avec les fonctions du jeu : la batte cherche la lave, l'acide, l'eau ou le bas de la carte, la mitraillette tire à courte portée en vue directe en gardant la détente tenue jusqu'au chargeur vide, la poutre abrite d'un tir ou franchit un trou, le missile guidé sert surtout quand la ligne droite est coupée. Grenade bénie, banane et napalm comptent leur grand rayon, leurs morceaux et leur feu.
 - Mouton : envisagé depuis la position de départ seulement (son parcours coûte cher) ; l'instant de l'explosion est choisi au lâcher, puis FEU est pressé une seule fois dès qu'aucune unité amie n'est à portée.
 - Engin ou tir : face à un engin, un tir d'une arme à munitions limitées perd `SCARCE_AMMO_VALUE` divisé par le stock restant ; arme illimitée et tir qui élimine ne perdent rien.
 - En Faible : ni mine, téléporteur, foreuse, grappin, pilule, bulle, poutre, mouton ni missile guidé, hors cas de secours.
@@ -388,7 +388,7 @@ sequenceDiagram
     H->>C: Resync si écart
 ```
 
-- `PROTOCOL_VERSION` vaut 18 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
+- `PROTOCOL_VERSION` vaut 19 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
 - Signalisation `sf-signal` : `--max-per-address` borne les connexions par adresse (64 par défaut, 0 pour désactiver, nécessaire derrière un proxy inverse qui masque les adresses).
 - Deux canaux : fiable (id 0, fragments de 16 000 octets, LZ4) pour salon et réparations ; rapide (id 1, sans ordre) pour le journal.
 - L'hôte reprend l'écriture si celui qui écrit est muet 2 s ou en retard de 900 ticks, et ne la rend pas avant 10 s ; un client sans nouvelle de l'hôte 15 s quitte.

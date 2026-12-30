@@ -21,13 +21,13 @@ use crate::time_split::TimeSplit;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
     ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, BANANA_PIECE_DAMAGE,
-    BANANA_PIECE_KNOCKBACK, BANANA_PIECE_RADIUS, BANANA_PIECES, BLESSING_TICKS, BURST_FAN_TENTHS,
-    DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GIRDER_UNFOLD_TICKS,
-    GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS,
-    NAPALM_OIL_RADIUS, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS,
-    RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK,
-    SHARD_RADIUS, SHEEP_TICKS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
-    SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
+    BANANA_PIECE_KNOCKBACK, BANANA_PIECE_RADIUS, BANANA_PIECES, BLESSING_TICKS,
+    BURST_INTERVAL_TICKS, BURST_SPREAD_TENTHS, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT,
+    FRAGMENTS, GIRDER_UNFOLD_TICKS, GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS,
+    MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS, NAPALM_OIL_RADIUS, PLACE_OFFSET, POWER_TICKS,
+    PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
+    SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, SHEEP_TICKS, SIM_EXPLOSION_DAMAGE_PER_RADIUS,
+    SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::vehicle::Vehicle;
@@ -126,10 +126,13 @@ fn aim_direction_off(unit: &Unit, offset_tenths: i32) -> FxVec2 {
     angle.dir()
 }
 
+fn burst_direction(unit: &Unit, fired: u8) -> FxVec2 {
+    let spread = BURST_SPREAD_TENTHS[usize::from(fired) % BURST_SPREAD_TENTHS.len()];
+    aim_direction_off(unit, spread)
+}
+
 pub(crate) fn burst_directions(unit: &Unit) -> impl Iterator<Item = FxVec2> {
-    BURST_FAN_TENTHS
-        .into_iter()
-        .map(|offset| aim_direction_off(unit, offset))
+    (0..WeaponKind::MachineGun.spec().shots).map(|fired| burst_direction(unit, fired))
 }
 
 pub(crate) fn launch_projectile(
@@ -533,10 +536,12 @@ impl Game {
         self.events.push(GameEvent::WeaponSelected { weapon });
     }
 
+    fn salvo_started(&self) -> bool {
+        self.shots_left > 0 && self.shots_left < self.selected_weapon.spec().shots
+    }
+
     pub(crate) fn may_shoot(&self, unit: u8) -> bool {
-        let shots = self.selected_weapon.spec().shots;
-        let salvo_started = self.shots_left > 0 && self.shots_left < shots;
-        salvo_started || self.ammo(unit, self.selected_weapon) != 0
+        self.salvo_started() || self.ammo(unit, self.selected_weapon) != 0
     }
 
     fn run_action_input(&mut self, buttons: Buttons, may_fire_on_press: bool) {
@@ -557,7 +562,7 @@ impl Game {
 
     fn fire_on_press(&mut self, index: usize, buttons: Buttons) {
         let unit = self.units[index].id;
-        if !self.pressed(buttons, Buttons::FIRE) || !self.may_shoot(unit) {
+        if !self.pulls_trigger(buttons) || !self.may_shoot(unit) {
             return;
         }
         let target = self.target;
@@ -607,16 +612,23 @@ impl Game {
         }
     }
 
+    fn pulls_trigger(&self, buttons: Buttons) -> bool {
+        let automatic = self.selected_weapon.behavior() == Behavior::Burst
+            && buttons.contains(Buttons::FIRE)
+            && self.salvo_started()
+            && self.phase_elapsed.is_multiple_of(BURST_INTERVAL_TICKS);
+        automatic || self.pressed(buttons, Buttons::FIRE)
+    }
+
     fn fire_rifle(&mut self, index: usize) {
         self.shoot_ray(index, aim_direction(&self.units[index]));
         self.finish_shot(index, self.selected_weapon);
     }
 
     fn fire_burst(&mut self, index: usize) {
-        let shooter = self.units[index].clone();
-        for direction in burst_directions(&shooter) {
-            self.shoot_ray(index, direction);
-        }
+        let fired = self.selected_weapon.spec().shots - self.shots_left;
+        let direction = burst_direction(&self.units[index], fired);
+        self.shoot_ray(index, direction);
         self.finish_shot(index, self.selected_weapon);
     }
 
