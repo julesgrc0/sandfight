@@ -195,6 +195,38 @@ fn smoke(at: (f32, f32), velocity: (f32, f32), life: f32, tint: Rgba, size: u8) 
 }
 
 impl Particles {
+    pub fn drill(&mut self, face: &Muzzle, palette: &[Rgba], rocky: bool, level: ParticleLevel) {
+        if level == ParticleLevel::None {
+            return;
+        }
+        let tints = if palette.is_empty() {
+            &DUST_COLORS[..]
+        } else {
+            palette
+        };
+        for index in 0..scaled(5, level) {
+            let velocity = self.spray(face.aim, (15.0, 40.0), 0.6);
+            let life = self.roll(DUST_LIFE.0, DUST_LIFE.1);
+            let chip = grain(face.at, velocity, life, pick(tints, index));
+            self.emit(
+                Grain {
+                    weight: 0.5,
+                    ..chip
+                },
+                level,
+            );
+        }
+        if self.roll(0.0, 1.0) < 0.5 {
+            let velocity = self.drift(face.aim, (6.0, 14.0));
+            let life = self.roll(SMOKE_LIFE.0, SMOKE_LIFE.1);
+            self.emit(smoke(face.at, velocity, life, DUST_COLORS[0], 2), level);
+        }
+        if rocky {
+            let at = (face.at.0 as i32, face.at.1 as i32);
+            self.sparks(at, scaled(3, level) as u32, level);
+        }
+    }
+
     pub fn shoot(&mut self, muzzle: &Muzzle, fx: ShotFx, level: ParticleLevel) {
         match fx {
             ShotFx::Gunshot => self.gunshot(muzzle, level),

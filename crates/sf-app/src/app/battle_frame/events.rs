@@ -8,6 +8,7 @@ use sf_game::{Load, WeaponKind};
 use sf_lang::tr;
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
+const DRILL_PALETTE_RADIUS: i32 = 4;
 const BUILDING_DUST_RADIUS: i32 = 4;
 const INTERCEPT_BURST_RADIUS: i32 = 6;
 const FORT_DUST_REACH: i32 = FORT_WIDTH / 2;
@@ -18,6 +19,17 @@ const GIRDER_SLANTED_REACH: i32 = GIRDER_LENGTH * 5 / 14;
 
 fn cell_center(cell: IVec2) -> (f32, f32) {
     (cell.x as f32 + 0.5, cell.y as f32 + 0.5)
+}
+
+fn mostly_rock(world: &World, (x, y): (i32, i32), radius: i32) -> bool {
+    let around = IRect::new(x - radius, y - radius, x + radius, y + radius);
+    let solid = world.count_in_rect(around, |material| {
+        !matches!(material, Material::Empty | Material::Body)
+    });
+    let hard = world.count_in_rect(around, |material| {
+        matches!(material, Material::Rock | Material::Obsidian)
+    });
+    hard * 2 > solid
 }
 
 fn muzzle_aim(from: IVec2, to: IVec2) -> (f32, f32) {
@@ -100,6 +112,19 @@ pub(in crate::app) fn apply_event(
             .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
     }
     match event {
+        GameEvent::Drilled { x, y, dx, dy, .. } if graphics.particles != ParticleLevel::None => {
+            let away = (-f32::from(dx), -f32::from(dy));
+            let length = away.0.hypot(away.1).max(1.0);
+            let face = Muzzle {
+                at: cell_center(IVec2 { x, y }),
+                aim: (away.0 / length, away.1 / length),
+            };
+            let palette = terrain_palette(game.world(), (x, y), DRILL_PALETTE_RADIUS);
+            let rocky = mostly_rock(game.world(), (x, y), DRILL_PALETTE_RADIUS);
+            sinks
+                .particles
+                .drill(&face, &palette, rocky, graphics.particles);
+        }
         GameEvent::Toppled { x, y, cells } => {
             let radius = cells.isqrt().clamp(4, 14) as i32;
             sinks
@@ -411,6 +436,24 @@ mod tests {
     fn no_air_trail_without_animations() {
         let (trails, _) = traced(WeaponKind::Rifle, false);
         assert!(trails.is_empty());
+    }
+
+    #[test]
+    fn drilling_throws_grains_and_sparks_off_rock() {
+        let game = game_in_action();
+        let bit = |y| GameEvent::Drilled {
+            unit: 0,
+            x: 80,
+            y,
+            dx: 0,
+            dy: 1,
+        };
+        let level = ParticleLevel::Normal;
+        let soft = grains_after(bit(30), &game, level);
+        assert!((5..=6).contains(&soft), "{soft}");
+        let hard = grains_after(bit(80), &game, level);
+        assert!((8..=9).contains(&hard), "{hard}");
+        assert_eq!(grains_after(bit(80), &game, ParticleLevel::None), 0);
     }
 
     #[test]
