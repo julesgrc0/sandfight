@@ -6,6 +6,7 @@ use sf_net::{
     RelayKind, SignalEvent, SignalMetadata, SignalPayload, SignalingClient, SignalingServer,
 };
 use sf_signal::{ServerConfig, serve};
+use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Error as WsError;
@@ -382,6 +383,231 @@ async fn abrupt_disconnect_frees_id() {
     .await
     .unwrap();
     expect_silence(&mut reconnected, 100).await;
+}
+
+async fn open_eventually(port: u16, id: &str) -> Ws {
+    timeout(WAIT, async {
+        loop {
+            if let Ok((mut ws, _)) = connect_async(url(port, id, "t")).await {
+                assert_eq!(next_text(&mut ws).await, OPEN);
+                break ws;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+async fn is_refused_before_handshake(port: u16, id: &str) -> bool {
+    !matches!(
+        connect_async(url(port, id, "t")).await,
+        Ok(_) | Err(WsError::Http(_))
+    )
+}
+
+fn heavy_offer(dst: &str) -> Value {
+    let mut frame = offer_frame(dst);
+    frame["payload"]["sdp"]["sdp"] = json!(format!("{SDP}a={}\r\n", "x".repeat(18_000)));
+    frame
+}
+
+async fn flood_until_expired(sender: &mut Ws, dst: &str) {
+    let frame = heavy_offer(dst);
+    for _ in 0..4_000 {
+        send(sender, &frame).await;
+        if let Ok(message) = timeout(Duration::from_millis(1), sender.next()).await {
+            let text = message.unwrap().unwrap().into_text().unwrap();
+            assert!(text.as_str().contains("EXPIRE"), "{}", text.as_str());
+            return;
+        }
+    }
+    panic!("the outbox never filled up");
+}
+
+fn flood_config() -> ServerConfig {
+    ServerConfig {
+        outbox_frames: 4,
+        frame_burst: 100_000,
+        ..ServerConfig::default()
+    }
+}
+
+#[tokio::test]
+async fn a_burst_closes_the_attacker_and_spares_an_honest_pair() {
+    let port = start().await;
+    let mut host = open(port, "host", "t1").await;
+    let mut joiner = open(port, "joiner", "t2").await;
+    let mut attacker = open(port, "attacker", "t3").await;
+    for _ in 0..200 {
+        let frame = Message::text(json!({"type": "HEARTBEAT"}).to_string());
+        if attacker.feed(frame).await.is_err() {
+            break;
+        }
+    }
+    let _ = attacker.flush().await;
+    expect_close(&mut attacker, CloseCode::Policy).await;
+    send(&mut joiner, &offer_frame("host")).await;
+    assert_eq!(next_json(&mut host).await["src"], "joiner");
+}
+
+#[tokio::test]
+async fn an_ordinary_peerjs_client_stays_under_the_limits() {
+    let port = start().await;
+    let mut host = open(port, "host", "t1").await;
+    let mut joiner = open(port, "joiner", "t2").await;
+    send(&mut joiner, &json!({"type": "HEARTBEAT"})).await;
+    send(&mut joiner, &offer_frame("host")).await;
+    for _ in 0..30 {
+        send(&mut joiner, &candidate_frame("host")).await;
+    }
+    for _ in 0..31 {
+        next_json(&mut host).await;
+    }
+    expect_silence(&mut joiner, 100).await;
+}
+
+#[tokio::test]
+async fn unreadable_and_control_frames_cost_tokens() {
+    let port = start_with(ServerConfig {
+        frame_burst: 3,
+        frames_per_second: 0,
+        ..ServerConfig::default()
+    })
+    .await;
+    let mut ws = open(port, "noisy", "t1").await;
+    for message in [
+        Message::text(""),
+        Message::text("junk"),
+        Message::Ping(Vec::new().into()),
+        Message::binary(Vec::new()),
+    ] {
+        ws.send(message).await.unwrap();
+    }
+    let close = loop {
+        match next_message(&mut ws).await {
+            Message::Pong(_) => {}
+            other => break other,
+        }
+    };
+    assert!(matches!(close, Message::Close(Some(frame)) if frame.code == CloseCode::Policy));
+}
+
+#[tokio::test]
+async fn tokens_come_back_over_time() {
+    let port = start_with(ServerConfig {
+        frame_burst: 2,
+        frames_per_second: 50,
+        ..ServerConfig::default()
+    })
+    .await;
+    let mut ws = open(port, "steady", "t1").await;
+    for _ in 0..8 {
+        send(&mut ws, &json!({"type": "HEARTBEAT"})).await;
+        sleep(Duration::from_millis(60)).await;
+    }
+    expect_silence(&mut ws, 100).await;
+}
+
+#[tokio::test]
+async fn a_connection_over_the_total_is_refused_until_one_leaves() {
+    let port = start_with(ServerConfig {
+        max_connections: 2,
+        ..ServerConfig::default()
+    })
+    .await;
+    let first = open(port, "a", "t").await;
+    let _second = open(port, "b", "t").await;
+    assert!(is_refused_before_handshake(port, "c").await);
+    drop(first);
+    open_eventually(port, "c").await;
+}
+
+#[tokio::test]
+async fn a_connection_over_the_address_quota_is_refused_until_one_leaves() {
+    let port = start_with(ServerConfig {
+        max_per_address: 2,
+        ..ServerConfig::default()
+    })
+    .await;
+    let mut first = open(port, "a", "t").await;
+    let _second = open(port, "b", "t").await;
+    assert!(is_refused_before_handshake(port, "c").await);
+    first.close(None).await.unwrap();
+    open_eventually(port, "c").await;
+}
+
+#[tokio::test]
+async fn a_zero_address_quota_disables_it() {
+    let port = start_with(ServerConfig {
+        max_per_address: 0,
+        ..ServerConfig::default()
+    })
+    .await;
+    let _first = open(port, "a", "t").await;
+    let _second = open(port, "b", "t").await;
+}
+
+#[tokio::test]
+async fn a_recipient_that_never_reads_does_not_block_the_others() {
+    let port = start_with(flood_config()).await;
+    let _sleeper = open(port, "sleeper", "t1").await;
+    let mut sender = open(port, "sender", "t2").await;
+    flood_until_expired(&mut sender, "sleeper").await;
+    let mut host = open(port, "host", "t3").await;
+    let mut joiner = open(port, "joiner", "t4").await;
+    send(&mut joiner, &offer_frame("host")).await;
+    assert_eq!(next_json(&mut host).await["src"], "joiner");
+}
+
+#[tokio::test]
+async fn a_recipient_that_never_reads_gives_its_place_back() {
+    let port = start_with(ServerConfig {
+        max_connections: 2,
+        alive_timeout_ms: 1_500,
+        ..flood_config()
+    })
+    .await;
+    let _sleeper = open(port, "sleeper", "t1").await;
+    let mut sender = open(port, "sender", "t2").await;
+    flood_until_expired(&mut sender, "sleeper").await;
+    timeout(WAIT * 3, async {
+        while is_refused_before_handshake(port, "late").await {
+            let heartbeat = Message::text(json!({"type": "HEARTBEAT"}).to_string());
+            sender.send(heartbeat).await.unwrap();
+            while timeout(Duration::from_millis(100), sender.next())
+                .await
+                .is_ok_and(|message| matches!(message, Some(Ok(_))))
+            {}
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn an_oversized_id_or_token_is_refused() {
+    let port = start().await;
+    let long = "a".repeat(1_000);
+    let (status, _, body) = refused(port, &format!("key=peerjs&id={long}&token=t")).await;
+    assert_eq!(status, 400);
+    assert!(body.contains("INVALID-ID"));
+    let (status, _, _) = refused(port, &format!("key=peerjs&id=a&token={long}")).await;
+    assert_eq!(status, 400);
+    open(port, &"a".repeat(128), "t").await;
+}
+
+#[tokio::test]
+async fn a_connection_that_sends_nothing_is_closed() {
+    let port = start_with(ServerConfig {
+        handshake_timeout_ms: 300,
+        ..ServerConfig::default()
+    })
+    .await;
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let mut buffer = [0; 1];
+    let read = timeout(WAIT, stream.read(&mut buffer)).await.unwrap();
+    assert!(matches!(read, Ok(0) | Err(_)));
 }
 
 fn payload() -> SignalPayload {

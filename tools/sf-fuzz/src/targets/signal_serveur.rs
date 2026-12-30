@@ -46,7 +46,11 @@ fn harness() -> &'static Harness {
             .block_on(TcpListener::bind("127.0.0.1:0"))
             .expect("bind");
         let address = listener.local_addr().expect("address");
-        runtime.spawn(serve(listener, ServerConfig::default()));
+        let config = ServerConfig {
+            frames_per_second: 10_000,
+            ..ServerConfig::default()
+        };
+        runtime.spawn(serve(listener, config));
         Harness {
             runtime,
             healthy: Mutex::new(None),
