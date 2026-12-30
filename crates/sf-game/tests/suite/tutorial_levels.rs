@@ -251,29 +251,35 @@ fn the_easy_rifle_shots_are_not_enough() {
 }
 
 #[test]
-fn the_machine_gun_sweeps_two_targets() {
+fn the_machine_gun_reaches_past_the_cover() {
     let mut pupil = Pupil::medium(WeaponKind::MachineGun);
-    pupil.shoot(-4);
+    pupil.aim(0);
+    pupil.hold(Buttons::FIRE, 165);
     pupil.next_turn();
-    pupil.shoot(21);
+    pupil.until(Buttons::FIRE, |course| course.outcome().is_some());
     pupil.wins();
 }
 
 #[test]
-fn the_machine_gun_waits_for_the_walker() {
+fn one_burst_sweeps_from_the_ground_to_the_ledge() {
     let mut pupil = Pupil::hard(WeaponKind::MachineGun);
-    pupil.order(Command::SkipTurn);
-    pupil.next_turn();
-    pupil.shoot(0);
+    pupil.aim(0);
+    pupil.hold(Buttons::FIRE, 56);
+    pupil.until(Buttons::FIRE | Buttons::UP, |course| {
+        course.pupil().aim_degrees >= 38
+    });
+    pupil.until(Buttons::FIRE, |course| course.outcome().is_some());
     pupil.wins();
 }
 
 #[test]
-fn the_easy_burst_is_too_weak_from_afar() {
-    let mut pupil = Pupil::hard(WeaponKind::MachineGun);
-    pupil.fire();
-    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
-    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+fn a_burst_held_at_one_angle_cannot_take_both_targets() {
+    for degrees in [0, 38] {
+        let mut pupil = Pupil::hard(WeaponKind::MachineGun);
+        pupil.aim(degrees);
+        pupil.until(Buttons::FIRE, |course| course.outcome().is_some());
+        assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+    }
 }
 
 #[test]

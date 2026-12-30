@@ -1,6 +1,6 @@
-use super::{AIM_AND_FIRE, PLAIN, area, hole, levels, rock, step, target};
+use super::{AIM_AND_FIRE, PLAIN, area, bedrock, hole, levels, rock, step, target};
 use crate::tutorial::level::Subject;
-use crate::tutorial::mission::{Actor, Goal, Mission, Role, Spot, Step, Tip};
+use crate::tutorial::mission::{Goal, Mission, Step, Tip};
 use crate::weapon::WeaponKind;
 
 const GUIDED: &[Tip] = &[Tip::Point, Tip::Aim, Tip::Fire];
@@ -115,19 +115,16 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
     levels(
         MACHINE_GUN,
         Mission {
-            ammo: 3,
-            steps: &[step("Abattre les deux cibles", Goal::Destroy, AIM_AND_FIRE)],
-            others: &[target(330, 0, 20), target(362, 90, 12)],
-            blocks: &[rock(356, 100, 372, 103)],
+            ammo: 2,
+            others: &[target(360, 0, 40)],
+            blocks: &[bedrock(354, 126, 358, 131)],
             ..MACHINE_GUN
         },
         Mission {
             ammo: 1,
-            others: &[Actor {
-                spot: Spot { x: 440, y: 0 },
-                hp: 24,
-                role: Role::Walker { ticks: 420 },
-            }],
+            steps: &[step("Abattre les deux cibles", Goal::Destroy, AIM_AND_FIRE)],
+            others: &[target(372, 0, 20), target(344, 70, 20)],
+            blocks: &[rock(338, 80, 354, 83)],
             ..MACHINE_GUN
         },
     ),
