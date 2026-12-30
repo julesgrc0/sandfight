@@ -1,4 +1,6 @@
 use crate::setup::{LocalSetup, MAX_SEATS, MIN_SEATS, Seat};
+#[cfg(any(debug_assertions, feature = "profile"))]
+use crate::showcase_scene::{SceneRequest, Stage};
 use serde::{Deserialize, Serialize};
 use sf_core::IRect;
 use sf_game::launch::LaunchStep;
@@ -223,6 +225,8 @@ impl HotSeatBuild {
             seats,
             bots,
             script,
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            stage: None,
         };
         (local, steps)
     }
@@ -244,9 +248,25 @@ pub struct LocalMatch {
     seats: Vec<Seat>,
     bots: Vec<Option<Bot>>,
     script: Option<Script>,
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    stage: Option<Stage>,
 }
 
 impl LocalMatch {
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    pub fn showcase(request: SceneRequest) -> LocalMatch {
+        let (game, stage) = Stage::open(request);
+        let seats = vec![Seat::Human; game.scores().len()];
+        let bots = bots_of(&seats, request.seed);
+        LocalMatch {
+            game,
+            seats,
+            bots,
+            script: None,
+            stage: Some(stage),
+        }
+    }
+
     pub fn resume(game: Game, seats: Vec<Seat>) -> Option<LocalMatch> {
         if seats.len() != game.scores().len() {
             return None;
@@ -257,6 +277,8 @@ impl LocalMatch {
             seats,
             bots,
             script: None,
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            stage: None,
         })
     }
 
@@ -300,6 +322,11 @@ impl LocalMatch {
 
     pub fn tick(&mut self, human: TickInput) {
         self.apply_script();
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        let input = self
+            .staged_input()
+            .unwrap_or_else(|| self.input_for_tick(human));
+        #[cfg(not(any(debug_assertions, feature = "profile")))]
         let input = self.input_for_tick(human);
         let seen = self.game.events().len();
         self.game.step(&input);
@@ -307,6 +334,12 @@ impl LocalMatch {
         for bot in self.bots.iter_mut().flatten() {
             bot.observe(added, &self.game);
         }
+    }
+
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    fn staged_input(&mut self) -> Option<TickInput> {
+        let stage = self.stage.as_mut()?;
+        Some(stage.input(&mut self.game))
     }
 
     fn apply_script(&mut self) {
@@ -695,6 +728,7 @@ mod tests {
                 })
                 .collect(),
             script: None,
+            stage: None,
         };
         local.play_script(Script::new(Scenario::Explosions, config.seed));
         for _ in 0..config.ticks {
