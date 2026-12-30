@@ -1,3 +1,4 @@
+use crate::chain::{Digest, extend};
 use serde::{Deserialize, Serialize};
 use sf_game::TickInput;
 use std::collections::VecDeque;
@@ -7,6 +8,7 @@ const PACKET_ROOM: usize = 1_000;
 const RUN_BYTES: usize = 8;
 const COMMAND_BYTES: usize = 11;
 const MAX_HELD_BEATS: usize = 4_096;
+const SEAL_BYTES: usize = 80;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Beat {
@@ -37,18 +39,30 @@ pub(crate) enum Merge {
     Gap,
 }
 
+struct Entry {
+    beat: Beat,
+    digest: Digest,
+    author: u8,
+    local: bool,
+    proven: bool,
+}
+
 pub(crate) struct Journal {
     base: u64,
-    beats: VecDeque<Beat>,
+    base_digest: Digest,
+    entries: VecDeque<Entry>,
     writer: u8,
+    proven: u64,
 }
 
 impl Journal {
-    pub(crate) fn new(start: u64, writer: u8) -> Journal {
+    pub(crate) fn new(start: u64, writer: u8, digest: Digest) -> Journal {
         Journal {
             base: start,
-            beats: VecDeque::new(),
+            base_digest: digest,
+            entries: VecDeque::new(),
             writer,
+            proven: start,
         }
     }
 
@@ -57,23 +71,111 @@ impl Journal {
     }
 
     pub(crate) fn end(&self) -> u64 {
-        self.base + self.beats.len() as u64
+        self.base + self.entries.len() as u64
+    }
+
+    pub(crate) fn proven(&self) -> u64 {
+        self.proven
     }
 
     pub(crate) fn writer(&self) -> u8 {
         self.writer
     }
 
-    pub(crate) fn beat(&self, at: u64) -> Option<&Beat> {
-        self.beats
+    fn entry(&self, at: u64) -> Option<&Entry> {
+        self.entries
             .get(usize::try_from(at.checked_sub(self.base)?).ok()?)
     }
 
+    pub(crate) fn beat(&self, at: u64) -> Option<&Beat> {
+        self.entry(at).map(|entry| &entry.beat)
+    }
+
+    pub(crate) fn author(&self, at: u64) -> Option<u8> {
+        self.entry(at).map(|entry| entry.author)
+    }
+
+    pub(crate) fn head(&self) -> Digest {
+        self.entries
+            .back()
+            .map_or(self.base_digest, |entry| entry.digest)
+    }
+
+    pub(crate) fn digest_at(&self, at: u64) -> Option<Digest> {
+        if at == self.base {
+            return Some(self.base_digest);
+        }
+        self.entry(at.checked_sub(1)?).map(|entry| entry.digest)
+    }
+
     pub(crate) fn write(&mut self, beat: Beat) {
-        if let Beat::Lead(player) = beat {
+        self.push(beat, true, true);
+    }
+
+    pub(crate) fn accept(&mut self, beat: Beat) {
+        self.push(beat, false, true);
+    }
+
+    fn relay(&mut self, beat: Beat) {
+        let of_the_host = self.writer == HOST_INDEX || beat == Beat::Lead(HOST_INDEX);
+        self.push(beat, false, of_the_host);
+    }
+
+    fn push(&mut self, beat: Beat, local: bool, proven: bool) {
+        let entry = Entry {
+            digest: extend(&self.head(), &beat),
+            author: self.writer,
+            local,
+            proven,
+            beat,
+        };
+        if let Beat::Lead(player) = entry.beat {
             self.writer = player;
         }
-        self.beats.push_back(beat);
+        self.entries.push_back(entry);
+        self.advance_proof();
+    }
+
+    fn advance_proof(&mut self) {
+        while self.entry(self.proven).is_some_and(|entry| entry.proven) {
+            self.proven += 1;
+        }
+    }
+
+    fn unproven_run_of(&self, author: u8, upto: u64) -> u64 {
+        let mut start = upto;
+        while start > self.proven && self.author(start - 1) == Some(author) {
+            start -= 1;
+        }
+        start
+    }
+
+    pub(crate) fn awaits(&self, author: u8, upto: u64) -> bool {
+        upto <= self.end()
+            && (self.unproven_run_of(author, upto)..upto)
+                .any(|at| self.entry(at).is_some_and(|entry| !entry.proven))
+    }
+
+    pub(crate) fn vouch(&mut self, author: u8, upto: u64) {
+        for at in self.unproven_run_of(author, upto)..upto.min(self.end()) {
+            self.entries[(at - self.base) as usize].proven = true;
+        }
+        self.advance_proof();
+    }
+
+    pub(crate) fn extends_section(&self, author: u8, from: u64, upto: u64) -> bool {
+        from >= self.base
+            && (from..upto).all(|at| {
+                self.entry(at).is_some_and(|entry| {
+                    entry.author == author && entry.beat != Beat::Lead(HOST_INDEX)
+                })
+            })
+    }
+
+    pub(crate) fn last_written_in(&self, from: u64, count: u64) -> Option<u64> {
+        (from..from.saturating_add(count).min(self.end()))
+            .rev()
+            .find(|&at| self.entry(at).is_some_and(|entry| entry.local))
     }
 
     pub(crate) fn merge(
@@ -89,13 +191,13 @@ impl Journal {
         for run in runs {
             for _ in 0..run.count {
                 if at == self.end() {
-                    if self.beats.len() >= MAX_HELD_BEATS {
+                    if self.entries.len() >= MAX_HELD_BEATS {
                         return Merge::Agreed(at);
                     }
                     if !allowed(self.writer, &run.beat) {
                         return Merge::Conflict(at);
                     }
-                    self.write(run.beat.clone());
+                    self.relay(run.beat.clone());
                 } else if self.beat(at).is_some_and(|known| *known != run.beat) {
                     return Merge::Conflict(at);
                 }
@@ -105,8 +207,42 @@ impl Journal {
         Merge::Agreed(at)
     }
 
-    pub(crate) fn since(&self, from: u64) -> Vec<Run> {
-        self.runs(from, PACKET_ROOM)
+    pub(crate) fn fresh(
+        &self,
+        first: u64,
+        runs: &[Run],
+        allowed: impl Fn(u8, &Beat) -> bool,
+    ) -> Result<Vec<Beat>, Merge> {
+        if first > self.end() {
+            return Err(Merge::Gap);
+        }
+        let mut at = first;
+        let mut writer = self.writer;
+        let mut fresh = Vec::new();
+        for run in runs {
+            for _ in 0..run.count {
+                if at >= self.end() {
+                    if self.entries.len() + fresh.len() >= MAX_HELD_BEATS {
+                        return Ok(Vec::new());
+                    }
+                    if !allowed(writer, &run.beat) {
+                        return Err(Merge::Conflict(at));
+                    }
+                    if let Beat::Lead(player) = run.beat {
+                        writer = player;
+                    }
+                    fresh.push(run.beat.clone());
+                } else if self.beat(at).is_some_and(|known| *known != run.beat) {
+                    return Err(Merge::Conflict(at));
+                }
+                at += 1;
+            }
+        }
+        Ok(fresh)
+    }
+
+    pub(crate) fn since(&self, from: u64, seals: usize) -> Vec<Run> {
+        self.runs(from, PACKET_ROOM.saturating_sub(SEAL_BYTES * seals))
     }
 
     pub(crate) fn first_since(&self, from: u64) -> Vec<Run> {
@@ -116,9 +252,10 @@ impl Journal {
     fn runs(&self, from: u64, mut room: usize) -> Vec<Run> {
         let mut runs: Vec<Run> = Vec::new();
         for beat in self
-            .beats
+            .entries
             .iter()
             .skip(from.saturating_sub(self.base) as usize)
+            .map(|entry| &entry.beat)
         {
             if let Some(last) = runs.last_mut()
                 && last.beat == *beat
@@ -142,14 +279,19 @@ impl Journal {
 
     pub(crate) fn forget_before(&mut self, to: u64) {
         let forgotten = to.min(self.end()).saturating_sub(self.base);
-        self.beats.drain(..forgotten as usize);
+        if let Some(entry) = self.entries.drain(..forgotten as usize).next_back() {
+            self.base_digest = entry.digest;
+        }
         self.base += forgotten;
+        self.proven = self.proven.max(self.base);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chain::Seal;
+    use crate::identity::Identity;
     use crate::protocol::{Message, Report, encode};
     use sf_core::IVec2;
     use sf_game::{Buttons, Command, WeaponKind};
@@ -170,7 +312,7 @@ mod tests {
     }
 
     fn written(beats: impl IntoIterator<Item = Beat>) -> Journal {
-        let mut journal = Journal::new(0, HOST_INDEX);
+        let mut journal = Journal::new(0, HOST_INDEX, [0; 32]);
         for beat in beats {
             journal.write(beat);
         }
@@ -193,13 +335,13 @@ mod tests {
     fn equal_beats_are_sent_as_runs() {
         let mut journal = written((0..300).map(|_| idle()));
         journal.write(held(Buttons::LEFT));
-        let counts: Vec<u8> = journal.since(0).iter().map(|run| run.count).collect();
+        let counts: Vec<u8> = journal.since(0, 0).iter().map(|run| run.count).collect();
         assert_eq!(counts, [255, 45, 1]);
         assert_eq!(
-            journal.since(290),
+            journal.since(290, 0),
             [run(10, idle()), run(1, held(Buttons::LEFT))]
         );
-        assert!(journal.since(301).is_empty());
+        assert!(journal.since(301, 0).is_empty());
     }
 
     #[test]
@@ -245,7 +387,7 @@ mod tests {
     #[test]
     fn a_packet_stays_within_its_room() {
         for journal in heaviest_journals() {
-            let runs = journal.since(0);
+            let runs = journal.since(0, 0);
             assert!(!runs.is_empty());
             let bytes = postcard::to_allocvec(&runs).unwrap();
             assert!(bytes.len() <= PACKET_ROOM + 2, "{} bytes", bytes.len());
@@ -256,15 +398,19 @@ mod tests {
     fn a_full_report_fits_in_one_datagram() {
         let runs = heaviest_journals()
             .iter()
-            .map(|journal| journal.since(0))
+            .map(|journal| journal.since(0, 2))
             .max_by_key(|runs| postcard::to_allocvec(runs).unwrap().len())
             .unwrap();
+        let identity = Identity::from_seed([1; 32]);
+        let seal = Seal::sign(&identity, 7, u64::MAX, &[0; 32]);
+        assert!(postcard::to_allocvec(&seal).unwrap().len() <= SEAL_BYTES);
         let bytes = encode(&Message::Report(Report {
             epoch: u32::MAX,
             first: u64::MAX - 1,
             played: u64::MAX - 1,
             runs,
             check: Some((u64::MAX, u64::MAX)),
+            seals: vec![seal; 2],
         }));
         assert!(bytes.len() <= 1_163, "{} bytes", bytes.len());
     }
@@ -280,27 +426,33 @@ mod tests {
         let restless = || (0..100).map(|at| held(alternating(at)));
         let journal = written([crowded(32)].into_iter().chain(restless()));
         assert_eq!(journal.first_since(0), [run(1, crowded(32))]);
-        let runs = journal.since(0);
+        let runs = journal.since(0, 0);
         assert!(runs.len() > 1);
         let bytes = postcard::to_allocvec(&runs).unwrap();
         assert!(bytes.len() <= PACKET_ROOM, "{} bytes", bytes.len());
         let oversized = written([crowded(100)].into_iter().chain(restless()));
-        assert_eq!(oversized.since(0), [run(1, crowded(100))]);
+        assert_eq!(oversized.since(0, 0), [run(1, crowded(100))]);
         assert_eq!(oversized.first_since(0), [run(1, crowded(100))]);
     }
 
     #[test]
     fn merging_skips_the_known_part_and_adds_the_rest() {
         let mut source = written((0..10).map(|at| held(alternating(at))));
-        let mut copy = Journal::new(0, HOST_INDEX);
+        let mut copy = Journal::new(0, HOST_INDEX, [0; 32]);
         for _ in 0..2 {
-            assert_eq!(copy.merge(0, &source.since(0), anyone), Merge::Agreed(10));
+            assert_eq!(
+                copy.merge(0, &source.since(0, 0), anyone),
+                Merge::Agreed(10)
+            );
             assert_eq!(copy.end(), 10);
         }
         for at in 10..15 {
             source.write(held(alternating(at)));
         }
-        assert_eq!(copy.merge(5, &source.since(5), anyone), Merge::Agreed(15));
+        assert_eq!(
+            copy.merge(5, &source.since(5, 0), anyone),
+            Merge::Agreed(15)
+        );
         assert_eq!(copy.end(), 15);
         for at in 0..15 {
             assert_eq!(copy.beat(at), source.beat(at), "beat {at}");
@@ -309,7 +461,7 @@ mod tests {
 
     #[test]
     fn a_missing_part_is_a_gap() {
-        let mut journal = Journal::new(0, HOST_INDEX);
+        let mut journal = Journal::new(0, HOST_INDEX, [0; 32]);
         assert_eq!(journal.merge(3, &[run(2, idle())], anyone), Merge::Gap);
         assert_eq!(journal.end(), 0);
     }
@@ -326,7 +478,7 @@ mod tests {
 
     #[test]
     fn only_the_writer_may_add() {
-        let mut journal = Journal::new(0, HOST_INDEX);
+        let mut journal = Journal::new(0, HOST_INDEX, [0; 32]);
         let merged = journal.merge(0, &[run(1, idle())], |writer, _| writer == 2);
         assert_eq!(merged, Merge::Conflict(0));
         assert_eq!(journal.end(), 0);
@@ -334,7 +486,7 @@ mod tests {
 
     #[test]
     fn the_pen_changes_hands_inside_a_packet() {
-        let mut journal = Journal::new(0, 1);
+        let mut journal = Journal::new(0, 1, [0; 32]);
         let runs = [run(3, idle()), run(1, Beat::Lead(2)), run(2, idle())];
         let merged = journal.merge(0, &runs, |writer, _| writer == 1);
         assert_eq!(merged, Merge::Conflict(4));
@@ -344,7 +496,7 @@ mod tests {
 
     #[test]
     fn a_full_journal_accepts_nothing_more() {
-        let mut journal = Journal::new(0, HOST_INDEX);
+        let mut journal = Journal::new(0, HOST_INDEX, [0; 32]);
         let runs = vec![run(255, idle()); 17];
         assert_eq!(journal.merge(0, &runs, anyone), Merge::Agreed(4_096));
         assert_eq!(journal.end(), 4_096);
@@ -356,7 +508,7 @@ mod tests {
     #[test]
     fn forgotten_beats_stay_agreed() {
         let mut journal = written((0..10).map(|at| held(alternating(at))));
-        let runs = journal.since(0);
+        let runs = journal.since(0, 0);
         journal.forget_before(6);
         assert_eq!(journal.base(), 6);
         assert_eq!(journal.end(), 10);
@@ -364,5 +516,47 @@ mod tests {
         journal.forget_before(99);
         assert_eq!(journal.base(), 10);
         assert_eq!(journal.end(), 10);
+    }
+
+    #[test]
+    fn relayed_beats_wait_for_a_seal_unless_the_host_wrote_them() {
+        let mut journal = Journal::new(0, HOST_INDEX, [0; 32]);
+        let runs = [
+            run(1, idle()),
+            run(1, Beat::Lead(1)),
+            run(3, idle()),
+            run(1, Beat::Lead(HOST_INDEX)),
+            run(2, idle()),
+        ];
+        assert_eq!(journal.merge(0, &runs, anyone), Merge::Agreed(8));
+        assert_eq!(journal.proven(), 2);
+        assert!(!journal.awaits(2, 5));
+        assert!(!journal.awaits(1, 9));
+        assert!(journal.awaits(1, 4));
+        journal.vouch(1, 4);
+        assert_eq!(journal.proven(), 4);
+        assert!(!journal.awaits(1, 4));
+        journal.vouch(1, 5);
+        assert_eq!(journal.proven(), 8);
+    }
+
+    #[test]
+    fn the_digest_survives_forgetting() {
+        let mut journal = written((0..10).map(|at| held(alternating(at))));
+        let [middle, head] = [journal.digest_at(6).unwrap(), journal.head()];
+        journal.forget_before(6);
+        assert_eq!(journal.digest_at(6), Some(middle));
+        assert_eq!(journal.digest_at(5), None);
+        journal.forget_before(10);
+        assert_eq!(journal.head(), head);
+        assert_eq!(journal.proven(), 10);
+    }
+
+    #[test]
+    fn a_report_too_long_for_the_journal_brings_nothing() {
+        let journal = written((0..4_000).map(|_| idle()));
+        let runs = [run(255, idle())];
+        assert_eq!(journal.fresh(4_000, &runs, anyone), Ok(Vec::new()));
+        assert_eq!(journal.fresh(4_001, &runs, anyone), Err(Merge::Gap));
     }
 }

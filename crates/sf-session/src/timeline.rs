@@ -1,9 +1,12 @@
+use crate::chain::{Digest, Seal, extend};
+use crate::identity::{Identity, PublicKey};
 use crate::journal::{Beat, HOST_INDEX, Journal, Merge, Run};
 use crate::link::Link;
 use crate::pace::Pace;
 use crate::protocol::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS, Report};
 use sf_game::{Game, Phase, TickInput};
 use sf_profile::{Name, Track};
+use std::collections::VecDeque;
 
 const MAX_PENDING_COMMANDS: usize = 32;
 const FIRST_HEAD_START: u64 = 15;
@@ -13,6 +16,10 @@ const MAX_OVERTIME: u64 = 60;
 const MAX_DELAY: u64 = 900;
 const NOTICED_WAIT: u64 = 30;
 const STALL_NS: u64 = 50_000_000;
+const SEALS_PER_REPORT: usize = 2;
+const SEALS_TAKEN: usize = 4;
+const PENDING_SEALS: usize = 8;
+const KEPT_SEALS: usize = 256;
 
 struct Handover {
     end: u64,
@@ -36,16 +43,28 @@ pub(crate) struct Timeline {
     stalled_since: Option<u64>,
     head_start: u64,
     handover: Option<Handover>,
+    keys: Vec<PublicKey>,
+    sealed: VecDeque<Seal>,
+    pending: Vec<Seal>,
 }
 
 impl Timeline {
-    pub(crate) fn new(game: Game, me: u8, start: u64, writer: u8, departed: Vec<u8>) -> Timeline {
+    pub(crate) fn new(
+        game: Game,
+        me: u8,
+        journal: Journal,
+        departed: Vec<u8>,
+        keys: Vec<PublicKey>,
+    ) -> Timeline {
         Timeline {
             game,
             me,
-            journal: Journal::new(start, writer),
-            played: start,
-            conductor: writer,
+            played: journal.end(),
+            conductor: journal.writer(),
+            journal,
+            keys,
+            sealed: VecDeque::new(),
+            pending: Vec::new(),
             overtime: 0,
             delay: 0,
             departed,
@@ -80,11 +99,33 @@ impl Timeline {
         self.journal.writer()
     }
 
-    pub(crate) fn report(&self, link: &Link, check: Option<(u64, u64)>, now_ms: u64) -> Report {
+    pub(crate) fn keys(&self) -> &[PublicKey] {
+        &self.keys
+    }
+
+    pub(crate) fn digest(&self) -> Option<Digest> {
+        self.journal.digest_at(self.played)
+    }
+
+    pub(crate) fn proven(&self) -> u64 {
+        self.journal.proven()
+    }
+
+    pub(crate) fn is_unproven(&self) -> bool {
+        self.end() > self.proven()
+    }
+
+    pub(crate) fn report(
+        &self,
+        link: &Link,
+        check: Option<(u64, u64)>,
+        seals: usize,
+        now_ms: u64,
+    ) -> Report {
         let runs = if link.is_quiet(now_ms) {
-            self.journal.first_since(link.agreed())
+            self.sign_of_life(link.agreed())
         } else {
-            self.journal.since(link.agreed())
+            self.journal.since(link.agreed(), seals)
         };
         Report {
             epoch: link.epoch(),
@@ -92,7 +133,76 @@ impl Timeline {
             played: self.played,
             runs,
             check,
+            seals: Vec::new(),
         }
+    }
+
+    fn sign_of_life(&self, from: u64) -> Vec<Run> {
+        if self.me != HOST_INDEX {
+            return Vec::new();
+        }
+        let mut run = self.journal.first_since(from);
+        run.retain(|run| {
+            (from..from + u64::from(run.count))
+                .all(|at| self.journal.author(at) == Some(HOST_INDEX))
+        });
+        run
+    }
+
+    pub(crate) fn own_seal(&self, identity: &Identity, report: &Report) -> Option<Seal> {
+        let count = report.runs.iter().map(|run| u64::from(run.count)).sum();
+        let upto = self.journal.last_written_in(report.first, count)? + 1;
+        let digest = self.journal.digest_at(upto)?;
+        Some(Seal::sign(identity, self.me, upto, &digest))
+    }
+
+    pub(crate) fn seals_after(&self, floor: u64) -> Vec<Seal> {
+        self.sealed
+            .iter()
+            .filter(|seal| seal.upto > floor)
+            .take(SEALS_PER_REPORT)
+            .copied()
+            .collect()
+    }
+
+    pub(crate) fn forget_seals(&mut self, floor: u64) {
+        let floor = floor.min(self.played);
+        while self.sealed.front().is_some_and(|seal| seal.upto <= floor) {
+            self.sealed.pop_front();
+        }
+    }
+
+    pub(crate) fn admit(&mut self, seals: &[Seal], confirmed: u64) -> bool {
+        let proven = self.proven();
+        for seal in seals.iter().take(SEALS_TAKEN) {
+            if seal.upto > proven && self.pending.iter().all(|held| held.upto != seal.upto) {
+                self.pending.push(*seal);
+            }
+        }
+        self.pending.sort_by_key(|seal| seal.upto);
+        self.pending.truncate(PENDING_SEALS);
+        while self
+            .pending
+            .first()
+            .is_some_and(|seal| seal.upto <= confirmed)
+        {
+            let seal = self.pending.remove(0);
+            if !self.journal.awaits(seal.author, seal.upto) {
+                continue;
+            }
+            let digest = self.journal.digest_at(seal.upto);
+            if !digest.is_some_and(|digest| self.is_sealed_by(&seal, &digest)) {
+                return false;
+            }
+            self.journal.vouch(seal.author, seal.upto);
+        }
+        true
+    }
+
+    fn is_sealed_by(&self, seal: &Seal, digest: &Digest) -> bool {
+        self.keys
+            .get(usize::from(seal.author))
+            .is_some_and(|key| seal.holds(key, digest))
     }
 
     pub(crate) fn played(&self) -> u64 {
@@ -104,7 +214,7 @@ impl Timeline {
     }
 
     pub(crate) fn ready(&self) -> u64 {
-        self.end() - self.played
+        self.proven() - self.played
     }
 
     pub(crate) fn idle(&self) -> u64 {
@@ -116,7 +226,7 @@ impl Timeline {
     }
 
     pub(crate) fn leads(&self) -> bool {
-        self.writer() == self.me && self.ready() == 0 && !self.is_over()
+        self.writer() == self.me && self.played == self.end() && !self.is_over()
     }
 
     pub(crate) fn controls(&self) -> bool {
@@ -167,16 +277,57 @@ impl Timeline {
         self.journal.merge(first, runs, |_, _| true)
     }
 
-    pub(crate) fn merge_from(&mut self, author: u8, first: u64, runs: &[Run]) -> Merge {
+    pub(crate) fn merge_from(
+        &mut self,
+        author: u8,
+        first: u64,
+        runs: &[Run],
+        seal: Option<&Seal>,
+    ) -> Option<Merge> {
         let departed = &self.departed;
-        self.journal.merge(first, runs, |writer, beat| {
+        let vetted = self.journal.fresh(first, runs, |writer, beat| {
             writer == author
                 && match beat {
                     Beat::Step(input) => input.commands.len() <= MAX_PENDING_COMMANDS,
                     Beat::Forfeit(player) => departed.contains(player),
                     Beat::Lead(_) => true,
                 }
-        })
+        });
+        let fresh = match vetted {
+            Ok(fresh) => fresh,
+            Err(refusal) => return Some(refusal),
+        };
+        if !fresh.is_empty() {
+            let upto = self.end() + fresh.len() as u64;
+            let digest = fresh
+                .iter()
+                .fold(self.journal.head(), |digest, beat| extend(&digest, beat));
+            let seal = *seal.filter(|seal| {
+                seal.author == author && seal.upto == upto && self.is_sealed_by(seal, &digest)
+            })?;
+            for beat in fresh {
+                self.journal.accept(beat);
+            }
+            self.keep_seal(seal);
+        }
+        let carried: u64 = runs.iter().map(|run| u64::from(run.count)).sum();
+        Some(Merge::Agreed((first + carried).min(self.end())))
+    }
+
+    fn keep_seal(&mut self, seal: Seal) {
+        let extends = self.sealed.back().is_some_and(|last| {
+            last.author == seal.author
+                && self
+                    .journal
+                    .extends_section(seal.author, last.upto, seal.upto)
+        });
+        if extends {
+            self.sealed.pop_back();
+        }
+        self.sealed.push_back(seal);
+        if self.sealed.len() > KEPT_SEALS {
+            self.sealed.pop_front();
+        }
     }
 
     pub(crate) fn forget_before(&mut self, to: u64) {
@@ -275,7 +426,9 @@ impl Timeline {
     }
 
     fn play_step(&mut self) {
-        while let Some(beat) = self.journal.beat(self.played).cloned() {
+        while self.played < self.journal.proven()
+            && let Some(beat) = self.journal.beat(self.played).cloned()
+        {
             self.played += 1;
             match beat {
                 Beat::Forfeit(player) => self.game.forfeit(player),
@@ -332,8 +485,27 @@ mod tests {
         Game::new(settings, 2, &world, 7).with_buried_crates(buried)
     }
 
+    fn player_one() -> Identity {
+        Identity::from_seed([1; 32])
+    }
+
     fn host_timeline(writer: u8) -> Timeline {
-        Timeline::new(new_game(), HOST_INDEX, 0, writer, Vec::new())
+        let keys = vec![Identity::from_seed([0; 32]).public(), player_one().public()];
+        let journal = Journal::new(0, writer, [0; 32]);
+        Timeline::new(new_game(), HOST_INDEX, journal, Vec::new(), keys)
+    }
+
+    fn sealed(timeline: &mut Timeline, first: u64, runs: &[Run]) -> Option<Merge> {
+        let beats: Vec<Beat> = runs
+            .iter()
+            .flat_map(|run| std::iter::repeat_n(run.beat.clone(), usize::from(run.count)))
+            .collect();
+        let upto = first + beats.len() as u64;
+        let digest = beats.iter().fold(timeline.journal.head(), |digest, beat| {
+            extend(&digest, beat)
+        });
+        let seal = Seal::sign(&player_one(), 1, upto, &digest);
+        timeline.merge_from(1, first, runs, Some(&seal))
     }
 
     fn run(count: u8, beat: Beat) -> Run {
@@ -348,8 +520,8 @@ mod tests {
             commands: vec![Command::SkipTurn, Command::SetFuse(5)],
         });
         assert_eq!(
-            timeline.merge_from(1, 0, &[run(30, hostile)]),
-            Merge::Agreed(30)
+            sealed(&mut timeline, 0, &[run(30, hostile)]),
+            Some(Merge::Agreed(30))
         );
         let mut quiet = new_game();
         for _ in 0..30 {
@@ -372,7 +544,7 @@ mod tests {
             timeline.count_tick();
         }
         let step = run(1, Beat::Step(TickInput::default()));
-        assert_eq!(timeline.merge_from(1, 16, &[step]), Merge::Agreed(17));
+        assert_eq!(sealed(&mut timeline, 16, &[step]), Some(Merge::Agreed(17)));
         timeline.count_tick();
         timeline.seize();
         let before = timeline.end();
@@ -396,8 +568,31 @@ mod tests {
     fn an_author_may_not_forfeit_a_present_player() {
         let mut timeline = host_timeline(1);
         let forfeit = [run(1, Beat::Forfeit(HOST_INDEX))];
-        assert_eq!(timeline.merge_from(1, 0, &forfeit), Merge::Conflict(0));
+        assert_eq!(sealed(&mut timeline, 0, &forfeit), Some(Merge::Conflict(0)));
         timeline.mark_departed(HOST_INDEX);
-        assert_eq!(timeline.merge_from(1, 0, &forfeit), Merge::Agreed(1));
+        assert_eq!(sealed(&mut timeline, 0, &forfeit), Some(Merge::Agreed(1)));
+    }
+
+    #[test]
+    fn new_beats_need_the_seal_of_their_author_at_their_end() {
+        let mut timeline = host_timeline(1);
+        let runs = [run(3, Beat::Step(TickInput::default()))];
+        assert_eq!(timeline.merge_from(1, 0, &runs, None), None);
+        let digest = (0..3).fold([0; 32], |digest, _| extend(&digest, &runs[0].beat));
+        let forged = Seal::sign(&Identity::from_seed([2; 32]), 1, 3, &digest);
+        let short = Seal::sign(&player_one(), 1, 2, &digest);
+        let another = Seal::sign(&player_one(), 0, 3, &digest);
+        for seal in [forged, short, another] {
+            assert_eq!(timeline.merge_from(1, 0, &runs, Some(&seal)), None);
+        }
+        assert_eq!(timeline.end(), 0);
+        assert_eq!(sealed(&mut timeline, 0, &runs), Some(Merge::Agreed(3)));
+        assert_eq!(
+            timeline.merge_from(1, 0, &runs, None),
+            Some(Merge::Agreed(3))
+        );
+        assert_eq!(timeline.merge_from(1, 4, &runs, None), Some(Merge::Gap));
+        assert_eq!(timeline.seals_after(0).len(), 1);
+        assert!(timeline.seals_after(3).is_empty());
     }
 }

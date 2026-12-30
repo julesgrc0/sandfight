@@ -53,7 +53,6 @@ pub(crate) enum Offence {
     Malformed,
     Unexpected,
     Flood,
-    #[cfg_attr(not(test), expect(dead_code))]
     Forged,
 }
 

@@ -1,10 +1,12 @@
+use crate::chain::{Digest, Seal};
+use crate::identity::PublicKey;
 use crate::journal::Run;
 use serde::{Deserialize, Serialize};
 use sf_game::{GameSettings, ZoneData};
 use sf_net::PeerId;
 use sf_profile::Name;
 
-pub const PROTOCOL_VERSION: u16 = 17;
+pub const PROTOCOL_VERSION: u16 = 18;
 pub const SKIN_BYTES: usize = 5;
 pub type SkinCode = [u8; SKIN_BYTES];
 pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
@@ -26,6 +28,7 @@ pub struct LobbyPlayer {
     pub index: u8,
     pub name: String,
     pub skin: SkinCode,
+    pub key: PublicKey,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +45,7 @@ pub struct Report {
     pub played: u64,
     pub runs: Vec<Run>,
     pub check: Option<(u64, u64)>,
+    pub seals: Vec<Seal>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +54,7 @@ pub enum Message {
         version: u16,
         name: String,
         skin: SkinCode,
+        key: PublicKey,
     },
     Welcome {
         index: u8,
@@ -80,6 +85,7 @@ pub enum Message {
         writer: u8,
         seed: u64,
         state: Vec<u8>,
+        digest: Digest,
     },
     Ping {
         nonce: u32,

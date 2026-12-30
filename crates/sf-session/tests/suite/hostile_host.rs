@@ -1,3 +1,4 @@
+use crate::support::{test_identity, test_key};
 use sf_game::mapgen::generate_scene;
 use sf_game::{Game, GameSettings, MapSize, TerrainMode};
 use sf_net::{MemoryNetwork, MemoryTransport, Transport, compress};
@@ -39,6 +40,7 @@ fn player(index: u8, name: &str) -> LobbyPlayer {
         index,
         name: name.to_string(),
         skin: [0; 5],
+        key: test_key(index),
     }
 }
 
@@ -59,6 +61,7 @@ fn resync(seq: u64, writer: u8, state: Vec<u8>) -> Message {
         writer,
         seed: SEED,
         state,
+        digest: [0; 32],
     }
 }
 
@@ -66,7 +69,7 @@ impl Hostile {
     fn connected() -> Hostile {
         let network = MemoryNetwork::new(7);
         let host = network.host();
-        let client = ClientSession::new(network.join(), "Zoé");
+        let client = ClientSession::new(network.join(), "Zoé").with_identity(test_identity(1));
         let mut hostile = Hostile {
             network,
             host,
@@ -257,6 +260,7 @@ fn a_sound_resync_is_loaded() {
         writer: 0,
         seed: SEED,
         state: state_of(&generated(), 2),
+        digest: [0; 32],
     });
     assert!(hostile.client.take_resynced());
 }
@@ -295,6 +299,7 @@ fn a_resync_cannot_go_back_in_time() {
         writer: 0,
         seed: SEED,
         state: state_of(&generated(), 2),
+        digest: [0; 32],
     });
     assert!(hostile.refused());
 }

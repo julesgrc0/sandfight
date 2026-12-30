@@ -1,6 +1,8 @@
+use crate::chain::{Digest, table_code, table_digest};
 use crate::delta;
 use crate::guard::{Guard, Offence, keep_unread};
-use crate::journal::{HOST_INDEX, Merge};
+use crate::identity::{Identity, PublicKey, is_a_key};
+use crate::journal::{HOST_INDEX, Journal, Merge};
 use crate::link::{Link, absence_ms};
 use crate::protocol::{
     BUILD_GRACE_MS, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION, RejectReason, Report,
@@ -42,6 +44,7 @@ pub enum HostPhase {
 
 pub struct HostSession<T: Transport> {
     transport: T,
+    table: Option<Digest>,
     settings: GameSettings,
     seed: u64,
     now_ms: u64,
@@ -76,8 +79,10 @@ pub struct HostSession<T: Transport> {
 
 impl<T: Transport> HostSession<T> {
     pub fn new(transport: T, settings: GameSettings, host_name: &str, seed: u64) -> HostSession<T> {
+        let key = Identity::generate().public();
         HostSession {
             transport,
+            table: None,
             settings: settings.sanitized(),
             seed,
             now_ms: 0,
@@ -86,6 +91,7 @@ impl<T: Transport> HostSession<T> {
                 index: HOST_INDEX,
                 name: sanitize_name(host_name),
                 skin: DEFAULT_SKIN,
+                key,
             }],
             phase: HostPhase::Lobby,
             canvas: None,
@@ -114,6 +120,17 @@ impl<T: Transport> HostSession<T> {
             lobby_dirty: false,
             next_lobby_ms: 0,
         }
+    }
+
+    pub fn with_identity(mut self, identity: Identity) -> HostSession<T> {
+        if let Some(host) = self.players.iter_mut().find(|player| player.peer == HOST) {
+            host.key = identity.public();
+        }
+        self
+    }
+
+    pub fn table_code(&self) -> Option<String> {
+        self.table.as_ref().map(table_code)
     }
 
     pub fn update(&mut self, now_ms: u64) {
@@ -236,13 +253,22 @@ impl<T: Transport> HostSession<T> {
         let end = timeline.end();
         let needed = self.links.values().map(|link| link.needs_from(end)).min();
         timeline.forget_before(needed.unwrap_or(end));
+        let shown = self.links.values().map(Link::played).min();
+        timeline.forget_seals(shown.unwrap_or(end));
         let mut due = Vec::new();
         for (peer, link) in &mut self.links {
             if link.agreed() < timeline.base() || !link.is_due(self.now_ms, end) {
                 continue;
             }
             link.mark_sent(self.now_ms, end);
-            due.push((*peer, timeline.report(link, None, self.now_ms)));
+            let seals = if link.is_quiet(self.now_ms) {
+                Vec::new()
+            } else {
+                timeline.seals_after(link.played())
+            };
+            let mut report = timeline.report(link, None, seals.len(), self.now_ms);
+            report.seals = seals;
+            due.push((*peer, report));
         }
         for (peer, report) in due {
             self.send_fast(peer, &Message::Report(report));
@@ -266,10 +292,17 @@ impl<T: Transport> HostSession<T> {
         if link.agreed() < timeline.base() {
             return self.repair(peer);
         }
-        match timeline.merge_from(index, report.first, &report.runs) {
-            Merge::Agreed(upto) => link.agree(upto),
-            Merge::Conflict(_) => return self.repair(peer),
-            Merge::Gap => return,
+        match timeline.merge_from(index, report.first, &report.runs, report.seals.first()) {
+            Some(Merge::Agreed(upto)) => link.agree(upto),
+            Some(Merge::Conflict(_)) => return self.repair(peer),
+            Some(Merge::Gap) => return,
+            None => {
+                self.warn(
+                    peer,
+                    format_args!("battements sans sceau valable de {peer}"),
+                );
+                return self.offend(peer, Offence::Forged);
+            }
         }
         if !report.runs.is_empty() {
             link.answer_soon();
@@ -324,6 +357,9 @@ impl<T: Transport> HostSession<T> {
         if timeline.writer() == index {
             timeline.seize();
         }
+        let Some(digest) = timeline.digest() else {
+            return;
+        };
         link.restore(timeline.played(), self.now_ms);
         self.repairs += 1;
         let game = timeline.game();
@@ -339,6 +375,7 @@ impl<T: Transport> HostSession<T> {
             writer: timeline.conductor(),
             seed,
             state: compress(&delta::describe(&game.save(), &origin)),
+            digest,
         };
         self.send(peer, &message);
     }
@@ -867,7 +904,8 @@ impl<T: Transport> HostSession<T> {
                 version,
                 name,
                 skin,
-            } => self.handle_hello(peer, version, &name, skin),
+                key,
+            } => self.handle_hello(peer, version, &name, skin, key),
             Message::SetSkin { skin } => self.update_skin(peer, skin),
             Message::ZoneSubmit(data) => self.handle_zone(peer, data),
             Message::Report(report) => self.handle_report(peer, &report),
@@ -882,12 +920,20 @@ impl<T: Transport> HostSession<T> {
         }
     }
 
-    fn handle_hello(&mut self, peer: PeerId, version: u16, name: &str, skin: SkinCode) {
+    fn handle_hello(
+        &mut self,
+        peer: PeerId,
+        version: u16,
+        name: &str,
+        skin: SkinCode,
+        key: PublicKey,
+    ) {
         if self.players.iter().any(|player| player.peer == peer) {
             self.warn(peer, format_args!("hello en double de {peer}"));
             return self.offend(peer, Offence::Unexpected);
         }
-        let refusal = if version != PROTOCOL_VERSION {
+        let usurped = !is_a_key(&key) || self.players.iter().any(|player| player.key == key);
+        let refusal = if version != PROTOCOL_VERSION || usurped {
             Some(RejectReason::BadVersion)
         } else if self.phase != HostPhase::Lobby {
             Some(RejectReason::AlreadyStarted)
@@ -923,6 +969,7 @@ impl<T: Transport> HostSession<T> {
                 index,
                 name,
                 skin,
+                key,
             },
         );
         self.awaiting_hello.remove(&peer);
@@ -1000,6 +1047,9 @@ impl<T: Transport> HostSession<T> {
             .with_buried_crates(buried);
         let map = (self.settings.terrain == TerrainMode::Drawn)
             .then(|| compress(&world.encode_materials(world.bounds())));
+        let keys: Vec<PublicKey> = self.players.iter().map(|player| player.key).collect();
+        let table = table_digest(&self.settings, self.seed, map.as_deref(), &keys);
+        self.table = Some(table);
         for player in self.players.clone() {
             if player.peer == HOST || self.departed.contains(&player.index) {
                 continue;
@@ -1016,9 +1066,9 @@ impl<T: Transport> HostSession<T> {
         self.timeline = Some(Timeline::new(
             game,
             HOST_INDEX,
-            0,
-            HOST_INDEX,
+            Journal::new(0, HOST_INDEX, table),
             self.departed.clone(),
+            keys,
         ));
         self.canvas = None;
         self.zones.clear();

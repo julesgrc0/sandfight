@@ -1,8 +1,8 @@
 use sf_game::{Buttons, Command, GameSettings, TickInput, ZoneData};
 use sf_session::{
-    Beat, LobbyPlayer, MAX_CHAT_CHARS, MAX_MESSAGE, MAX_NAME_CHARS, Message, PROTOCOL_VERSION,
-    ProtocolError, RejectReason, Report, Run, decode, encode, sanitize_chat, sanitize_name,
-    unique_name,
+    Beat, Identity, LobbyPlayer, MAX_CHAT_CHARS, MAX_MESSAGE, MAX_NAME_CHARS, Message,
+    PROTOCOL_VERSION, ProtocolError, RejectReason, Report, Run, Seal, decode, encode,
+    sanitize_chat, sanitize_name, unique_name,
 };
 
 fn sample_input() -> TickInput {
@@ -21,12 +21,14 @@ fn sample_lobby() -> Message {
                 index: 0,
                 name: "Hôte".to_string(),
                 skin: [0, 0, 0, 0, 0],
+                key: [2; 32],
             },
             LobbyPlayer {
                 peer: 3,
                 index: 1,
                 name: "Zoé".to_string(),
                 skin: [3, 2, 1, 4, 5],
+                key: [2; 32],
             },
         ],
     }
@@ -38,6 +40,7 @@ fn one_of_each() -> Vec<Message> {
             version: PROTOCOL_VERSION,
             name: "Zoé".to_string(),
             skin: [3, 2, 1, 4, 5],
+            key: [4; 32],
         },
         Message::SetSkin {
             skin: [7, 7, 4, 5, 2],
@@ -89,6 +92,7 @@ fn one_of_each() -> Vec<Message> {
                 },
             ],
             check: Some((60, u64::MAX)),
+            seals: vec![Seal::sign(&Identity::from_seed([6; 32]), 1, 16, &[3; 32])],
         }),
         Message::Resync {
             epoch: 2,
@@ -96,6 +100,7 @@ fn one_of_each() -> Vec<Message> {
             writer: 1,
             seed: u64::MAX,
             state: vec![4, 5, 6],
+            digest: [8; 32],
         },
         Message::Ping { nonce: 42 },
         Message::Pong { nonce: 42 },
@@ -123,6 +128,7 @@ fn the_first_messages_keep_their_place() {
             version: PROTOCOL_VERSION,
             name: "Zoé".to_string(),
             skin: [0; 5],
+            key: [4; 32],
         }),
         0
     );

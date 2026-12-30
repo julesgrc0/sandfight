@@ -2,7 +2,7 @@ use sf_game::{
     Buttons, Command, Game, GameSettings, MapSize, Phase, TickInput, WeaponKind, assemble_world,
 };
 use sf_net::compress;
-use sf_session::{Beat, Message, Report, Run, delta, encode};
+use sf_session::{Beat, Identity, Message, Report, Run, Seal, delta, encode};
 use sf_sim::scenes::idle_terrain;
 use sf_sim::{Material, World};
 use std::hint::black_box;
@@ -138,6 +138,12 @@ fn network() {
                 beat: Beat::Step(input),
             }],
             check: None,
+            seals: vec![Seal::sign(
+                &Identity::from_seed([1; 32]),
+                1,
+                100001,
+                &[0; 32],
+            )],
         }))
     };
     let busy = TickInput {
@@ -174,6 +180,7 @@ fn resync(label: &str, game: &Game) {
             writer: 0,
             seed,
             state: compress(&delta::describe(&state, origin)),
+            digest: [0; 32],
         };
         println!("{label}{suffix}|{}|{}", state.len(), encode(&message).len());
     }

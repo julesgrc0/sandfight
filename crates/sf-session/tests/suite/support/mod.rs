@@ -4,8 +4,8 @@ use sf_game::{BuildCanvas, Game, GameSettings, TickInput};
 use sf_net::{HOST, MemoryNetwork, MemoryTransport, PeerId, Transport, TransportEvent};
 use sf_session::stress::{NetScenario, Room};
 use sf_session::{
-    Beat, ClientSession, HostPhase, HostSession, Message, PROTOCOL_VERSION, Report, Run, decode,
-    encode,
+    Beat, ClientSession, Digest, HostPhase, HostSession, Identity, LobbyPlayer, Message,
+    PROTOCOL_VERSION, PublicKey, Report, Run, Seal, decode, encode, extend, table_digest,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -17,6 +17,16 @@ const STEP_MS: u64 = 16;
 const LATENCY_MS: u32 = 30;
 const JITTER_MS: u32 = 20;
 const CONNECT_STEPS: u64 = 1200;
+
+pub fn test_identity(number: u8) -> Identity {
+    Identity::from_seed([number; 32])
+}
+
+pub fn test_key(number: u8) -> PublicKey {
+    test_identity(number).public()
+}
+
+pub const RAW_SEED: u8 = 200;
 
 type Relayed = Rc<RefCell<BTreeMap<u64, Beat>>>;
 
@@ -138,6 +148,11 @@ pub struct RawPeer {
     pub journal: BTreeMap<u64, Beat>,
     start: u64,
     unconfirmed: BTreeSet<u64>,
+    identity: Identity,
+    index: u8,
+    players: Vec<LobbyPlayer>,
+    settings: Option<GameSettings>,
+    base: Digest,
 }
 
 impl RawPeer {
@@ -172,6 +187,16 @@ impl RawPeer {
 
     fn follow_journal(&mut self, message: &Message) {
         match message {
+            Message::Welcome { index } => self.index = *index,
+            Message::LobbyState { settings, players } => {
+                self.settings = Some(settings.clone());
+                self.players = players.clone();
+            }
+            Message::MatchStart { seed, map, .. } => {
+                let keys: Vec<PublicKey> = self.players.iter().map(|player| player.key).collect();
+                let settings = self.settings.as_ref().expect("lobby");
+                self.base = table_digest(settings, *seed, map.as_deref(), &keys);
+            }
             Message::Report(report) if report.epoch == self.epoch => {
                 if report.first > self.end() {
                     return;
@@ -184,7 +209,10 @@ impl RawPeer {
                     self.confirm(at, beat);
                 }
             }
-            Message::Resync { epoch, seq, .. } => {
+            Message::Resync {
+                epoch, seq, digest, ..
+            } => {
+                self.base = *digest;
                 self.epoch = *epoch;
                 self.start = *seq;
                 self.journal.clear();
@@ -257,13 +285,38 @@ impl RawPeer {
         })
     }
 
+    pub fn seals_for(&self, first: u64, runs: &[Run]) -> Vec<Seal> {
+        if runs.is_empty() || first < self.start {
+            return Vec::new();
+        }
+        let held = self.journal.range(self.start..first).map(|(_, beat)| beat);
+        if held.clone().count() as u64 != first - self.start {
+            return Vec::new();
+        }
+        let sent = runs
+            .iter()
+            .flat_map(|run| std::iter::repeat_n(&run.beat, usize::from(run.count)));
+        let carried: u64 = runs.iter().map(|run| u64::from(run.count)).sum();
+        let digest = held
+            .chain(sent)
+            .fold(self.base, |digest, beat| extend(&digest, beat));
+        vec![Seal::sign(
+            &self.identity,
+            self.index,
+            first + carried,
+            &digest,
+        )]
+    }
+
     fn send_report(&mut self, first: u64, played: u64, runs: Vec<Run>) {
+        let seals = self.seals_for(first, &runs);
         let report = Report {
             epoch: self.epoch,
             first,
             played,
             runs,
             check: None,
+            seals,
         };
         self.send_fast(&Message::Report(report));
     }
@@ -301,6 +354,7 @@ pub struct Rig {
     pub clients: Vec<ClientSession<MemoryTransport>>,
     pub muted: Vec<usize>,
     pub now: u64,
+    raws: u8,
 }
 
 impl Rig {
@@ -321,6 +375,7 @@ impl Rig {
             clients: Vec::new(),
             muted: Vec::new(),
             now: 0,
+            raws: 0,
         }
     }
 
@@ -393,6 +448,8 @@ impl Rig {
     }
 
     pub fn join_raw(&mut self) -> RawPeer {
+        let seed = RAW_SEED + self.raws;
+        self.raws += 1;
         let mut raw = RawPeer {
             transport: self.network.join(),
             inbox: Vec::new(),
@@ -400,12 +457,18 @@ impl Rig {
             journal: BTreeMap::new(),
             start: 0,
             unconfirmed: BTreeSet::new(),
+            identity: test_identity(seed),
+            index: 0,
+            players: Vec::new(),
+            settings: None,
+            base: [0; 32],
         };
         self.pump(200);
         raw.send(&Message::Hello {
             version: PROTOCOL_VERSION,
             name: "Brut".to_string(),
             skin: [0; 5],
+            key: test_key(seed),
         });
         self.pump(300);
         raw
@@ -427,6 +490,7 @@ impl Rig {
         raw.send(&Message::ZoneSubmit(canvas.submit()));
         self.pump(1000);
         assert_eq!(*self.host.phase(), HostPhase::Playing);
+        raw.collect();
         raw
     }
 

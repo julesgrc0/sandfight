@@ -264,16 +264,19 @@ fn a_checksum_counts_only_when_everything_played_arrived() {
     following_tick(&mut rig, &mut raw);
     let first = raw.end();
     let claimed = host_tick(&rig).next_multiple_of(CHECKSUM_INTERVAL);
+    let runs = vec![Run {
+        count: CARRIED,
+        beat: Beat::Step(TickInput::default()),
+    }];
+    let seals = raw.seals_for(first, &runs);
     let report = |played| {
         Message::Report(Report {
             epoch: 0,
             first,
             played,
-            runs: vec![Run {
-                count: CARRIED,
-                beat: Beat::Step(TickInput::default()),
-            }],
+            runs: runs.clone(),
             check: Some((claimed, 0)),
+            seals: seals.clone(),
         })
     };
     let carried = first + u64::from(CARRIED);

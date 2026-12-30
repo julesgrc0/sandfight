@@ -414,6 +414,7 @@ fn any_report() -> impl Strategy<Value = Report> {
             played,
             runs,
             check,
+            seals: Vec::new(),
         },
     )
 }

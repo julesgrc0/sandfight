@@ -536,6 +536,7 @@ fn the_largest_split_fits_in_a_message() {
         writer: 3,
         seed: u64::MAX,
         state: compress(&sf_session::delta::describe(&game.save(), &[])),
+        digest: [u8::MAX; 32],
     };
     let bytes = encode(&message);
     assert_eq!(MAX_MESSAGE, MAX_REASSEMBLED);

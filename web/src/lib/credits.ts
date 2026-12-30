@@ -116,6 +116,9 @@ export const creditSections: CreditSection[] = [
 		{ name: 'flate2', license: 'MIT OR Apache-2.0', use: 'flate2', url: 'https://crates.io/crates/flate2' },
 		{ name: 'object', license: 'Apache-2.0 OR MIT', use: 'object', url: 'https://crates.io/crates/object' },
 		{ name: 'rustix', license: 'Apache-2.0 OR MIT', use: 'rustix', url: 'https://crates.io/crates/rustix' },
+		{ name: 'ed25519-dalek', license: 'BSD-3-Clause', use: 'signatures', url: 'https://github.com/dalek-cryptography/curve25519-dalek' },
+		{ name: 'sha2', license: 'MIT OR Apache-2.0', use: 'sha2', url: 'https://crates.io/crates/sha2' },
+		{ name: 'getrandom', license: 'MIT OR Apache-2.0', use: 'getrandom', url: 'https://crates.io/crates/getrandom' },
 		{ name: 'proptest', license: 'MIT OR Apache-2.0', use: 'proptest', url: 'https://crates.io/crates/proptest' },
 		{ name: 'criterion', license: 'Apache-2.0 OR MIT', use: 'criterion', url: 'https://crates.io/crates/criterion' }
 		]

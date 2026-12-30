@@ -1,4 +1,4 @@
-use crate::support::{RawPeer, Rig};
+use crate::support::{RawPeer, Rig, test_key};
 use sf_core::IRect;
 use sf_game::{
     BuildCanvas, Buttons, Command, Game, GameSettings, MapSize, TickInput, ZoneData, zone_rect,
@@ -216,6 +216,7 @@ fn hello(version: u16) -> Message {
         version,
         name: "Brut".to_string(),
         skin: [0; 5],
+        key: test_key(201),
     }
 }
 

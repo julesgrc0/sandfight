@@ -251,6 +251,7 @@ impl<T: Transport> OnlineMatch<T> {
                     OnlinePhase::Failed(rejection_text(*reason).to_string())
                 }
                 ClientPhase::Failed(reason) => OnlinePhase::Failed(reason.clone()),
+                ClientPhase::Distrusted(_) => OnlinePhase::Failed(HOST_LEFT_TEXT.to_string()),
                 ClientPhase::Over if self.left || self.client_match_finished(session) => {
                     OnlinePhase::Over
                 }
@@ -759,12 +760,14 @@ mod tests {
                 index: 0,
                 name: "Hôte".to_string(),
                 skin: [0; 5],
+                key: [0; 32],
             },
             LobbyPlayer {
                 peer: 1,
                 index: 1,
                 name: "Zoé".to_string(),
                 skin: [0; 5],
+                key: [0; 32],
             },
         ];
         assert_eq!(

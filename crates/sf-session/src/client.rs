@@ -1,6 +1,8 @@
+use crate::chain::{Digest, table_code, table_digest};
 use crate::delta;
 use crate::guard::{Guard, Offence, keep_unread};
-use crate::journal::{HOST_INDEX, Merge};
+use crate::identity::{Identity, PublicKey};
+use crate::journal::{HOST_INDEX, Journal, Merge};
 use crate::link::{Link, absence_ms};
 use crate::protocol::{
     HOST_SILENCE_MS, LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, Report, SKIN_BYTES,
@@ -22,6 +24,8 @@ const MAX_PLAYERS: u8 = 8;
 const MIN_MATCH_PLAYERS: u8 = 2;
 const HIGHEST_POSITION: u64 = u64::MAX / 2;
 const HOST_ALLOWANCE: u32 = 4;
+const DOUBT_TICKS: u32 = 300;
+const HOST_TALKS_WITHIN_MS: u64 = 1_500;
 
 fn map_limit(width: i32, height: i32) -> usize {
     1 + 2 * width as usize * height as usize
@@ -54,6 +58,15 @@ fn same_table(loaded: &Game, current: &Game) -> bool {
         && loaded.world().bounds() == current.world().bounds()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Distrust {
+    Forged,
+    Unproven,
+    TwoFaced,
+    Outvoted,
+    Disputed,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientPhase {
     Connecting,
@@ -62,6 +75,7 @@ pub enum ClientPhase {
     Playing,
     Rejected(RejectReason),
     Failed(String),
+    Distrusted(Distrust),
     Over,
 }
 
@@ -88,6 +102,11 @@ pub struct ClientSession<T: Transport> {
     chat: Vec<(u8, String)>,
     resynced: bool,
     guard: Guard,
+    identity: Identity,
+    table: Option<Digest>,
+    reported_ms: u64,
+    proven_seen: u64,
+    doubt: u32,
 }
 
 impl<T: Transport> ClientSession<T> {
@@ -115,7 +134,21 @@ impl<T: Transport> ClientSession<T> {
             chat: Vec::new(),
             resynced: false,
             guard: Guard::scaled(0, HOST_ALLOWANCE),
+            identity: Identity::generate(),
+            table: None,
+            reported_ms: 0,
+            proven_seen: 0,
+            doubt: 0,
         }
+    }
+
+    pub fn with_identity(mut self, identity: Identity) -> ClientSession<T> {
+        self.identity = identity;
+        self
+    }
+
+    pub fn table_code(&self) -> Option<String> {
+        self.table.as_ref().map(table_code)
     }
 
     pub fn update(&mut self, now_ms: u64) {
@@ -169,6 +202,16 @@ impl<T: Transport> ClientSession<T> {
         if self.astray {
             return;
         }
+        let proven = timeline.proven();
+        if !timeline.is_unproven() || timeline.ready() > 0 || proven > self.proven_seen {
+            self.doubt = 0;
+        } else if self.now_ms.saturating_sub(self.reported_ms) < HOST_TALKS_WITHIN_MS {
+            self.doubt += 1;
+        }
+        self.proven_seen = proven;
+        if self.doubt >= DOUBT_TICKS {
+            return self.distrust(Distrust::Unproven);
+        }
         if timeline.ready() > 0 {
             timeline.play();
         } else if timeline.leads() && timeline.end() < self.link.agreed() + LEAD_LIMIT {
@@ -188,6 +231,9 @@ impl<T: Transport> ClientSession<T> {
     }
 
     fn pump(&mut self) {
+        if matches!(self.phase, ClientPhase::Distrusted(_)) {
+            return;
+        }
         let Some(timeline) = &mut self.timeline else {
             return;
         };
@@ -197,7 +243,10 @@ impl<T: Transport> ClientSession<T> {
         }
         self.link.mark_sent(self.now_ms, end);
         timeline.forget_before(self.link.agreed().min(self.host_played));
-        let report = timeline.report(&self.link, self.check.take(), self.now_ms);
+        let mut report = timeline.report(&self.link, self.check.take(), 1, self.now_ms);
+        report
+            .seals
+            .extend(timeline.own_seal(&self.identity, &report));
         self.send_fast(&Message::Report(report));
     }
 
@@ -209,6 +258,9 @@ impl<T: Transport> ClientSession<T> {
             return;
         };
         self.host_played = self.host_played.max(report.played);
+        if !report.runs.is_empty() || !report.seals.is_empty() {
+            self.reported_ms = self.now_ms;
+        }
         match timeline.merge(report.first, &report.runs) {
             Merge::Agreed(upto) => {
                 self.link.agree(upto);
@@ -219,9 +271,19 @@ impl<T: Transport> ClientSession<T> {
             Merge::Conflict(at) => {
                 self.link.agree(at);
                 self.astray = true;
+                return;
             }
             Merge::Gap => {}
         }
+        if !timeline.admit(&report.seals, self.link.agreed()) {
+            self.distrust(Distrust::Forged);
+        }
+    }
+
+    fn distrust(&mut self, why: Distrust) {
+        log::warn!("hôte non fiable: {why:?}");
+        self.transport.disconnect(HOST);
+        self.phase = ClientPhase::Distrusted(why);
     }
 
     pub fn controls(&self) -> bool {
@@ -285,7 +347,15 @@ impl<T: Transport> ClientSession<T> {
         }
     }
 
-    fn load_resync(&mut self, epoch: u32, seq: u64, writer: u8, seed: u64, state: &[u8]) {
+    fn load_resync(
+        &mut self,
+        epoch: u32,
+        seq: u64,
+        writer: u8,
+        seed: u64,
+        state: &[u8],
+        digest: Digest,
+    ) {
         let (Some(current), Some(index)) = (&self.timeline, self.index) else {
             return self.fail("resynchronisation hors partie");
         };
@@ -305,7 +375,11 @@ impl<T: Transport> ClientSession<T> {
             return self.fail("resynchronisation incompatible");
         }
         let departed = self.departed.clone();
-        self.timeline = Some(Timeline::new(game, index, seq, writer, departed));
+        let keys = current.keys().to_vec();
+        let journal = Journal::new(seq, writer, digest);
+        self.timeline = Some(Timeline::new(game, index, journal, departed, keys));
+        self.doubt = 0;
+        self.proven_seen = seq;
         self.link = Link::new(epoch, seq, self.now_ms);
         self.check = None;
         self.host_played = seq;
@@ -380,13 +454,14 @@ impl<T: Transport> ClientSession<T> {
                     version: PROTOCOL_VERSION,
                     name: self.name.clone(),
                     skin: self.skin,
+                    key: self.identity.public(),
                 };
                 self.send(&hello);
             }
             TransportEvent::Disconnected(HOST) => {
                 if !matches!(
                     self.phase,
-                    ClientPhase::Rejected(_) | ClientPhase::Failed(_)
+                    ClientPhase::Rejected(_) | ClientPhase::Failed(_) | ClientPhase::Distrusted(_)
                 ) {
                     self.phase = ClientPhase::Over;
                 }
@@ -395,7 +470,10 @@ impl<T: Transport> ClientSession<T> {
             TransportEvent::Message(peer, bytes) => self.receive(peer, &bytes),
             TransportEvent::Failed(reason) => {
                 log::warn!("transport en échec: {reason}");
-                if !matches!(self.phase, ClientPhase::Rejected(_) | ClientPhase::Over) {
+                if !matches!(
+                    self.phase,
+                    ClientPhase::Rejected(_) | ClientPhase::Distrusted(_) | ClientPhase::Over
+                ) {
                     self.phase = ClientPhase::Failed(reason);
                 }
             }
@@ -490,8 +568,9 @@ impl<T: Transport> ClientSession<T> {
                     writer,
                     seed,
                     state,
+                    digest,
                 },
-            ) => self.load_resync(epoch, seq, writer, seed, &state),
+            ) => self.load_resync(epoch, seq, writer, seed, &state, digest),
             (ClientPhase::Build, Message::Ping { nonce }) => self.send(&Message::Pong { nonce }),
             (ClientPhase::Playing, Message::Ping { nonce }) => {
                 self.send_fast(&Message::Pong { nonce });
@@ -536,6 +615,23 @@ impl<T: Transport> ClientSession<T> {
         }
     }
 
+    fn seated_keys(&self, index: u8, player_count: u8) -> Option<Vec<PublicKey>> {
+        let keys = (0..player_count)
+            .map(|seat| {
+                self.players
+                    .iter()
+                    .find(|player| player.index == seat)
+                    .map(|player| player.key)
+            })
+            .collect::<Option<Vec<PublicKey>>>()?;
+        let distinct = keys
+            .iter()
+            .enumerate()
+            .all(|(seat, key)| !keys[..seat].contains(key));
+        let mine = keys.get(usize::from(index)) == Some(&self.identity.public());
+        (self.players.len() == keys.len() && distinct && mine).then_some(keys)
+    }
+
     fn start_build(
         &mut self,
         settings: GameSettings,
@@ -550,6 +646,9 @@ impl<T: Transport> ClientSession<T> {
             || index >= player_count
         {
             return self.fail("construction hors limites");
+        }
+        if self.seated_keys(index, player_count).is_none() {
+            return self.fail("clés de la table incohérentes");
         }
         self.canvas = Some(BuildCanvas::new(
             &settings,
@@ -574,6 +673,11 @@ impl<T: Transport> ClientSession<T> {
         {
             return self.fail("numéro de joueur invalide");
         }
+        let Some(keys) = self.seated_keys(index, player_count) else {
+            return self.fail("clés de la table incohérentes");
+        };
+        let map = map.filter(|_| settings.terrain == TerrainMode::Drawn);
+        let table = table_digest(&settings, seed, map, &keys);
         let players = usize::from(player_count);
         let scene = match settings.terrain {
             TerrainMode::Generated => Some(generate_scene(&settings, players, seed)),
@@ -586,7 +690,9 @@ impl<T: Transport> ClientSession<T> {
         };
         let game = Game::new(settings, players, &world, seed).with_buried_crates(buried);
         self.index = Some(index);
-        self.timeline = Some(Timeline::new(game, index, 0, HOST_INDEX, Vec::new()));
+        let journal = Journal::new(0, HOST_INDEX, table);
+        self.table = Some(table);
+        self.timeline = Some(Timeline::new(game, index, journal, Vec::new(), keys));
         self.link = Link::new(0, 0, self.now_ms);
         self.canvas = None;
         self.last_host_ms = self.now_ms;
@@ -615,6 +721,7 @@ mod tests {
                 index,
                 name: "Zoé".to_string(),
                 skin: [0; SKIN_BYTES],
+                key: [index; 32],
             })
             .collect();
         client.phase = ClientPhase::Playing;

@@ -1,4 +1,4 @@
-use crate::support::Rig;
+use crate::support::{Rig, test_key};
 use sf_core::{IRect, IVec2};
 use sf_game::{BuildCanvas, GameSettings, ZoneData, zone_rect};
 use sf_net::{HOST, Transport, TransportEvent};
@@ -131,6 +131,7 @@ fn previous_protocol_version_rejects() {
         version: PROTOCOL_VERSION - 1,
         name: "Ancien".to_string(),
         skin: [0; 5],
+        key: test_key(201),
     };
     raw.send(HOST, &encode(&hello));
     rig.pump(500);
@@ -146,6 +147,7 @@ fn bad_version_rejects() {
         version: PROTOCOL_VERSION + 98,
         name: "Vieux".to_string(),
         skin: [0; 5],
+        key: test_key(201),
     };
     raw.send(HOST, &encode(&hello));
     rig.pump(500);
@@ -261,6 +263,7 @@ fn forged_zone_index_is_ignored() {
         version: PROTOCOL_VERSION,
         name: "Faux".to_string(),
         skin: [0; 5],
+        key: test_key(201),
     };
     raw.send(HOST, &encode(&hello));
     rig.pump(300);
@@ -293,6 +296,7 @@ fn hello_carries_the_skin() {
         version: PROTOCOL_VERSION,
         name: "Zoe".to_string(),
         skin: [3, 2, 1, 4, 5],
+        key: test_key(201),
     };
     raw.send(HOST, &encode(&hello));
     rig.pump(300);
@@ -363,6 +367,7 @@ fn existing_message_indices_are_unchanged() {
         version: PROTOCOL_VERSION,
         name: "Zoe".to_string(),
         skin: [0; 5],
+        key: test_key(201),
     };
     assert_eq!(encode(&hello)[0], 0);
     assert_eq!(encode(&Message::Welcome { index: 1 })[0], 1);

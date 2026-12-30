@@ -1,6 +1,6 @@
 use sf_game::{GameSettings, MapSize, TerrainMode, TickInput};
 use sf_net::{HOST, MemoryNetwork, MemoryTransport, PeerId, Transport, TransportEvent};
-use sf_session::{ClientPhase, ClientSession, HostPhase, HostSession};
+use sf_session::{ClientPhase, ClientSession, HostPhase, HostSession, Identity};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -71,8 +71,10 @@ fn record() -> Recording {
         inner: network.join(),
         log: to_host.clone(),
     };
-    let mut host = HostSession::new(host_transport, small_settings(), "Hote", 5);
-    let mut client = ClientSession::new(client_transport, "Joueur");
+    let mut host = HostSession::new(host_transport, small_settings(), "Hote", 5)
+        .with_identity(Identity::from_seed([1; 32]));
+    let mut client =
+        ClientSession::new(client_transport, "Joueur").with_identity(Identity::from_seed([2; 32]));
     let mut now = 0;
     let mut played = 0;
     for _ in 0..STEPS {

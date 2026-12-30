@@ -1,3 +1,4 @@
+mod byzantine;
 mod chaos;
 mod chat;
 mod departures;
