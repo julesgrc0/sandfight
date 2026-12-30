@@ -153,6 +153,39 @@ fn chat_is_throttled_without_expelling() {
 }
 
 #[test]
+fn a_full_table_of_honest_talkers_is_heard_whole() {
+    let mut rig = Rig::new(GameSettings {
+        max_players: 8,
+        ..settings()
+    });
+    for number in 1..8 {
+        rig.add_client(&format!("Joueur{number}"));
+        rig.pump(200);
+    }
+    rig.pump(1000);
+    assert_eq!(rig.host.players().len(), 8);
+    rig.clients[0].drain_chat();
+    let speak = |rig: &mut Rig| {
+        rig.host.send_chat("bonjour");
+        for client in &mut rig.clients[1..] {
+            client.send_chat("bonjour");
+        }
+    };
+    let mut heard = 0;
+    for _ in 0..5 {
+        speak(&mut rig);
+    }
+    for _ in 0..10 {
+        rig.pump(1100);
+        heard += rig.clients[0].drain_chat().len();
+        speak(&mut rig);
+    }
+    rig.pump(1000);
+    heard += rig.clients[0].drain_chat().len();
+    assert_eq!(heard, 7 * 15);
+}
+
+#[test]
 fn unread_chat_is_bounded() {
     let (mut rig, mut raw) = table();
     for line in 0..80 {

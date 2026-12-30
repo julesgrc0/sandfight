@@ -25,7 +25,6 @@ const LEAD_LIMIT: u64 = 120;
 const MAX_PLAYERS: u8 = 8;
 const MIN_MATCH_PLAYERS: u8 = 2;
 const HIGHEST_POSITION: u64 = u64::MAX / 2;
-const HOST_ALLOWANCE: u32 = 4;
 const DOUBT_TICKS: u32 = 300;
 const HOST_TALKS_WITHIN_MS: u64 = 1_500;
 const VOTES_TAKEN: usize = 2;
@@ -142,7 +141,7 @@ impl<T: Transport> ClientSession<T> {
             events: Vec::new(),
             chat: Vec::new(),
             resynced: false,
-            guard: Guard::scaled(0, HOST_ALLOWANCE),
+            guard: Guard::over_the_host(0),
             identity: Identity::generate(),
             table: None,
             reported_ms: 0,

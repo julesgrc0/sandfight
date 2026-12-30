@@ -347,6 +347,6 @@ fn the_host_cannot_bury_the_client_in_chat() {
     }
     hostile.pump(1_000);
     let received = hostile.client.drain_chat().len();
-    assert!((20..=24).contains(&received), "{received}");
+    assert!((35..=42).contains(&received), "{received}");
     assert!(!hostile.refused());
 }

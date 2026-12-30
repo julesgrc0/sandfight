@@ -5,6 +5,8 @@ const BYTE_BURST: u32 = 4 * 1024 * 1024;
 const BYTES_PER_SECOND: u32 = 512 * 1024;
 const CHAT_BURST: u32 = 5;
 const CHATS_PER_SECOND: u32 = 1;
+const RELAYED_TALKERS: u32 = 7;
+const HOST_ALLOWANCE: u32 = 4;
 const FORGIVEN_PER_SECOND: u64 = 2;
 const EXPELLED_AT: u32 = 100;
 const MAX_UNREAD_CHAT: usize = 64;
@@ -81,7 +83,16 @@ impl Guard {
         Guard::scaled(now_ms, 1)
     }
 
-    pub fn scaled(now_ms: u64, factor: u32) -> Guard {
+    pub fn over_the_host(now_ms: u64) -> Guard {
+        let mut guard = Guard::scaled(now_ms, HOST_ALLOWANCE);
+        guard.chat = Bucket::new(
+            CHAT_BURST * RELAYED_TALKERS,
+            CHATS_PER_SECOND * RELAYED_TALKERS,
+        );
+        guard
+    }
+
+    fn scaled(now_ms: u64, factor: u32) -> Guard {
         Guard {
             messages: Bucket::new(MESSAGE_BURST * factor, MESSAGES_PER_SECOND * factor),
             bytes: Bucket::new(BYTE_BURST * factor, BYTES_PER_SECOND * factor),
