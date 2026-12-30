@@ -165,14 +165,12 @@ impl Ground {
                     continue;
                 }
                 let at = (x - REACH, y - 1);
-                let columns = x - CAVE_BOX_WIDTH + 1..=x;
-                let hung = columns
-                    .clone()
-                    .filter(|&column| ground.rock[ground.at(column, y)] == 0)
-                    .count() as u32;
-                let pierced = columns
-                    .clone()
-                    .any(|column| i32::from(fresh[ground.at(column, y - 1)]) < CAVE_BOX_HEIGHT);
+                let mut hung = 0u32;
+                let mut pierced = false;
+                for column in x - CAVE_BOX_WIDTH + 1..=x {
+                    hung += u32::from(ground.rock[ground.at(column, y)] == 0);
+                    pierced |= i32::from(fresh[ground.at(column, y - 1)]) < CAVE_BOX_HEIGHT;
+                }
                 let group = if !walk.stands(canvas, at) {
                     0
                 } else if walk.is_safe(at) {
@@ -193,10 +191,12 @@ impl Ground {
         ground
     }
 
+    #[inline(always)]
     fn at(&self, x: i32, y: i32) -> usize {
         (x * self.height + y) as usize
     }
 
+    #[inline(always)]
     fn node(&self, x: i32, y: i32) -> Option<usize> {
         if !(0..self.width).contains(&x) || !(0..self.height).contains(&y) {
             return None;
@@ -210,15 +210,24 @@ impl Ground {
         (node.x, node.y)
     }
 
+    #[inline(always)]
     fn room_fits(&self, from: i32, to: i32, bottom: i32, rows: i32) -> bool {
         let (left, right) = (from.min(to), from.max(to));
         left >= 0
             && right < self.width
             && bottom < self.height - BEDROCK_ROWS
-            && (left..=right).all(|column| {
-                let slot = self.at(column, bottom);
-                i32::from(self.clear[slot]) >= rows && self.rock[slot + 1] > 0
-            })
+            && self.floor_fits(left, right, bottom, rows)
+    }
+
+    #[inline(always)]
+    fn floor_fits(&self, left: i32, right: i32, bottom: i32, rows: i32) -> bool {
+        for column in left..=right {
+            let slot = self.at(column, bottom);
+            if i32::from(self.clear[slot]) < rows || self.rock[slot + 1] == 0 {
+                return false;
+            }
+        }
+        true
     }
 
     fn wall_holds(&self, x: i32, bottom: i32, rows: i32) -> bool {
@@ -248,7 +257,7 @@ impl Ground {
             }
         }
         let start = x - heading * ROOM_WIDTH;
-        for rows in ROOM_HEIGHTS {
+        for &rows in ROOM_HEIGHTS.iter() {
             let tall = rows + CAVE_BOX_HEIGHT;
             let price = ROOM_COST + rows as u32;
             if let Some(from) = self.node(start, y - rows) {

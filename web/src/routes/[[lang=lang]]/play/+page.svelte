@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import { trackAudioContexts } from '#lib/play/audio.ts';
+	import { isGameCrash } from '#lib/play/crash.ts';
 	import Diagnostic from '#lib/play/Diagnostic.svelte';
 	import { diagnosticRequested } from '#lib/play/diagnostic.ts';
 	import { releaseLostButtons } from '#lib/play/buttons.ts';
@@ -90,8 +91,17 @@
 		if (event.key === 'F3') event.preventDefault();
 	}
 
+	function failOnCrash(error: unknown) {
+		if (isGameCrash(error)) fail(t.crashed);
+	}
+
+	const onError = (event: ErrorEvent) => failOnCrash(event.error);
+	const onRejection = (event: PromiseRejectionEvent) => failOnCrash(event.reason);
+
 	onMount(() => {
 		window.addEventListener('keydown', onKeydown, true);
+		window.addEventListener('error', onError);
+		window.addEventListener('unhandledrejection', onRejection);
 		diagnostic = diagnosticRequested(location.search);
 
 		const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
@@ -241,6 +251,8 @@
 
 		return () => {
 			window.removeEventListener('keydown', onKeydown, true);
+			window.removeEventListener('error', onError);
+			window.removeEventListener('unhandledrejection', onRejection);
 			window.removeEventListener('touchend', onTouchEnd, true);
 			window.removeEventListener('touchend', cover.request);
 			orientation.removeEventListener('change', reorient);

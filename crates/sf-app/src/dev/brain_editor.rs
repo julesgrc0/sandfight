@@ -487,10 +487,15 @@ impl BrainEditor {
     }
 
     pub fn file_text(&self) -> String {
-        self.valid
-            .as_deref()
-            .unwrap_or(&self.draft.brains)
-            .to_json()
+        self.file_brains().to_json()
+    }
+
+    pub fn file_bytes(&self) -> Vec<u8> {
+        self.file_brains().packed()
+    }
+
+    fn file_brains(&self) -> &Brains {
+        self.valid.as_deref().unwrap_or(&self.draft.brains)
     }
 
     pub fn mark_saved(&mut self) {
