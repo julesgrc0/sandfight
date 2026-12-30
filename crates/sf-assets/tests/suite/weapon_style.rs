@@ -2,13 +2,19 @@ use std::collections::BTreeSet;
 
 use sf_assets::{Catalog, Pixel, SpriteId, palette_key};
 
-const REDRAWN: [&str; 6] = [
+const REDRAWN: [&str; 12] = [
     "rocket",
     "rifle",
     "machine_gun",
     "grenade",
     "frag_grenade",
     "dynamite",
+    "homing_missile",
+    "xray",
+    "drill",
+    "bat",
+    "fist",
+    "grapple",
 ];
 const KINDS: [&str; 4] = ["weapon", "card", "held", "proj"];
 const MAX_COLORS: usize = 10;

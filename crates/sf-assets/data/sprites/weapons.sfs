@@ -27,14 +27,14 @@ kGHHkHmk
 ..kkkk..
 
 sprite weapon_fist 10 8 1
-....kkkk..
-.kkkRRRRk.
-kwkRwwlllk
-kwkRkkkTTk
-kwkkRRlkTk
-kwkkllTkTk
-.kkkkTkTk.
-....kkkk..
+.kk.kkkk..
+kwmkRRRRk.
+kwmRwRRRRk
+kwmkkkRRTk
+kwmkRRkTTk
+kwmkTTkTTk
+.kmkkkTTk.
+..k...kk..
 
 sprite weapon_dynamite 6 12 1
 ...y..
@@ -51,13 +51,13 @@ kRTRTk
 .kkkk.
 
 sprite weapon_drill 14 8 1
-.kkkkkk.......
-kywwyyykkkk...
-kzwzzzkmkmokk.
-kzzzzzkmknmonk
-krrrrrkmkonkk.
-.kkkkkkkkkk...
-.khjk.........
+.kkkkkkknokk..
+kywwyyyoommnk.
+kyyyyyyommnnok
+kyyyyyyomnnomk
+kzzzzzzonnomk.
+.kookkkknokk..
+.kook...kk....
 ..kk..........
 
 sprite weapon_mine 12 6 1
@@ -159,16 +159,16 @@ kiiijiiiiiik
 .kkkkkkkkkk.
 
 sprite weapon_grapple 14 10 1
-............k.
-...........kmk
-.kkkkkkkk.kmkn
-kmwwmmywmkmkkk
-knnnnnynkmmmmw
-koooooyooknkkk
-.kkkkkkkk.knko
-..kcqk.....knk
-..kcqk......k.
-...kk.........
+..........kk..
+.kkkkkkk.kmmk.
+kmmmmmmmkmkkk.
+knnnnnnnommmmk
+koooooookokkk.
+kokkdeddkkook.
+kokddeddekkk..
+kokddeddek....
+.k.kdeddk.....
+....kkkk......
 
 sprite weapon_time_pill 12 8 1
 ..kkkkkkkk..
@@ -199,14 +199,14 @@ khhhhiiiik
 ...kkkk...
 
 sprite weapon_xray 18 8 1
-.........kk.k.kk..
-.lkkkkkkkyrkykwwk.
-kmwwmmmwkyrkkwwuuk
-knnunbnnkyrkkwuuvk
-koooooookyrkkuuvvk
-.kkkkkkkkyrkykvvk.
-..kctk...kk.k.kk..
-...kk.............
+...kkkk.........k.
+..kmuuuk.k.....knk
+.kkuuvvkkmkk..knk.
+kmmxxxxmkmkmkknkk.
+knnnnnnnomomoonuuk
+koooooookmkmkknkk.
+.kookkkkkmkk..knnk
+..kk.....k.....kk.
 
 sprite weapon_clone 10 12 1
 ..kkkkkk..
@@ -249,12 +249,12 @@ kuukukuwxvvk
 ...kkkkkk...
 
 sprite weapon_bat 16 6 1
-............kkkk
-.k.....kkkkkcccB
-kqkkkkkppccBwwBc
-kqqqqqppcccccccc
-kqkkkkkqrrrrrrrr
-.k.....kkkkkkkkk
+.k.......kkkkkk.
+kqkkkkkkkcccccck
+kqoooocccpwwwppk
+kqoooopppppppppk
+kqkkkkkkkqqqqqqk
+.k.......kkkkkk.
 
 sprite weapon_machine_gun 18 8 1
 .....k.........k..
@@ -335,11 +335,11 @@ sprite weapon_sheep 16 12 1
 ...kk..kk.......
 
 sprite weapon_homing_missile 18 8 1
-.kkk.........kkkk.
-kmnokkkkkkkkkmnnok
-kmnokwuuwllklmnjok
-kmnokuuuulllrmnjok
-kmnokuuuullrrmnjok
-kmnoknnnnrrknmnjok
-kmnokkkkkkkkkmnnok
-.kkk.........kkkk.
+.kkkkkkkkkkkkkkk..
+koowwwwwwwwwwoowk.
+koonnoooonnnnoowRk
+kooooouuooooooowk.
+koowwouuowwwwoowk.
+koonnoooonnnnoowRk
+koooooooooooooowk.
+.kkkkkkkkkkkkkkk..
