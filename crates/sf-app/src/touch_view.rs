@@ -689,7 +689,7 @@ fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str
         PadControl::Square if hatch.is_some_and(|hatch| hatch != Hatch::Detonate) => {
             hatch.map(|found| tr(found.label()))
         }
-        PadControl::Cross if hatch == Some(Hatch::Detonate) => Some(tr("Exploser")),
+        PadControl::Cross if hatch == Some(Hatch::Detonate) => Some(tr("Boum")),
         PadControl::Cross => Some(tr("Tir")),
         PadControl::Circle => Some(tr("Saut")),
         PadControl::Square => Some(tr("Salto")),
@@ -698,7 +698,7 @@ fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str
     }
 }
 
-fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
+pub(crate) fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
     hatch
         .filter(|hatch| match control {
             PadControl::Square => *hatch != Hatch::Detonate,
@@ -710,6 +710,10 @@ fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> 
 
 fn body_radius(radius: f32) -> f32 {
     radius * FACE_BODY
+}
+
+pub(crate) fn legend_room(radius: f32) -> f32 {
+    body_radius(radius) * LEGEND_WIDTH
 }
 
 fn legend_scale(radius: f32, scale: i32, width_of: impl Fn(&str, i32) -> i32) -> Option<i32> {
@@ -764,7 +768,9 @@ fn draw_face_button(
         Some(label) => Some(
             (1..=view.scale)
                 .rev()
-                .find(|size| ui.text_width(label, *size) as f32 <= rest_radius * LEGEND_WIDTH)
+                .find(|size| {
+                    ui.text_width(label, *size) as f32 <= legend_room(view.layout.face.radius)
+                })
                 .unwrap_or(1),
         ),
         None => size,
@@ -1127,9 +1133,9 @@ mod tests {
     #[test]
     fn the_cross_says_it_blows_the_sheep_up() {
         let hatch = Some(Hatch::Detonate);
-        assert_eq!(face_legend(PadControl::Cross, hatch), Some("Exploser"));
+        assert_eq!(face_legend(PadControl::Cross, hatch), Some("Boum"));
         assert_eq!(face_legend(PadControl::Square, hatch), Some("Salto"));
-        assert_eq!(hatch_fit(PadControl::Cross, hatch), Some("Exploser"));
+        assert_eq!(hatch_fit(PadControl::Cross, hatch), Some("Boum"));
         assert_eq!(hatch_fit(PadControl::Square, hatch), None);
     }
 

@@ -17,7 +17,7 @@ use crate::hud::{
 };
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
-use crate::layout::{PAD, ROW, Rect as ViewRect};
+use crate::layout::{PAD, Rect as ViewRect};
 use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;
 use crate::parachute::{

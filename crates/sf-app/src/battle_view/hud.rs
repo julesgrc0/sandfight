@@ -1,4 +1,5 @@
 use super::*;
+use crate::hud::{weapon_card_icon, weapon_card_text};
 use sf_lang::tr;
 
 pub(super) struct Overhead {
@@ -213,21 +214,14 @@ impl BattleView {
         };
         let scale = frame.scale;
         let weapon = game.selected_weapon();
-        let side = ROW * 2 * scale;
-        let pad = PAD * scale;
         let band = &frame.layout.weapon_card;
-        let card = ViewRect {
-            x: band.x + pad,
-            y: band.y + band.h - side - pad,
-            w: side,
-            h: side,
-        };
+        let card = weapon_card_icon(band, scale);
         if let Some(vehicle) = game.vehicle_of(unit) {
             self.draw_ridden_vehicle(d, ui, frame, vehicle, &card);
             return;
         }
         self.draw_card(d, weapon, &card, None, 1.0);
-        let text_x = card.x + side + pad;
+        let text_x = weapon_card_text(band, scale).x;
         ui.draw_text(
             d,
             tr(weapon.spec().name_fr),

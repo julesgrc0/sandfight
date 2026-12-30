@@ -1,13 +1,17 @@
 use crate::access::Access;
 use crate::bindings::ALL_ACTIONS;
+use crate::bindings::Bindings;
 use crate::brush::Tool;
 use crate::chat_table::table;
 use crate::compact_plan::compact_plan;
 use crate::dialog::{LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, link_question_layout};
 use crate::fit::fit_text;
+use crate::gamepad::PadBindings;
 use crate::general_settings::{GENERAL_OPTIONS, fitted_language_value, value_room};
 use crate::graphics::{PRESETS, options};
-use crate::hud::hud_layout;
+use crate::hints::{Controls, Device, Hatch};
+use crate::hud::{hud_layout, weapon_card_text};
+use crate::key_names::KeyNames;
 use crate::language::LanguageChoice;
 use crate::layout::safe_area;
 use crate::layout::{
@@ -17,8 +21,10 @@ use crate::layout::{
 use crate::lesson_layout::{LessonTools, SAMPLE, lesson_screen, tool_text};
 use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
-use crate::mission_framing::{TextMetrics, panel_content};
-use crate::mission_layout::{counter_text, end_card, iconed_room, mission_panel, title_scale};
+use crate::mission_framing::{TextMetrics, chip_size, panel_content};
+use crate::mission_layout::{
+    counter_text, end_card, hatch_chip, iconed_room, mission_panel, title_scale,
+};
 use crate::online::{
     CONNECT_HINT_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION, SEARCHING, VISIBLE_NEARBY,
 };
@@ -37,6 +43,8 @@ use crate::setup_layout::{
 };
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
 use crate::time_view::{BUTTON_LABELS, PROMPT, WAITING, choice_buttons, prompt_rect};
+use crate::touch::PadControl;
+use crate::touch_view::{hatch_fit, legend_room};
 use crate::tutorial::{MISSIONS, end_content, lesson_end_content, lessons};
 use crate::tutorial_layout::{CardFace, TutorialTab, tutorial_layout};
 use crate::ui::{ELEMENTS_TAB, WEAPONS_TAB};
@@ -986,6 +994,64 @@ fn every_battle_prompt_fits() {
             let buttons = choice_buttons(screen, scale, top);
             for (button, label) in buttons.iter().zip(BUTTON_LABELS) {
                 audit.check(&what, tr(label), button.w, button.h);
+            }
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_blast_prompt_fits() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let what = format!("{screen:?}");
+            let safe = SafeScreen::new(screen, Insets::default(), scale);
+            let hud = safe.hud();
+            let text = weapon_card_text(&hud.weapon_card, scale);
+            let room = text.w.min(screen.0 - text.x);
+            audit.check_lines(&what, tr("Choisir une cible"), room, 1);
+
+            let top = hud.top_bar.y + hud.top_bar.h;
+            let zone = Rect {
+                x: safe.area.x,
+                y: top,
+                w: safe.area.w,
+                h: safe.notice(0, false).1 - top,
+            };
+            let line = audit.font.height() as i32 * scale;
+            for device in [Device::Keyboard, Device::Gamepad, Device::Touch] {
+                let hint = Controls {
+                    device,
+                    keys: &Bindings::default(),
+                    names: &KeyNames::default(),
+                    pad: &PadBindings::default(),
+                }
+                .hatch(Hatch::Detonate);
+                let size = {
+                    let measure = |text: &str| audit.width(text);
+                    let metrics = TextMetrics {
+                        scale,
+                        line,
+                        measure: &measure,
+                    };
+                    chip_size(&hint, None, &metrics)
+                };
+                let chips = hatch_chip(&zone, scale, size, &[], top + 2 * scale, &[]);
+                let frame = chips[0].frame;
+                if frame.x < zone.x || frame.x + frame.w > zone.x + zone.w {
+                    audit.fail(format!("{what} {device:?}: {} ({})", hint.label, frame.w));
+                }
+            }
+
+            let legend = hatch_fit(PadControl::Cross, Some(Hatch::Detonate)).expect("legend");
+            let room = legend_room(safe.pad().face.radius);
+            let width = audit.width(legend) / scale;
+            if width as f32 > room {
+                audit.fail(format!("{what}: {legend} ({room}, {width})"));
             }
         }
     });

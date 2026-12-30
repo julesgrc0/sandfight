@@ -133,6 +133,29 @@ pub fn weapon_card_band(scale: i32) -> i32 {
     (ROW * 2 + PAD * 2) * scale
 }
 
+pub fn weapon_card_icon(band: &Rect, scale: i32) -> Rect {
+    let side = ROW * 2 * scale;
+    let pad = PAD * scale;
+    Rect {
+        x: band.x + pad,
+        y: band.y + band.h - side - pad,
+        w: side,
+        h: side,
+    }
+}
+
+pub fn weapon_card_text(band: &Rect, scale: i32) -> Rect {
+    let icon = weapon_card_icon(band, scale);
+    let pad = PAD * scale;
+    let x = icon.x + icon.w + pad;
+    Rect {
+        x,
+        y: icon.y,
+        w: band.x + band.w - pad - x,
+        h: icon.h,
+    }
+}
+
 fn bar_rows(players: usize) -> i32 {
     if players > BARS_PER_ROW { 2 } else { 1 }
 }
