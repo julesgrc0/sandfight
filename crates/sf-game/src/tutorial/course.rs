@@ -312,11 +312,19 @@ impl Course {
         self.spent().then_some(Outcome::Lost(Defeat::Empty))
     }
 
+    fn striker(&self) -> crate::weapon::WeaponKind {
+        self.mission.also.unwrap_or(self.mission.weapon())
+    }
+
+    pub fn ammo_left(&self) -> Option<u8> {
+        (self.mission.ammo >= 0).then(|| self.game.ammo(PUPIL, self.striker()).max(0) as u8)
+    }
+
     fn spent(&mut self) -> bool {
         let needs_a_shot = self
             .current()
             .is_some_and(|step| step.tips.contains(&Tip::Fire));
-        let striker = self.mission.also.unwrap_or(self.mission.weapon());
+        let striker = self.striker();
         let idle = needs_a_shot
             && self.game.ammo(PUPIL, striker) == 0
             && self.game.time_split().is_none()

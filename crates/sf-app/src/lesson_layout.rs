@@ -160,6 +160,7 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
             title_width: widest(&mut tools().map(|(title, _)| title)),
             steps: 0,
             measured: false,
+            status_width: 0,
             pausable: true,
         };
     }
@@ -168,6 +169,7 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
         title_width: (text.measure)(tr(lesson.title)),
         steps: lesson.tasks.len(),
         measured: true,
+        status_width: 0,
         pausable: true,
     }
 }

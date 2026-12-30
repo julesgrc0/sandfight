@@ -245,6 +245,9 @@ struct MapPicture {
 
 pub struct App {
     tutorial_tab: Option<TutorialTab>,
+    tutorial_picker: Option<sf_game::tutorial::Subject>,
+    tutorial_refocus: Option<usize>,
+    tutorial_opener: usize,
     lesson: Option<Box<lesson::LessonRun>>,
     stats: FrameStats,
     screen: Screen,
@@ -381,6 +384,9 @@ impl App {
         );
         let app = Self {
             tutorial_tab: None,
+            tutorial_picker: None,
+            tutorial_refocus: None,
+            tutorial_opener: 0,
             lesson: None,
             stats: FrameStats::new(),
             screen: Screen::Menu,

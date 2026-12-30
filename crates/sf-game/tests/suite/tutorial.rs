@@ -694,3 +694,11 @@ fn a_walking_sheep_is_waited_for_before_losing() {
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
 }
+
+#[test]
+fn the_ammunition_left_is_counted_only_when_it_is_limited() {
+    let rocket = Subject::Weapon(WeaponKind::Rocket);
+    assert_eq!(Course::new(rocket, Level::Easy).ammo_left(), None);
+    assert_eq!(Course::new(rocket, Level::Medium).ammo_left(), Some(3));
+    assert_eq!(Course::new(rocket, Level::Hard).ammo_left(), Some(2));
+}

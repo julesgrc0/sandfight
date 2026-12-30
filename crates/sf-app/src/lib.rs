@@ -54,6 +54,7 @@ pub mod language;
 pub mod launch_log;
 pub mod layout;
 pub mod lesson_layout;
+pub mod level_picker;
 pub mod links;
 pub mod liquids;
 pub mod list_scroll;

@@ -36,6 +36,7 @@ pub struct PanelContent {
     pub title_width: i32,
     pub steps: usize,
     pub measured: bool,
+    pub status_width: i32,
     pub pausable: bool,
 }
 
@@ -44,6 +45,7 @@ pub struct MissionPanel {
     pub frame: Rect,
     pub portrait: Rect,
     pub title: Option<Rect>,
+    pub status: Option<Rect>,
     pub icon: Rect,
     pub objective: Rect,
     pub progress: Option<Rect>,
@@ -74,10 +76,11 @@ pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
     let pause = after(if content.pausable { ICON } else { 0 });
     let fixed = PAD + portrait + PAD + PAD + right + pause;
     let units = |pixels: i32| (pixels + scale - 1) / scale;
-    let title = if compact {
-        0
-    } else {
-        units(content.title_width)
+    let status = units(content.status_width);
+    let title = match compact {
+        true => status,
+        false if status > 0 => units(content.title_width) + PAD + status,
+        false => units(content.title_width),
     };
     let wanted = title.max(ICON + LINE_GAP + units(content.widest_objective));
     if !compact && wanted > room - fixed {
@@ -90,7 +93,11 @@ pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
         2
     };
     let written = lines * LINE;
-    let heading = if compact { 0 } else { LINE + LINE_GAP };
+    let heading = if compact && status == 0 {
+        0
+    } else {
+        LINE + LINE_GAP
+    };
     let inner = (heading + written).max(portrait).max(ICON);
     let width = fixed + text;
     let frame = Rect {
@@ -116,9 +123,13 @@ pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
         top + (LINE - PIP) / 2
     };
     let pips_x = right_x + if compact { after(tail) } else { 0 };
+    let beside = if status > 0 { status + PAD } else { 0 };
+    let status_left = if compact { 0 } else { text - status };
     MissionPanel {
         portrait: middle(frame.x + PAD, portrait, portrait).scaled(scale),
-        title: (!compact).then(|| row(text_x, top, text).scaled(scale)),
+        title: (!compact).then(|| row(text_x, top, text - beside).scaled(scale)),
+        status: (status > 0)
+            .then(|| row(text_x + status_left, top, text - status_left).scaled(scale)),
         icon: Rect {
             x: text_x,
             y: below + (written - ICON) / 2,
@@ -163,7 +174,12 @@ fn stacked_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
     let text = (room - fixed).max(1);
     let objective = ICON + LINE_GAP + (content.widest_objective + scale - 1) / scale;
     let written = if objective <= text { LINE } else { 2 * LINE };
-    let heading = LINE + LINE_GAP;
+    let second = if content.status_width > 0 {
+        LINE + LINE_GAP
+    } else {
+        0
+    };
+    let heading = LINE + LINE_GAP + second;
     let side = PORTRAIT + if content.measured { LINE_GAP + LINE } else { 0 };
     let frame = Rect {
         x: safe.area.x / scale + MARGIN,
@@ -181,6 +197,7 @@ fn stacked_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
     MissionPanel {
         portrait: rect(left, left_top, PORTRAIT, PORTRAIT),
         title: Some(rect(text_x, top, titled, LINE)),
+        status: (second > 0).then(|| rect(text_x, top + LINE + LINE_GAP, text, LINE)),
         icon: rect(text_x, below + (written - ICON) / 2, ICON, ICON),
         objective: rect(
             text_x + ICON + LINE_GAP,
@@ -710,6 +727,7 @@ mod tests {
             title_width: 105 * scale,
             steps,
             measured,
+            status_width: 0,
             pausable: true,
         }
     }
@@ -925,6 +943,36 @@ mod tests {
         let (under, _) = edge_arrow(&area, &panel, (210, -50), 20).unwrap();
         assert_eq!(under.y, panel.y + panel.h);
         assert!(!under.intersects(&panel));
+    }
+
+    #[test]
+    fn the_status_line_has_its_own_room_on_every_screen() {
+        for (screen, coarse) in [((1280, 720), false), ((568, 320), true), ((390, 844), true)] {
+            let scale = ui_scale(screen, coarse);
+            let safe = SafeScreen::new(screen, Insets::default(), scale);
+            let plain = mission_panel(&safe, content(scale, 2, true));
+            assert_eq!(plain.status, None);
+            let panel = mission_panel(
+                &safe,
+                PanelContent {
+                    status_width: 100 * scale,
+                    ..content(scale, 2, true)
+                },
+            );
+            let status = panel.status.unwrap();
+            assert!(status.w >= 100 * scale, "{screen:?} {status:?}");
+            for part in [panel.objective, panel.portrait, panel.icon]
+                .into_iter()
+                .chain(panel.title)
+                .chain(panel.progress)
+                .chain(panel.pause)
+                .chain(panel.pips.iter().copied())
+            {
+                assert!(!status.intersects(&part), "{screen:?} {status:?} {part:?}");
+            }
+            assert!(status.y + status.h <= panel.frame.y + panel.frame.h);
+            assert!(status.x + status.w <= panel.frame.x + panel.frame.w);
+        }
     }
 
     #[test]

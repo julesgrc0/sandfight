@@ -56,7 +56,9 @@ pub use nearby::{NearbyListAction, NearbyListView};
 pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
-pub use tutorial::{ELEMENTS_TAB, MarkView, PanelView, TutorialAction, TutorialView, WEAPONS_TAB};
+pub use tutorial::{
+    ELEMENTS_TAB, MarkView, PanelView, TutorialAction, TutorialView, VEHICLES_TAB, WEAPONS_TAB,
+};
 
 const SLIDER_GAP: i32 = 2;
 const TITLE_ICON: i32 = 16;
