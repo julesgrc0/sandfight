@@ -3,7 +3,8 @@ use sf_assets::Sfx;
 use sf_core::IVec2;
 use sf_game::tuning::BURST_INTERVAL_TICKS;
 use sf_game::{
-    FlyoverKind, Game, GameEvent, Phase, Vehicle, VehicleKind, VehicleMotion, WeaponKind,
+    BuildingKind, FlyoverKind, Game, GameEvent, Phase, Vehicle, VehicleKind, VehicleMotion,
+    WeaponKind,
 };
 
 pub const LARGE_EXPLOSION_RADIUS: i32 = 14;
@@ -12,6 +13,7 @@ const TICKS_PER_SECOND: u32 = 60;
 const ENGINE_TICKS: u64 = 12;
 const ROLLING_TICKS: u64 = 6;
 const ROTOR_TICKS: u64 = 15;
+const GUST_TICKS: u64 = 45;
 
 pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
@@ -121,6 +123,7 @@ pub struct VehicleHum {
     rolling_until: u64,
     engine_at: u64,
     rotor_at: u64,
+    gust_at: u64,
 }
 
 fn beat(next: &mut u64, tick: u64, period: u64) -> bool {
@@ -159,6 +162,13 @@ impl VehicleHum {
         }
         if airborne && beat(&mut self.rotor_at, tick, ROTOR_TICKS) {
             cues.push(Sfx::Rotor);
+        }
+        let blowing = game
+            .buildings()
+            .iter()
+            .any(|building| building.kind == BuildingKind::Fan);
+        if blowing && beat(&mut self.gust_at, tick, GUST_TICKS) {
+            cues.push(Sfx::Gust);
         }
         cues
     }

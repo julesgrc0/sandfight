@@ -5,10 +5,10 @@ use crate::tuning::{
     ESCAPE_RADIUS, FALL_DAMAGE_PER_SPEED, FIRE_DAMAGE, GRAVITY, HAZARD_INTERVAL_TICKS, JUMP_BACK,
     JUMP_FORWARD, LAVA_DAMAGE, LAVA_LAKE_CELLS, LAVA_POOL_DAMAGE, LAVA_SPLASH_CELLS,
     LAVA_SPLASH_DAMAGE, LIQUID_FALL_SPEED, LIQUID_RISE_SPEED, LIQUID_WALK_TICKS_PER_CELL,
-    MAX_FALL_SPEED, MAX_STEP_UP, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, OUTSIDE_PULL,
-    PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, SHORE_SLIP_TICKS, SINK_TICKS,
-    SUFFOCATION_CELLS, SUFFOCATION_DAMAGE, SUFFOCATION_TICKS, UNIT_HEIGHT, UNIT_WIDTH,
-    WALK_TICKS_PER_CELL,
+    MAX_FALL_SPEED, MAX_LAUNCH_SPEED, MAX_STEP_UP, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS,
+    OUTSIDE_PULL, PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED,
+    SHORE_SLIP_TICKS, SINK_TICKS, SUFFOCATION_CELLS, SUFFOCATION_DAMAGE, SUFFOCATION_TICKS,
+    UNIT_HEIGHT, UNIT_WIDTH, WALK_TICKS_PER_CELL, WIND_MACHINE_GUST,
 };
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
@@ -214,6 +214,24 @@ pub fn step_unit_within(
     fall_damage: bool,
     bounds: (i32, i32),
 ) -> UnitStep {
+    let air = Air { wind, gust: 0 };
+    step_unit_in(unit, world, control, air, fall_damage, bounds)
+}
+
+#[derive(Copy, Clone)]
+pub(crate) struct Air {
+    pub(crate) wind: i32,
+    pub(crate) gust: i32,
+}
+
+pub(crate) fn step_unit_in(
+    unit: &mut Unit,
+    world: &World,
+    control: UnitControl,
+    air: Air,
+    fall_damage: bool,
+    bounds: (i32, i32),
+) -> UnitStep {
     let mut step = UnitStep::default();
     if !unit.exposed() {
         return step;
@@ -243,7 +261,7 @@ pub fn step_unit_within(
     if floats(unit, in_water) {
         step_floating(unit, world, control, &mut step);
     } else {
-        step_on_foot_or_air(unit, world, control, wind, fall_damage, liquid, &mut step);
+        step_on_foot_or_air(unit, world, control, air, fall_damage, liquid, &mut step);
     }
     note_water_damage(unit, in_water);
     if unit.alive {
@@ -366,7 +384,7 @@ fn step_on_foot_or_air(
     unit: &mut Unit,
     world: &World,
     control: UnitControl,
-    wind: i32,
+    air: Air,
     fall_damage: bool,
     liquid: bool,
     step: &mut UnitStep,
@@ -381,7 +399,7 @@ fn step_on_foot_or_air(
         }
     }
     if matches!(unit.motion, Motion::Airborne | Motion::Parachute) {
-        step_flying(unit, world, control, wind, fall_damage, liquid, step);
+        step_flying(unit, world, control, air, fall_damage, liquid, step);
     }
 }
 
@@ -770,7 +788,7 @@ fn step_flying(
     unit: &mut Unit,
     world: &World,
     control: UnitControl,
-    wind: i32,
+    air: Air,
     fall_damage: bool,
     liquid: bool,
     step: &mut UnitStep,
@@ -779,7 +797,7 @@ fn step_flying(
     let parachute = unit.motion == Motion::Parachute;
     if parachute {
         unit.vel.y = (unit.vel.y + GRAVITY).min(PARACHUTE_FALL_SPEED);
-        unit.vel.x = PARACHUTE_DRIFT_PER_WIND * wind;
+        unit.vel.x = PARACHUTE_DRIFT_PER_WIND * air.wind;
     } else {
         let cap = if liquid {
             LIQUID_FALL_SPEED
@@ -791,6 +809,7 @@ fn step_flying(
             unit.vel.x = unit.vel.x * 9 / 10;
         }
     }
+    blow(unit, world, air.gust);
     let impact_speed = unit.vel.y;
     let landed = fly(unit, world);
     let direction = i32::from(control.right) - i32::from(control.left);
@@ -813,6 +832,19 @@ fn step_flying(
             hurt(unit, step.fall_damage, step);
         }
     }
+}
+
+fn blow(unit: &mut Unit, world: &World, gust: i32) {
+    let side = gust.signum();
+    let cell = unit.pos.floor();
+    let beside = IVec2 {
+        x: cell.x + side,
+        y: cell.y,
+    };
+    if side == 0 || !is_free(world, beside) {
+        return;
+    }
+    unit.vel.x = (unit.vel.x + WIND_MACHINE_GUST * gust).clamp(-MAX_LAUNCH_SPEED, MAX_LAUNCH_SPEED);
 }
 
 pub(crate) struct Flight {

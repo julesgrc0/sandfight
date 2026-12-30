@@ -45,6 +45,12 @@ const TESLA: Mission = Mission {
     ..PLAIN
 };
 
+const FAN: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::Fan),
+    title: "La soufflerie",
+    ..PLAIN
+};
+
 const fn gunner(x: i32, salvo: Salvo) -> Actor {
     Actor {
         spot: spot(x, 0),
@@ -55,7 +61,7 @@ const fn gunner(x: i32, salvo: Salvo) -> Actor {
 
 const RAISE_FORT: &[Tip] = &[Tip::Fire];
 
-pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 5] = [
+pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     (
         Subject::Weapon(WeaponKind::Turret),
         [
@@ -319,6 +325,55 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 5] = [
             relief: &[(0, 130), (259, 130), (260, 132), (420, 132), (421, 130)],
             blocks: &[water(260, 130, 420, 131)],
             ..TESLA
+        },
+    ),
+    levels(
+        Mission {
+            landmark: area(272, 104, 436, 129),
+            steps: &[step(
+                "Toucher la cible hors de portée grâce au souffle",
+                Goal::Destroy,
+                AIM_AND_FIRE,
+            )],
+            also: Some(WeaponKind::Rocket),
+            start: spot(272, 0),
+            others: &[target(434, 0, 20)],
+            relief: &[(0, 130), (283, 130), (284, 160), (347, 160), (348, 130)],
+            blocks: &[
+                rock(284, 160, 347, 175),
+                lava(284, 150, 347, 159),
+                rock(286, 102, 414, 114),
+            ],
+            ..FAN
+        },
+        Mission {
+            landmark: area(250, 100, 400, 129),
+            steps: &[step(
+                "Franchir la fosse grâce au souffle",
+                Goal::Reach(area(340, 100, 400, 129)),
+                &[Tip::Point, Tip::Jump],
+            )],
+            ammo: 1,
+            start: spot(280, 0),
+            others: &[guide(390, 0)],
+            relief: &[(0, 130), (294, 130), (295, 160), (339, 160), (340, 130)],
+            blocks: &[rock(295, 160, 339, 175), lava(295, 150, 339, 159)],
+            ..FAN
+        },
+        Mission {
+            landmark: area(260, 100, 400, 129),
+            steps: &[step("Détourner la roquette", Goal::Outlast, POINT)],
+            unhurt: true,
+            ammo: 1,
+            start: spot(380, 0),
+            others: &[gunner(
+                260,
+                Salvo::Rocket {
+                    degrees: 20,
+                    charge: 80,
+                },
+            )],
+            ..FAN
         },
     ),
 ];

@@ -4,6 +4,7 @@ use crate::arsenal::{
 };
 use crate::building::Building;
 use crate::building::Kit;
+use crate::building::gust_at;
 use crate::drill::Drill;
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
@@ -34,7 +35,7 @@ use crate::tuning::{
     SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
     TURN_INTRO_TICKS, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX,
 };
-use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
+use crate::unit::{Air, Facing, Motion, Unit, UnitControl, step_unit_in};
 use crate::vehicle::Vehicle;
 use crate::walker::{Walker, WalkerKind};
 use crate::weapon::{Behavior, WeaponKind};
@@ -1031,11 +1032,16 @@ impl Game {
             let control = self.unit_control(id, buttons);
             let unit = &mut self.units[index];
             unit.shocked_ticks = unit.shocked_ticks.saturating_sub(1);
-            let step = step_unit_within(
+            let at = self.units[index].center();
+            let air = Air {
+                wind: self.wind,
+                gust: gust_at(&self.buildings, &self.world, at),
+            };
+            let step = step_unit_in(
                 &mut self.units[index],
                 &self.world,
                 control,
-                self.wind,
+                air,
                 self.settings.fall_damage,
                 bounds,
             );

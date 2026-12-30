@@ -6,6 +6,7 @@ use crate::bot_terrain::{Environment, Walk};
 #[cfg(test)]
 use crate::brain::Brains;
 use crate::brain::Tuning;
+use crate::building::Building;
 use crate::explosion::{damage_units, falloff};
 use crate::game::Game;
 use crate::input::Buttons;
@@ -127,6 +128,7 @@ pub(crate) struct Gunnery {
     weights: Weights,
     units: Vec<Unit>,
     vehicles: Vec<Vehicle>,
+    buildings: Vec<Building>,
     wind: i32,
     gunner: u8,
     player: u8,
@@ -157,6 +159,7 @@ impl Gunnery {
             weights,
             units,
             vehicles: game.vehicles().to_vec(),
+            buildings: game.buildings().to_vec(),
             wind: game.wind(),
             gunner,
             player,
@@ -178,6 +181,7 @@ impl Gunnery {
         }
         let around = Surroundings {
             vehicles: &vehicles,
+            buildings: &self.buildings,
             ..Surroundings::open(terrain, &self.units, self.wind)
         };
         let flight = projectile_trajectory(&around, shell(tank, self.gunner), u32::MAX);

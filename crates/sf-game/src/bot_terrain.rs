@@ -1,11 +1,12 @@
 use crate::bot_reach::ReachSearch;
 use crate::bot_weapons::SHARD_PLAN_REACH;
 use crate::bot_worms::BANANA_PLAN_REACH;
+use crate::building::Building;
 use crate::game::Game;
 use crate::input::Buttons;
 use crate::objects::{Mine, SupplyCrate};
 use crate::path::line_walk;
-use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile_past};
 use crate::tuning::{
     BANANA_PIECE_RADIUS, BOT_DRILL_DEPTH, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE,
     TICKS_PER_SECOND,
@@ -117,6 +118,7 @@ pub struct Environment<'a> {
     pub units: &'a [Unit],
     pub mines: &'a [Mine],
     pub crates: &'a [SupplyCrate],
+    pub buildings: &'a [Building],
     pub unit_hp: i32,
     pub lava_level: i32,
     pub flood: i32,
@@ -243,6 +245,7 @@ impl<'a> Environment<'a> {
             units: game.units(),
             mines: game.mines(),
             crates: game.crates(),
+            buildings: game.buildings(),
             unit_hp: game.settings().unit_hp,
             lava_level: game.lava_level(),
             flood: flood_outlook(game),
@@ -442,7 +445,13 @@ impl<'a> Environment<'a> {
                     radius = radius.max(BANANA_PLAN_REACH);
                 }
                 for _ in 0..max_ticks {
-                    match step_projectile(&mut flying, self.world, self.units, self.wind) {
+                    match step_projectile_past(
+                        &mut flying,
+                        self.world,
+                        self.units,
+                        self.buildings,
+                        self.wind,
+                    ) {
                         ProjectileStep::Flying => {}
                         ProjectileStep::Impact(at) => return Some(Threat { at, radius }),
                         ProjectileStep::Lost => return None,
@@ -742,6 +751,7 @@ mod tests {
             units,
             mines: &[],
             crates: &[],
+            buildings: &[],
             unit_hp: 200,
             lava_level: 0,
             flood: 0,

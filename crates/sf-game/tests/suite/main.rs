@@ -18,6 +18,7 @@ mod cavern;
 mod common;
 mod duel;
 mod every_weapon;
+mod fan;
 mod flyover;
 mod forfeit;
 mod full_match;

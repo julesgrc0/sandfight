@@ -6,9 +6,9 @@ use sf_core::IVec2;
 use sf_game::tuning::GIRDER_RANGE;
 use sf_game::tuning::STAIRS_RANGE;
 use sf_game::{
-    AimGuide, Aiming, BUILD_RANGE, Behavior, CRATE_AMMO, CRATE_HEAL, CrateKind, Game, POWER_TICKS,
-    Phase, Trajectory, VehicleKind, WallPreview, WeaponKind, aim_trajectory, sight_line,
-    wall_preview,
+    AimGuide, Aiming, BUILD_RANGE, Behavior, BuildingKind, CRATE_AMMO, CRATE_HEAL, CrateKind, Game,
+    POWER_TICKS, Phase, Trajectory, VehicleKind, WallPreview, WeaponKind, aim_trajectory,
+    sight_line, wall_preview,
 };
 use sf_lang::{fill, tr};
 use sf_sim::{Cell, Material, RenderPalette};
@@ -253,7 +253,11 @@ pub fn building_rings(game: &Game, local_turn: bool, hovered: Option<IVec2>) -> 
         return vec![(unit.center(), STAIRS_RANGE)];
     };
     let reach = (unit.center(), BUILD_RANGE);
-    let site = game.target().or(hovered).map(|foot| {
+    let ringed = game
+        .target()
+        .or(hovered)
+        .filter(|_| kind != BuildingKind::Fan);
+    let site = ringed.map(|foot| {
         let rect = kind.site(foot);
         let center = IVec2 {
             x: (rect.min_x + rect.max_x + 1) / 2,

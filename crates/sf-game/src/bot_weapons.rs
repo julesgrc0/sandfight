@@ -4,7 +4,7 @@ use crate::bot_planner::Planner;
 use crate::bot_terrain::distance;
 use crate::bot_worms::{BANANA_PLAN_REACH, rare_thrift};
 use crate::game::{aim_direction, shards};
-use crate::projectile::{ProjectileStep, step_projectile};
+use crate::projectile::{ProjectileStep, step_projectile_past};
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, BANANA_PIECE_DAMAGE, BANANA_PIECE_KNOCKBACK,
     BANANA_PIECE_RADIUS, BOMBER_HEIGHT, CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN, POWER_TICKS,
@@ -94,7 +94,13 @@ impl Planner<'_> {
         for mut shard in shards(self.shooter.id, at) {
             loop {
                 self.simulated_ticks += 1;
-                match step_projectile(&mut shard, self.env.world, &self.units, self.wind) {
+                match step_projectile_past(
+                    &mut shard,
+                    self.env.world,
+                    &self.units,
+                    self.env.buildings,
+                    self.wind,
+                ) {
                     ProjectileStep::Flying => {}
                     ProjectileStep::Impact(hit) => {
                         blasts.push(Blast::shard(hit));

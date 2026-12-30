@@ -1,7 +1,7 @@
 use crate::battle_view::{
     BattleView, Placement, WorldFrame, draw_range_ring, hp_label_rect, outlined,
 };
-use crate::gfx::{color, draw_segment};
+use crate::gfx::{color, draw_segment, faded};
 use crate::layout::Rect as ViewRect;
 use crate::lightning::{arc_points, arc_seed};
 use crate::sprites::building_sprite;
@@ -9,7 +9,7 @@ use crate::theme::theme;
 use crate::ui::UiResources;
 use raylib::prelude::*;
 use sf_assets::palette_color;
-use sf_core::{IVec2, hash32};
+use sf_core::{IRect, IVec2, hash32};
 use sf_game::tuning::INTERCEPT_TICKS;
 use sf_game::{Building, BuildingKind, Facing, Game, Hunt, Phase};
 
@@ -28,6 +28,35 @@ const SPARK_RARITY: u32 = 4;
 const SPARK_REACH: f32 = 2.0;
 const GROUND_STRIKE_TICKS: u64 = 24;
 const GROUND_STRIKE_RARITY: u32 = 3;
+const BLADE_TICKS: u64 = 4;
+const BLADE_FRAMES: u64 = 3;
+const STREAK_LANES: i32 = 6;
+const STREAKS_PER_LANE: i32 = 2;
+const STREAK_CELLS: i32 = 6;
+const STREAK_THICKNESS: f32 = 0.5;
+const STREAK_ALPHA: f32 = 0.35;
+
+pub(crate) fn wind_streaks(zone: IRect, facing: Facing, tick: u64) -> Vec<(IVec2, i32)> {
+    if zone.is_empty() {
+        return Vec::new();
+    }
+    let width = zone.width();
+    let travel = (tick % width as u64) as i32;
+    (0..STREAK_LANES * STREAKS_PER_LANE)
+        .map(|index| {
+            let lane = index % STREAK_LANES;
+            let start = hash32(index as u32, lane as u32, 7) % width as u32;
+            let along = (start as i32 + travel) % width;
+            let length = STREAK_CELLS.min(width - along);
+            let x = match facing {
+                Facing::Right => zone.min_x + along,
+                Facing::Left => zone.max_x - along - length + 1,
+            };
+            let y = zone.min_y + (2 * lane + 1) * zone.height() / (2 * STREAK_LANES);
+            (IVec2 { x, y }, length)
+        })
+        .collect()
+}
 
 pub(crate) struct Flight {
     pub(crate) launch: (f32, f32),
@@ -104,9 +133,14 @@ impl BattleView {
                 .get(usize::from(building.owner))
                 .map_or(0, |owner| owner.player);
             let origin = to_screen((building.pos.x, building.pos.y));
+            let spins = building.kind == BuildingKind::Fan && frame.animations;
             let placement = Placement {
                 team: self.team_index(player),
-                frame: 0,
+                frame: if spins {
+                    (game.tick() / BLADE_TICKS % BLADE_FRAMES) as usize
+                } else {
+                    0
+                },
                 at: origin,
                 zoom,
                 mirrored: building.facing == Facing::Left,
@@ -125,6 +159,21 @@ impl BattleView {
                     color(theme().text),
                 );
             }
+            if building.kind == BuildingKind::Fan {
+                let tint = color(faded(theme().text, STREAK_ALPHA));
+                let tick = if frame.animations { game.tick() } else { 0 };
+                let zone = building.wind_zone(game.world());
+                for (from, length) in wind_streaks(zone, building.facing, tick) {
+                    let row = from.y as f32 + 0.5;
+                    draw_segment(
+                        d,
+                        on_screen((from.x as f32, row)),
+                        on_screen(((from.x + length) as f32, row)),
+                        (STREAK_THICKNESS * zoom).max(1.0),
+                        tint,
+                    );
+                }
+            }
             let scale = frame.scale.max(1);
             let gap = zoom.round() as i32;
             let width = (building.rect().width() as f32 * zoom).round() as i32;
@@ -142,7 +191,7 @@ impl BattleView {
                 draw_range_ring(d, (building.center(), building.radius()), zoom, to_screen);
                 roof = draw_stock(d, building, (origin.0, top), width, zoom);
             }
-            let count = if building.kind == BuildingKind::Tesla {
+            let count = if building.kind.lifetime() > 0 {
                 u16::from(building.turns_left)
             } else {
                 building.charges
@@ -333,6 +382,23 @@ mod tests {
             grounded: true,
             struck: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_streaks_stay_in_the_zone_and_drift_downwind() {
+        let zone = IRect::new(10, 20, 79, 40);
+        for facing in [Facing::Right, Facing::Left] {
+            for tick in 0..200 {
+                for (from, length) in wind_streaks(zone, facing, tick) {
+                    assert!(zone.contains(from.x, from.y));
+                    assert!(zone.contains(from.x + length - 1, from.y));
+                }
+            }
+        }
+        let first = wind_streaks(zone, Facing::Right, 0)[0].0;
+        let later = wind_streaks(zone, Facing::Right, 1)[0].0;
+        assert_eq!((later.x - first.x).rem_euclid(zone.width()), 1);
+        assert!(wind_streaks(IRect::EMPTY, Facing::Left, 0).is_empty());
     }
 
     #[test]

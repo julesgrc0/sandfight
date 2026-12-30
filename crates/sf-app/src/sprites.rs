@@ -164,6 +164,7 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Fort => SpriteId::CardFort,
         WeaponKind::Interceptor => SpriteId::CardInterceptor,
         WeaponKind::Tesla => SpriteId::CardTesla,
+        WeaponKind::Fan => SpriteId::CardFan,
     }
 }
 
@@ -172,7 +173,7 @@ pub fn building_sprite(kind: BuildingKind) -> Option<SpriteId> {
         BuildingKind::Turret => Some(SpriteId::BuildingTurret),
         BuildingKind::Interceptor => Some(SpriteId::BuildingInterceptor),
         BuildingKind::Tesla => Some(SpriteId::BuildingTesla),
-        BuildingKind::Fan => None,
+        BuildingKind::Fan => Some(SpriteId::BuildingFan),
     }
 }
 
@@ -213,6 +214,7 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Fort => SpriteId::HeldFort,
         WeaponKind::Interceptor => SpriteId::HeldInterceptor,
         WeaponKind::Tesla => SpriteId::HeldTesla,
+        WeaponKind::Fan => SpriteId::HeldFan,
     }
 }
 
@@ -253,6 +255,7 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Fort => SpriteId::WeaponFort,
         WeaponKind::Interceptor => SpriteId::WeaponInterceptor,
         WeaponKind::Tesla => SpriteId::WeaponTesla,
+        WeaponKind::Fan => SpriteId::WeaponFan,
     }
 }
 

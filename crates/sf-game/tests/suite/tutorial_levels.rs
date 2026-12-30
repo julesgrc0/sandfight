@@ -1,6 +1,6 @@
 use sf_core::IVec2;
 use sf_game::tutorial::{Course, Defeat, Level, Outcome, PUPIL, Subject};
-use sf_game::{Buttons, Command, Phase, TickInput, WeaponCategory, WeaponKind};
+use sf_game::{Buttons, Command, Facing, Phase, TickInput, WeaponCategory, WeaponKind};
 
 const PATIENCE: u32 = 3000;
 
@@ -860,5 +860,67 @@ fn the_easy_tesla_shocks_a_wading_pupil() {
     let mut pupil = Pupil::at(WeaponKind::Tesla, Level::Hard);
     raise_tesla(&mut pupil, 330);
     skip_until_judged(&mut pupil);
+    pupil.is_not_won();
+}
+
+fn raise_fan(pupil: &mut Pupil, x: i32) {
+    lay_stairs(pupil, x, 129);
+}
+
+#[test]
+fn the_wind_carries_the_rocket_past_its_range() {
+    let mut pupil = Pupil::at(WeaponKind::Fan, Level::Easy);
+    raise_fan(&mut pupil, 256);
+    pupil.next_turn();
+    pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
+    pupil.throw(16, 85);
+    skip_until_judged(&mut pupil);
+    pupil.wins();
+}
+
+#[test]
+fn without_the_wind_the_rocket_falls_short() {
+    let mut pupil = Pupil::at(WeaponKind::Fan, Level::Easy);
+    pupil.walk_to(278);
+    pupil.wait(20);
+    pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
+    pupil.throw(16, 90);
+    pupil.next_turn();
+    pupil.is_not_won();
+}
+
+#[test]
+fn the_wind_carries_the_pupil_over_the_pit() {
+    let mut pupil = Pupil::at(WeaponKind::Fan, Level::Medium);
+    raise_fan(&mut pupil, 266);
+    pupil.next_turn();
+    pupil.walk_to(288);
+    pupil.wait(20);
+    pupil.hold(Buttons::JUMP, 1);
+    pupil.wait(20);
+    pupil.hold(Buttons::JUMP, 1);
+    pupil.wait(200);
+    pupil.wins();
+}
+
+#[test]
+fn the_wind_turns_the_rocket_back() {
+    let mut pupil = Pupil::at(WeaponKind::Fan, Level::Hard);
+    if pupil.course.pupil().facing == Facing::Right {
+        pupil.hold(Buttons::LEFT, 1);
+        pupil.wait(2);
+    }
+    raise_fan(&mut pupil, 368);
+    sit_out(&mut pupil);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_wind_machine_cannot_be_built_on_the_hard_lesson() {
+    let mut pupil = Pupil::at(WeaponKind::Fan, Level::Hard);
+    raise_fan(&mut pupil, 256);
+    assert!(pupil.course.game().projectiles().is_empty());
+    pupil.order(Command::SkipTurn);
+    sit_out(&mut pupil);
     pupil.is_not_won();
 }

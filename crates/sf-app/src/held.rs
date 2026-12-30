@@ -91,6 +91,7 @@ pub fn grip(weapon: WeaponKind) -> Grip {
         | WeaponKind::Fort
         | WeaponKind::Interceptor
         | WeaponKind::Tesla
+        | WeaponKind::Fan
         | WeaponKind::Sheep => Grip::Device,
         WeaponKind::Fist => Grip::Fist,
         WeaponKind::Drill => Grip::Drill,
@@ -128,7 +129,8 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
         | WeaponKind::Stairs
         | WeaponKind::Fort
         | WeaponKind::Interceptor
-        | WeaponKind::Tesla => (5.0, 13.0),
+        | WeaponKind::Tesla
+        | WeaponKind::Fan => (5.0, 13.0),
         WeaponKind::Sheep => (7.0, 12.0),
     }
 }
@@ -445,6 +447,7 @@ mod tests {
             (W::Fort, Device),
             (W::Interceptor, Device),
             (W::Tesla, Device),
+            (W::Fan, Device),
         ];
         assert_eq!(expected.len(), W::COUNT);
         for (weapon, held) in expected {

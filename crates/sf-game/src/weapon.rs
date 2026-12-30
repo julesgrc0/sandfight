@@ -40,6 +40,7 @@ pub enum WeaponKind {
     Fort,
     Interceptor,
     Tesla,
+    Fan,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -116,7 +117,14 @@ impl WeaponCategory {
                 W::Teleporter,
                 W::TimePill,
             ],
-            WeaponCategory::Buildings => &[W::Turret, W::Stairs, W::Fort, W::Interceptor, W::Tesla],
+            WeaponCategory::Buildings => &[
+                W::Turret,
+                W::Stairs,
+                W::Fort,
+                W::Interceptor,
+                W::Tesla,
+                W::Fan,
+            ],
         }
     }
 }
@@ -518,11 +526,20 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (0, 0, Fx::ZERO),
         false,
     ),
+    spec(
+        "Soufflerie",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 35;
-    pub const ALL: [WeaponKind; 35] = [
+    pub const COUNT: usize = 36;
+    pub const ALL: [WeaponKind; 36] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -558,6 +575,7 @@ impl WeaponKind {
         WeaponKind::Fort,
         WeaponKind::Interceptor,
         WeaponKind::Tesla,
+        WeaponKind::Fan,
     ];
 
     pub fn index(self) -> usize {
@@ -604,7 +622,8 @@ impl WeaponKind {
             | WeaponKind::Stairs
             | WeaponKind::Fort
             | WeaponKind::Interceptor
-            | WeaponKind::Tesla => WeaponCategory::Buildings,
+            | WeaponKind::Tesla
+            | WeaponKind::Fan => WeaponCategory::Buildings,
         }
     }
 
@@ -648,6 +667,7 @@ impl WeaponKind {
             WeaponKind::Fort => Behavior::Fort,
             WeaponKind::Interceptor => Behavior::Build(BuildingKind::Interceptor),
             WeaponKind::Tesla => Behavior::Build(BuildingKind::Tesla),
+            WeaponKind::Fan => Behavior::Build(BuildingKind::Fan),
         }
     }
 }

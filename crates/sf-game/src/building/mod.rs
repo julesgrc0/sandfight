@@ -1,9 +1,11 @@
+mod fan;
 mod interceptor;
 mod kit;
 mod structure;
 mod tesla;
 mod turret;
 
+pub(crate) use fan::gust_at;
 pub use interceptor::Hunt;
 pub use kit::Kit;
 pub(crate) use turret::Sightings;

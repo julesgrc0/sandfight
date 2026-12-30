@@ -66,10 +66,11 @@ pub enum Sfx {
     Sheep,
     GrenadeLauncher,
     Electric,
+    Gust,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 51] = [
+    pub const ALL: [Sfx; 52] = [
         Sfx::UiClick,
         Sfx::UiHover,
         Sfx::UiConfirm,
@@ -121,6 +122,7 @@ impl Sfx {
         Sfx::Sheep,
         Sfx::GrenadeLauncher,
         Sfx::Electric,
+        Sfx::Gust,
     ];
 
     pub fn name(self) -> &'static str {
@@ -176,6 +178,7 @@ impl Sfx {
             Sfx::Sheep => "sheep",
             Sfx::GrenadeLauncher => "grenade_launcher",
             Sfx::Electric => "electric",
+            Sfx::Gust => "gust",
         }
     }
 

@@ -1,10 +1,11 @@
-use crate::building::{Building, Hunt, Kit};
+use crate::building::{Building, Hunt, Kit, gust_at};
 use crate::path::line_walk;
 use crate::tuning::{
     GIRDER_MAX_FLIGHT_TICKS, GIRDER_MIN_FLIGHT_TICKS, GIRDER_THROW_SPEED, GIRDER_UNFOLD_TICKS,
     GRAVITY, GRENADE_RESTITUTION, HOMING_FREE_TICKS, HOMING_GUIDED_TICKS, HOMING_SPEED,
     HOMING_TURN_DEGREES, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS, REST_SPEED,
     SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, STAIRS_UNFOLD_TICKS, WIND_ACCEL_PER_UNIT,
+    WIND_MACHINE_SHOVE,
 };
 use crate::unit::Unit;
 use crate::vehicle::Vehicle;
@@ -177,6 +178,20 @@ pub fn step_projectile(
     step_projectile_among(projectile, &Surroundings::open(world, units, wind))
 }
 
+pub(crate) fn step_projectile_past(
+    projectile: &mut Projectile,
+    world: &World,
+    units: &[Unit],
+    buildings: &[Building],
+    wind: i32,
+) -> ProjectileStep {
+    let around = Surroundings {
+        buildings,
+        ..Surroundings::open(world, units, wind)
+    };
+    step_projectile_among(projectile, &around)
+}
+
 pub(crate) fn step_projectile_among(
     projectile: &mut Projectile,
     around: &Surroundings,
@@ -204,6 +219,10 @@ pub(crate) fn step_projectile_among(
         }
     }
     fly(projectile, wind);
+    blow(
+        projectile,
+        gust_at(buildings, world, projectile.pos.floor()),
+    );
     let start = projectile.pos.floor();
     let target = (projectile.pos + projectile.vel).floor();
     let mut last = start;
@@ -327,6 +346,18 @@ fn accelerate(projectile: &mut Projectile, wind: i32) {
     }
     projectile.vel.x = projectile.vel.x.clamp(-limit, limit);
     projectile.vel.y = projectile.vel.y.clamp(-limit, limit);
+}
+
+fn blow(projectile: &mut Projectile, gust: i32) {
+    if gust == 0 || projectile.load == Load::Bullet {
+        return;
+    }
+    let limit = if projectile.load == Load::Shell {
+        SHELL_SPEED
+    } else {
+        PROJECTILE_MAX_SPEED
+    };
+    projectile.vel.x = (projectile.vel.x + WIND_MACHINE_SHOVE * gust).clamp(-limit, limit);
 }
 
 fn hits_anything(projectile: &Projectile, world: &World, units: &[Unit], cell: IVec2) -> bool {

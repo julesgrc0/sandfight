@@ -309,3 +309,6 @@ pub const WIND_MACHINE_SIZE: (i32, i32) = (12, 14);
 pub const WIND_MACHINE_HP: i32 = 50;
 pub const WIND_MACHINE_TURNS: u8 = 6;
 pub const WIND_MACHINE_REACH: i32 = 70;
+pub const WIND_MACHINE_BAND: i32 = 10;
+pub const WIND_MACHINE_SHOVE: Fx = Fx::from_ratio(1, 4);
+pub const WIND_MACHINE_GUST: Fx = Fx::from_ratio(6, 100);

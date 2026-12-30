@@ -18,7 +18,7 @@ use crate::brain::{Brains, Tuning};
 use crate::brain_graph::{Dial, Policy};
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile, launcher_salvo};
-use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile_past};
 use crate::tuning::{
     AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED, CLONE_MAX_TICKS, LAUNCHER_SALVO,
     PLACE_OFFSET, airstrike_start_y,
@@ -77,7 +77,7 @@ const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const BOUNCING_MIDDLE_AIM: i32 = 40;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 33] = [
+const PLAN_ORDER: [WeaponKind; 34] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -111,6 +111,7 @@ const PLAN_ORDER: [WeaponKind; 33] = [
     WeaponKind::Fort,
     WeaponKind::Interceptor,
     WeaponKind::Tesla,
+    WeaponKind::Fan,
 ];
 
 struct Destination {
@@ -1392,7 +1393,13 @@ impl Planner<'_> {
     pub(crate) fn land(&mut self, mut projectile: Projectile) -> Option<IVec2> {
         for _ in 0..MAX_SIM_TICKS {
             self.simulated_ticks += 1;
-            match step_projectile(&mut projectile, self.env.world, &self.units, self.wind) {
+            match step_projectile_past(
+                &mut projectile,
+                self.env.world,
+                &self.units,
+                self.env.buildings,
+                self.wind,
+            ) {
                 ProjectileStep::Flying => {}
                 ProjectileStep::Impact(at) => return Some(at),
                 ProjectileStep::Lost => return None,
