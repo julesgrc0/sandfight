@@ -89,6 +89,7 @@ pub mod setup;
 pub mod setup_layout;
 pub mod shade;
 pub mod sharp_shader;
+pub mod shot_fx;
 pub mod skin_preview;
 pub mod skin_screen;
 pub mod skins;
