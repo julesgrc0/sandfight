@@ -597,6 +597,7 @@ impl BattleView {
             let placement = Placement::neutral(frame_index, origin, zoom);
             self.draw_turned(d, id, &placement, projectile_turn(projectile));
         }
+        self.draw_building_attacks(d, frame, &to_screen);
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);
         self.draw_air_trails(d, frame.effects, zoom, &to_screen);

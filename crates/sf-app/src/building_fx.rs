@@ -1,0 +1,676 @@
+use crate::battle_view::{BattleView, WorldFrame};
+use crate::building_view::{PIVOT_ROW, barrel_line};
+use crate::effects::Discharge;
+use crate::gfx::{color, draw_segment, faded};
+use crate::graphics::ParticleLevel;
+use crate::lightning::{arc_points, arc_seed};
+use crate::particles::{Grain, Particles};
+use crate::shot_fx::SMOKE_COLORS;
+use crate::theme::theme;
+use raylib::prelude::*;
+use sf_assets::palette_color;
+use sf_core::hash32;
+use sf_game::tuning::{INTERCEPT_TICKS, TESLA_INTERVAL_TICKS, TICKS_PER_SECOND};
+use sf_game::{Building, BuildingKind, Facing, Game, Hunt, Prey, Shot};
+use std::f32::consts::{PI, TAU};
+
+const BARREL_TURN_DEGREES_PER_SECOND: f32 = 150.0;
+const SWEEP_DEGREES: f32 = 22.0;
+const SWEEP_TICKS: u64 = 300;
+const BALL_ROW: f32 = 3.0;
+const DASH_CELLS: f32 = 3.0;
+const DASH_PERIOD: f32 = 2.0 * DASH_CELLS;
+const DASH_CELLS_PER_TICK: f32 = 0.25;
+const DASH_THICKNESS: f32 = 0.6;
+const LASER_ALPHA: (f32, f32) = (0.25, 0.8);
+const RETICLE_HALF: (f32, f32) = (13.0, 7.0);
+const HUNT_RETICLE_HALF: f32 = 5.0;
+const RETICLE_ARM: f32 = 3.0;
+const RETICLE_THICKNESS: f32 = 0.8;
+const BULLET_CELLS: f32 = 5.0;
+const BULLET_CORE: f32 = 1.2;
+const BULLET_HALO: f32 = 2.2;
+const ARC_HALO: f32 = 1.4;
+const ARC_CORE: f32 = 0.5;
+const DISCHARGE_HALO: f32 = 2.6;
+const DISCHARGE_CORE: f32 = 1.1;
+const CHARGE_ARCS: f32 = 4.0;
+const CHARGE_RADIUS: (f32, f32) = (4.0, 9.0);
+const CHARGE_REACH: f32 = 0.85;
+const SPARK_RARITY: u32 = 4;
+const SPARK_REACH: f32 = 2.0;
+const MISSILE_THICKNESS: f32 = 2.4;
+const MISSILE_LENGTH: f32 = 5.0;
+const MISSILE_LOB: f32 = 0.6;
+const SMOKE_LIFE: (f32, f32) = (0.8, 1.2);
+const SMOKE_DRIFT: f32 = 2.0;
+const SMOKE_PER_TICK: u32 = 2;
+const SMOKE_CATCH_UP_TICKS: u64 = 4;
+const PUFF_GRAINS: u32 = 12;
+const PUFF_SPEED: f32 = 18.0;
+const PUFF_DRAG: f32 = 3.0;
+
+type Point = (f32, f32);
+
+#[derive(Copy, Clone)]
+struct Barrel {
+    id: u8,
+    previous: f32,
+    angle: f32,
+}
+
+#[derive(Default)]
+pub struct Barrels {
+    barrels: Vec<Barrel>,
+    tick: Option<u64>,
+}
+
+impl Barrels {
+    pub(crate) fn observe(&mut self, game: &Game, animations: bool) -> u64 {
+        let tick = game.tick();
+        let elapsed = self.tick.map_or(0, |last| tick.saturating_sub(last));
+        self.tick = Some(tick);
+        let turrets = || {
+            game.buildings()
+                .iter()
+                .filter(|building| building.kind == BuildingKind::Turret)
+        };
+        self.barrels
+            .retain(|barrel| turrets().any(|turret| turret.id == barrel.id));
+        for turret in turrets() {
+            let target = turret.aim.map_or_else(
+                || rest_angle(turret.facing, tick, animations),
+                |aim| angle_between(pivot(turret), cell_middle(aim.x, aim.y)),
+            );
+            self.follow(turret.id, facing_angle(turret.facing), target, elapsed);
+        }
+        elapsed
+    }
+
+    fn follow(&mut self, id: u8, start: f32, target: f32, elapsed: u64) {
+        let index = match self.barrels.iter().position(|barrel| barrel.id == id) {
+            Some(index) => index,
+            None => {
+                self.barrels.push(Barrel {
+                    id,
+                    previous: start,
+                    angle: start,
+                });
+                self.barrels.len() - 1
+            }
+        };
+        if elapsed == 0 {
+            return;
+        }
+        let step = (BARREL_TURN_DEGREES_PER_SECOND / TICKS_PER_SECOND as f32).to_radians();
+        let barrel = &mut self.barrels[index];
+        barrel.previous = turned(barrel.angle, target, step * (elapsed - 1) as f32);
+        barrel.angle = turned(barrel.previous, target, step);
+    }
+
+    pub(crate) fn angle(&self, id: u8, blend: f32) -> Option<f32> {
+        self.barrels
+            .iter()
+            .find(|barrel| barrel.id == id)
+            .map(|barrel| {
+                let step = gap(barrel.previous, barrel.angle);
+                barrel.previous + step * blend.clamp(0.0, 1.0)
+            })
+    }
+}
+
+fn gap(from: f32, to: f32) -> f32 {
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
+fn turned(angle: f32, target: f32, max_step: f32) -> f32 {
+    angle + gap(angle, target).clamp(-max_step, max_step)
+}
+
+pub(crate) fn facing_angle(facing: Facing) -> f32 {
+    match facing {
+        Facing::Right => 0.0,
+        Facing::Left => PI,
+    }
+}
+
+fn rest_angle(facing: Facing, tick: u64, animations: bool) -> f32 {
+    let phase = if animations {
+        (tick % SWEEP_TICKS) as f32 / SWEEP_TICKS as f32
+    } else {
+        0.0
+    };
+    facing_angle(facing) + SWEEP_DEGREES.to_radians() * (TAU * phase).sin()
+}
+
+fn angle_between(from: Point, to: Point) -> f32 {
+    (to.1 - from.1).atan2(to.0 - from.0)
+}
+
+fn cell_middle(x: i32, y: i32) -> Point {
+    (x as f32 + 0.5, y as f32 + 0.5)
+}
+
+fn pivot(building: &Building) -> Point {
+    (
+        building.center().x as f32 + 0.5,
+        building.pos.y as f32 + PIVOT_ROW,
+    )
+}
+
+pub(crate) fn muzzle_point(building: &Building, toward: Point) -> Point {
+    barrel_line(building, angle_between(pivot(building), toward)).1
+}
+
+pub(crate) fn tesla_ball(tower: &Building) -> Point {
+    (tower.center().x as f32 + 0.5, tower.pos.y as f32 + BALL_ROW)
+}
+
+fn between(from: Point, to: Point, share: f32) -> Point {
+    (
+        from.0 + (to.0 - from.0) * share,
+        from.1 + (to.1 - from.1) * share,
+    )
+}
+
+fn span(from: Point, to: Point) -> f32 {
+    (to.0 - from.0).hypot(to.1 - from.1)
+}
+
+fn dashes(from: Point, to: Point, shift: f32) -> impl Iterator<Item = (Point, Point)> {
+    let length = span(from, to).max(f32::EPSILON);
+    let first = shift.rem_euclid(DASH_PERIOD) - DASH_PERIOD;
+    let count = ((length - first) / DASH_PERIOD).ceil().max(0.0) as u32;
+    (0..count).filter_map(move |index| {
+        let start = first + index as f32 * DASH_PERIOD;
+        let (near, far) = (start.max(0.0), (start + DASH_CELLS).min(length));
+        (far > near).then(|| {
+            (
+                between(from, to, near / length),
+                between(from, to, far / length),
+            )
+        })
+    })
+}
+
+fn laser_alpha(charge: f32) -> f32 {
+    LASER_ALPHA.0 + (LASER_ALPHA.1 - LASER_ALPHA.0) * charge
+}
+
+fn reticle_half(charge: f32) -> f32 {
+    RETICLE_HALF.0 + (RETICLE_HALF.1 - RETICLE_HALF.0) * charge
+}
+
+fn reticle_corners(center: Point, half: f32) -> impl Iterator<Item = (Point, Point)> {
+    [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+        .into_iter()
+        .flat_map(move |(x, y): (f32, f32)| {
+            let corner = (center.0 + x * half, center.1 + y * half);
+            [
+                (corner, (corner.0 - x * RETICLE_ARM, corner.1)),
+                (corner, (corner.0, corner.1 - y * RETICLE_ARM)),
+            ]
+        })
+}
+
+fn shot_progress(shot: Shot, alpha: f32) -> f32 {
+    let flown = shot.flight.saturating_sub(shot.ticks) as f32 + alpha;
+    (flown / shot.flight.max(1) as f32).clamp(0.0, 1.0)
+}
+
+fn bullet_segment(muzzle: Point, prey: Point, progress: f32) -> (Point, Point) {
+    let length = span(muzzle, prey).max(f32::EPSILON);
+    let back = (progress - BULLET_CELLS / length).max(0.0);
+    (between(muzzle, prey, back), between(muzzle, prey, progress))
+}
+
+fn charge_share(building: &Building, alpha: f32) -> f32 {
+    let full = building.kind.charge_ticks().max(1);
+    let since = match building.kind {
+        BuildingKind::Tesla if building.charge > 0 => {
+            TESLA_INTERVAL_TICKS.saturating_sub(building.clock) as f32 + alpha
+        }
+        _ => 0.0,
+    };
+    ((building.charge as f32 + since) / full as f32).clamp(0.0, 1.0)
+}
+
+fn charge_tip(ball: Point, aim: Point, charge: f32) -> Point {
+    between(ball, aim, CHARGE_REACH * charge)
+}
+
+fn crackle(from: Point, to: Point, seed: u32) -> [Point; 3] {
+    let middle = between(from, to, 0.5);
+    let length = span(from, to).max(f32::EPSILON);
+    let lean = (hash32(seed, 3, 5) % 1024) as f32 / 1023.0 - 0.5;
+    let bend = lean * length * 0.8;
+    let normal = (-(to.1 - from.1) / length, (to.0 - from.0) / length);
+    [
+        from,
+        (middle.0 + normal.0 * bend, middle.1 + normal.1 * bend),
+        to,
+    ]
+}
+
+pub(crate) struct Flight {
+    pub(crate) tail: Point,
+    pub(crate) head: Point,
+}
+
+pub(crate) fn missile_flight(tower: &Building, hunt: Hunt, target: Point, alpha: f32) -> Flight {
+    let launch = (tower.center().x as f32 + 0.5, tower.pos.y as f32);
+    let control = (launch.0, launch.1 - MISSILE_LOB * span(launch, target));
+    let steps = INTERCEPT_TICKS.saturating_sub(1).max(1) as f32;
+    let flown = INTERCEPT_TICKS.saturating_sub(hunt.ticks) as f32 + alpha;
+    let share = (flown / steps).clamp(0.0, 1.0);
+    let rise = between(launch, control, share);
+    let fall = between(control, target, share);
+    let head = between(rise, fall, share);
+    let along = span(rise, fall).max(f32::EPSILON);
+    let length = MISSILE_LENGTH.min(span(launch, head));
+    Flight {
+        tail: between(head, rise, length / along),
+        head,
+    }
+}
+
+fn smoke(particles: &mut Particles, at: Point, speed: f32, drag: f32, level: ParticleLevel) {
+    let tint = SMOKE_COLORS[usize::from(particles.roll(0.0, 1.0) > 0.5)];
+    let grain = Grain {
+        x: at.0,
+        y: at.1,
+        vx: particles.roll(-speed, speed),
+        vy: particles.roll(-speed, speed),
+        age: 0.0,
+        life: particles.roll(SMOKE_LIFE.0, SMOKE_LIFE.1),
+        tint,
+        weight: 0.0,
+        drag,
+        size: 1,
+    };
+    particles.emit(grain, level);
+}
+
+pub(crate) fn launch_puff(particles: &mut Particles, tower: &Building, level: ParticleLevel) {
+    let top = (tower.center().x as f32 + 0.5, tower.pos.y as f32);
+    for _ in 0..PUFF_GRAINS {
+        smoke(particles, top, PUFF_SPEED, PUFF_DRAG, level);
+    }
+}
+
+fn hunts(game: &Game) -> impl Iterator<Item = (&Building, Hunt, Point, usize)> {
+    game.projectiles()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, projectile)| {
+            let hunt = projectile.hunted?;
+            let tower = game
+                .buildings()
+                .iter()
+                .find(|building| building.id == hunt.building)?;
+            let cell = projectile.pos.floor();
+            Some((tower, hunt, cell_middle(cell.x, cell.y), index))
+        })
+}
+
+pub(crate) fn smoke_missiles(
+    game: &Game,
+    elapsed: u64,
+    particles: &mut Particles,
+    level: ParticleLevel,
+) {
+    for (tower, hunt, target, _) in hunts(game) {
+        for late in 0..elapsed.min(SMOKE_CATCH_UP_TICKS) {
+            let flight = missile_flight(tower, hunt, target, -(late as f32));
+            for _ in 0..SMOKE_PER_TICK {
+                smoke(particles, flight.tail, SMOKE_DRIFT, 0.0, level);
+            }
+        }
+    }
+}
+
+struct Canvas<'a, D: RaylibDraw, F: Fn(Point) -> Vector2> {
+    d: &'a mut D,
+    zoom: f32,
+    on_screen: &'a F,
+}
+
+impl<D: RaylibDraw, F: Fn(Point) -> Vector2> Canvas<'_, D, F> {
+    fn line(&mut self, from: Point, to: Point, cells: f32, tint: Color) {
+        let (from, to) = ((self.on_screen)(from), (self.on_screen)(to));
+        draw_segment(self.d, from, to, (cells * self.zoom).max(1.0), tint);
+    }
+
+    fn arc(&mut self, points: &[Point], halo: f32, core: f32) {
+        for (key, thickness) in [('v', halo), ('w', core)] {
+            let Some(tint) = palette_color(key) else {
+                continue;
+            };
+            for pair in points.windows(2) {
+                self.line(pair[0], pair[1], thickness, color(tint));
+            }
+        }
+    }
+
+    fn reticle(&mut self, center: Point, half: f32, tint: Color) {
+        for (from, to) in reticle_corners(center, half) {
+            self.line(from, to, RETICLE_THICKNESS, tint);
+        }
+    }
+}
+
+fn prey_center(frame: &WorldFrame, prey: Prey) -> Option<Point> {
+    let game = frame.game;
+    let (rect, lead) = match prey {
+        Prey::Unit(id) => {
+            let unit = game.units().iter().find(|unit| unit.id == id)?;
+            let lead = frame.blend.map_or((0.0, 0.0), |blend| {
+                blend.motion.unit_lead(unit, blend.alpha)
+            });
+            (unit.rect(), lead)
+        }
+        Prey::Vehicle(id) => {
+            let vehicle = game.vehicles().iter().find(|vehicle| vehicle.id == id)?;
+            let lead = frame.blend.map_or((0.0, 0.0), |blend| {
+                blend.motion.vehicle_lead(vehicle, blend.alpha)
+            });
+            (vehicle.rect(), lead)
+        }
+    };
+    Some((
+        (rect.min_x + rect.max_x + 1) as f32 / 2.0 + lead.0,
+        (rect.min_y + rect.max_y + 1) as f32 / 2.0 + lead.1,
+    ))
+}
+
+impl BattleView {
+    pub(crate) fn draw_building_attacks(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let zoom = frame.camera.zoom;
+        let origin = to_screen((0, 0));
+        let on_screen =
+            |(x, y): Point| Vector2::new(origin.0 as f32 + x * zoom, origin.1 as f32 + y * zoom);
+        let mut canvas = Canvas {
+            d,
+            zoom,
+            on_screen: &on_screen,
+        };
+        let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
+        for building in frame.game.buildings() {
+            match building.kind {
+                BuildingKind::Turret => draw_turret_attack(&mut canvas, frame, building, alpha),
+                BuildingKind::Tesla => draw_tesla_attack(&mut canvas, frame, building, alpha),
+                BuildingKind::Interceptor | BuildingKind::Fan => {}
+            }
+        }
+        for discharge in frame.effects.discharges() {
+            draw_discharge(&mut canvas, frame, discharge);
+        }
+        draw_live_water(&mut canvas, frame);
+        draw_missiles(&mut canvas, frame, alpha);
+    }
+}
+
+fn draw_turret_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
+    canvas: &mut Canvas<D, F>,
+    frame: &WorldFrame,
+    turret: &Building,
+    alpha: f32,
+) {
+    if let Some(aim) = turret.aim {
+        let target = cell_middle(aim.x, aim.y);
+        let charge = charge_share(turret, alpha);
+        let angle = barrel_angle(frame, turret);
+        let tip = barrel_line(turret, angle).1;
+        let shift = if frame.animations {
+            (frame.game.tick() as f32 + alpha) * DASH_CELLS_PER_TICK
+        } else {
+            0.0
+        };
+        let tint = color(faded(theme().danger, laser_alpha(charge)));
+        for (from, to) in dashes(tip, target, shift) {
+            canvas.line(from, to, DASH_THICKNESS, tint);
+        }
+        canvas.reticle(target, reticle_half(charge), color(theme().danger));
+    }
+    for &shot in &turret.shots {
+        let Some(prey) = prey_center(frame, shot.prey) else {
+            continue;
+        };
+        let muzzle = muzzle_point(turret, prey);
+        let (tail, head) = bullet_segment(muzzle, prey, shot_progress(shot, alpha));
+        canvas.line(tail, head, BULLET_HALO, color(theme().accent));
+        canvas.line(tail, head, BULLET_CORE, color(theme().text));
+    }
+}
+
+fn draw_tesla_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
+    canvas: &mut Canvas<D, F>,
+    frame: &WorldFrame,
+    tower: &Building,
+    alpha: f32,
+) {
+    let game = frame.game;
+    let ball = tesla_ball(tower);
+    let seed = arc_seed(game.tick(), frame.animations);
+    let victims = game
+        .units()
+        .iter()
+        .filter(|unit| unit.alive && unit.shocked() && tower.struck.contains(&unit.id));
+    for unit in victims {
+        let center = unit.center();
+        let to = cell_middle(center.x, center.y);
+        let arc = arc_points(ball, to, seed ^ u32::from(unit.id));
+        canvas.arc(&arc, ARC_HALO, ARC_CORE);
+    }
+    let Some(aim) = tower.aim else {
+        return;
+    };
+    let charge = charge_share(tower, alpha);
+    let count = 1 + (CHARGE_ARCS * charge).round() as u32;
+    let radius = CHARGE_RADIUS.0 + (CHARGE_RADIUS.1 - CHARGE_RADIUS.0) * charge;
+    for index in 0..count {
+        let draw = hash32(seed, index, u32::from(tower.id));
+        let angle = TAU * (draw % 360) as f32 / 360.0;
+        let to = (ball.0 + radius * angle.cos(), ball.1 + radius * angle.sin());
+        canvas.arc(&crackle(ball, to, draw), ARC_HALO, ARC_CORE);
+    }
+    let tip = charge_tip(ball, cell_middle(aim.x, aim.y), charge);
+    canvas.arc(&arc_points(ball, tip, seed), ARC_CORE, ARC_CORE / 2.0);
+}
+
+fn draw_discharge<D: RaylibDraw, F: Fn(Point) -> Vector2>(
+    canvas: &mut Canvas<D, F>,
+    frame: &WorldFrame,
+    discharge: &Discharge,
+) {
+    let Some(to) = prey_center(frame, Prey::Unit(discharge.unit)) else {
+        return;
+    };
+    let seed = arc_seed(frame.game.tick(), frame.animations);
+    canvas.arc(
+        &arc_points(discharge.from, to, seed),
+        DISCHARGE_HALO,
+        DISCHARGE_CORE,
+    );
+}
+
+fn draw_live_water<D: RaylibDraw, F: Fn(Point) -> Vector2>(
+    canvas: &mut Canvas<D, F>,
+    frame: &WorldFrame,
+) {
+    let seed = arc_seed(frame.game.tick(), frame.animations);
+    for cells in frame.effects.live_water() {
+        for (index, cell) in cells.iter().enumerate() {
+            let draw = hash32(seed, index as u32, 0);
+            if !draw.is_multiple_of(SPARK_RARITY) {
+                continue;
+            }
+            let from = (cell.x as f32 + 0.5, cell.y as f32);
+            let lean = if draw & 4 == 0 {
+                -SPARK_REACH
+            } else {
+                SPARK_REACH
+            };
+            let to = (from.0 + lean, from.1 - 1.0);
+            canvas.arc(
+                &[from, (from.0, from.1 - SPARK_REACH), to],
+                ARC_HALO,
+                ARC_CORE,
+            );
+        }
+    }
+}
+
+fn draw_missiles<D: RaylibDraw, F: Fn(Point) -> Vector2>(
+    canvas: &mut Canvas<D, F>,
+    frame: &WorldFrame,
+    alpha: f32,
+) {
+    for (tower, hunt, cell, index) in hunts(frame.game) {
+        let lead = frame.blend.map_or((0.0, 0.0), |blend| {
+            blend
+                .motion
+                .projectile_lead(&frame.game.projectiles()[index], blend.alpha)
+        });
+        let target = (cell.0 + lead.0, cell.1 + lead.1);
+        let flight = missile_flight(tower, hunt, target, alpha);
+        let outline = MISSILE_THICKNESS + 2.0 / canvas.zoom;
+        let edge = color(theme().background);
+        canvas.line(flight.tail, flight.head, outline, edge);
+        let fire = color(theme().accent);
+        canvas.line(flight.tail, flight.head, MISSILE_THICKNESS, fire);
+        canvas.reticle(target, HUNT_RETICLE_HALF, color(theme().danger));
+    }
+}
+
+pub(crate) fn barrel_angle(frame: &WorldFrame, building: &Building) -> f32 {
+    let blend = frame.blend.map_or(1.0, |blend| blend.alpha);
+    frame
+        .effects
+        .barrels()
+        .angle(building.id, blend)
+        .unwrap_or_else(|| facing_angle(building.facing))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_core::IVec2;
+
+    fn tower(kind: BuildingKind) -> Building {
+        Building {
+            id: 0,
+            kind,
+            owner: 0,
+            pos: IVec2 { x: 100, y: 50 },
+            facing: Facing::Right,
+            hp: 50,
+            charges: 5,
+            turns_left: 0,
+            clock: 0,
+            alert: 0,
+            grounded: true,
+            struck: Vec::new(),
+            aim: None,
+            charge: 0,
+            shots: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_barrel_turns_slowly_and_ends_on_its_target() {
+        let mut barrels = Barrels::default();
+        let target = 2.5;
+        let mut before = 0.0;
+        for _ in 0..TICKS_PER_SECOND {
+            barrels.follow(0, 0.0, target, 1);
+            let now = barrels.angle(0, 1.0).unwrap();
+            let most = BARREL_TURN_DEGREES_PER_SECOND.to_radians() / TICKS_PER_SECOND as f32;
+            assert!(now - before <= most + 1e-4);
+            before = now;
+        }
+        assert!((before - target).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_barrel_takes_the_shortest_way_around() {
+        assert!(turned(3.0, -3.0, 0.1) > 3.0);
+    }
+
+    #[test]
+    fn a_resting_barrel_sweeps_around_its_facing() {
+        let limit = SWEEP_DEGREES.to_radians() + 1e-4;
+        for facing in [Facing::Right, Facing::Left] {
+            for tick in 0..SWEEP_TICKS {
+                assert!((rest_angle(facing, tick, true) - facing_angle(facing)).abs() <= limit);
+                assert_eq!(rest_angle(facing, tick, false), facing_angle(facing));
+            }
+        }
+        assert_ne!(
+            rest_angle(Facing::Right, 0, true),
+            rest_angle(Facing::Right, SWEEP_TICKS / 4, true)
+        );
+    }
+
+    #[test]
+    fn the_dashes_stay_between_their_ends_and_scroll() {
+        for shift in [0.0, 1.5, 4.0, 17.0] {
+            for (from, to) in dashes((10.0, 0.0), (41.0, 0.0), shift) {
+                assert!(from.0 >= 10.0 && to.0 <= 41.0 + 1e-3 && from.0 < to.0);
+            }
+        }
+        let first = |shift| dashes((0.0, 0.0), (30.0, 0.0), shift).next();
+        assert_ne!(first(0.0), first(1.0));
+    }
+
+    #[test]
+    fn the_reticle_closes_in_as_the_lock_builds() {
+        assert_eq!((reticle_half(0.0), reticle_half(1.0)), (13.0, 7.0));
+        assert!(reticle_half(0.5) < reticle_half(0.25));
+        assert!(laser_alpha(1.0) > laser_alpha(0.0));
+        assert_eq!(reticle_corners((0.0, 0.0), 7.0).count(), 8);
+    }
+
+    #[test]
+    fn a_bullet_leaves_the_muzzle_and_reaches_its_prey() {
+        let (muzzle, prey) = ((0.0, 0.0), (40.0, 0.0));
+        let shot = |ticks| Shot {
+            prey: Prey::Unit(0),
+            ticks,
+            flight: 10,
+        };
+        let start = bullet_segment(muzzle, prey, shot_progress(shot(10), 0.0));
+        assert_eq!(start, (muzzle, muzzle));
+        let end = bullet_segment(muzzle, prey, shot_progress(shot(1), 1.0));
+        assert_eq!(end, ((35.0, 0.0), prey));
+    }
+
+    #[test]
+    fn the_charging_arc_never_passes_most_of_the_way() {
+        let mut tesla = tower(BuildingKind::Tesla);
+        assert_eq!(charge_share(&tesla, 0.5), 0.0);
+        tesla.charge = 48;
+        assert_eq!(charge_share(&tesla, 1.0), 1.0);
+        let tip = charge_tip((0.0, 0.0), (100.0, 0.0), charge_share(&tesla, 1.0));
+        assert_eq!(tip, (85.0, 0.0));
+    }
+
+    #[test]
+    fn the_missile_leaves_the_tower_and_ends_on_its_target() {
+        let defence = tower(BuildingKind::Interceptor);
+        let target = (150.0, 20.0);
+        let hunt = |ticks| Hunt { building: 0, ticks };
+        let start = missile_flight(&defence, hunt(INTERCEPT_TICKS), target, 0.0);
+        assert_eq!(start.head, (105.5, 50.0));
+        let end = missile_flight(&defence, hunt(1), target, 0.0);
+        assert!(span(end.head, target) < 1e-3);
+        assert!((span(end.tail, end.head) - MISSILE_LENGTH).abs() < 0.5);
+        let midway = missile_flight(&defence, hunt(INTERCEPT_TICKS / 2), target, 0.0);
+        assert!(midway.head.1 < between((105.5, 50.0), target, 0.5).1);
+    }
+}

@@ -1,4 +1,5 @@
 use super::*;
+use crate::building_fx::smoke_missiles;
 use crate::quick_chat::FeedLine;
 use crate::reactions_view::BubbleSpec;
 use crate::shot_fx::trail_of;
@@ -73,6 +74,10 @@ impl App {
             0
         };
         run.effects.advance(world_dt);
+        let elapsed = run.effects.watch_barrels(game, graphics.animations);
+        if graphics.animations {
+            smoke_missiles(game, elapsed, &mut run.particles, graphics.particles);
+        }
         run.particles.advance(world_dt);
         run.ripples.advance(world_dt);
         let ripple_mode = RippleMode {

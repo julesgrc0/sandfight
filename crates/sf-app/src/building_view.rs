@@ -1,33 +1,21 @@
 use crate::battle_view::{
     BattleView, Placement, WorldFrame, draw_range_ring, hp_label_rect, outlined,
 };
+use crate::building_fx::barrel_angle;
 use crate::gfx::{color, draw_segment, faded};
 use crate::layout::Rect as ViewRect;
-use crate::lightning::{arc_points, arc_seed};
 use crate::sprites::building_sprite;
 use crate::theme::theme;
 use crate::ui::UiResources;
 use raylib::prelude::*;
-use sf_assets::palette_color;
 use sf_core::{IRect, IVec2, hash32};
-use sf_game::tuning::INTERCEPT_TICKS;
-use sf_game::{Building, BuildingKind, Facing, Game, Hunt, Phase};
+use sf_game::{Building, BuildingKind, Facing};
 
 const BARREL_CELLS: f32 = 6.0;
 const BARREL_THICKNESS: f32 = 1.6;
-const PIVOT_ROW: f32 = 3.5;
+pub(crate) const PIVOT_ROW: f32 = 3.5;
 const BAR_HEIGHT_CELLS: f32 = 1.0;
-const TRAIL_THICKNESS: f32 = 0.8;
-const MISSILE_THICKNESS: f32 = 2.0;
-const MISSILE_LENGTH: f32 = 4.0;
 const STOCK_GAP_CELLS: f32 = 0.6;
-const BALL_ROW: f32 = 3.0;
-const ARC_HALO: f32 = 1.4;
-const ARC_CORE: f32 = 0.5;
-const SPARK_RARITY: u32 = 4;
-const SPARK_REACH: f32 = 2.0;
-const GROUND_STRIKE_TICKS: u64 = 24;
-const GROUND_STRIKE_RARITY: u32 = 3;
 const BLADE_TICKS: u64 = 4;
 const BLADE_FRAMES: u64 = 3;
 const STREAK_LANES: i32 = 6;
@@ -58,50 +46,12 @@ pub(crate) fn wind_streaks(zone: IRect, facing: Facing, tick: u64) -> Vec<(IVec2
         .collect()
 }
 
-pub(crate) struct Flight {
-    pub(crate) launch: (f32, f32),
-    pub(crate) tail: (f32, f32),
-    pub(crate) head: (f32, f32),
-}
-
-pub(crate) fn missile_flight(building: &Building, hunt: Hunt, target: IVec2) -> Flight {
-    let launch = (building.center().x as f32 + 0.5, building.pos.y as f32);
-    let end = (target.x as f32 + 0.5, target.y as f32 + 0.5);
-    let flown = (INTERCEPT_TICKS + 1).saturating_sub(hunt.ticks) as f32 / INTERCEPT_TICKS as f32;
-    let toward = (end.0 - launch.0, end.1 - launch.1);
-    let length = toward.0.hypot(toward.1).max(f32::EPSILON);
-    let head = (launch.0 + toward.0 * flown, launch.1 + toward.1 * flown);
-    let back = MISSILE_LENGTH.min(length * flown);
-    Flight {
-        launch,
-        tail: (
-            head.0 - toward.0 / length * back,
-            head.1 - toward.1 / length * back,
-        ),
-        head,
-    }
-}
-
-pub(crate) fn barrel_line(
-    building: &Building,
-    aim: Option<(i32, i32)>,
-) -> ((f32, f32), (f32, f32)) {
+pub(crate) fn barrel_line(building: &Building, angle: f32) -> ((f32, f32), (f32, f32)) {
     let center = building.center();
     let pivot = (center.x as f32 + 0.5, building.pos.y as f32 + PIVOT_ROW);
-    let toward = aim.map_or_else(
-        || {
-            let side = match building.facing {
-                Facing::Right => 1.0,
-                Facing::Left => -1.0,
-            };
-            (side, 0.0)
-        },
-        |(x, y)| (x as f32 + 0.5 - pivot.0, y as f32 + 0.5 - pivot.1),
-    );
-    let length = toward.0.hypot(toward.1).max(f32::EPSILON);
     let tip = (
-        pivot.0 + toward.0 / length * BARREL_CELLS,
-        pivot.1 + toward.1 / length * BARREL_CELLS,
+        pivot.0 + angle.cos() * BARREL_CELLS,
+        pivot.1 + angle.sin() * BARREL_CELLS,
     );
     (pivot, tip)
 }
@@ -147,7 +97,8 @@ impl BattleView {
             };
             self.draw_sprite(d, id, &placement);
             if building.kind == BuildingKind::Turret {
-                let (pivot, tip) = barrel_line(building, frame.effects.turret_aim(building.id));
+                let angle = barrel_angle(frame, building);
+                let (pivot, tip) = barrel_line(building, angle);
                 let outline = BARREL_THICKNESS * zoom + 2.0;
                 let edge = color(theme().background);
                 draw_segment(d, on_screen(pivot), on_screen(tip), outline, edge);
@@ -206,135 +157,6 @@ impl BattleView {
                 self.draw_tag(d, ui, &text, (label.x, label.y), tint, scale);
                 roof = label.y;
             }
-        }
-        self.draw_currents(d, frame, &on_screen);
-        for projectile in game.projectiles() {
-            let Some(hunt) = projectile.hunted else {
-                continue;
-            };
-            let Some(tower) = game
-                .buildings()
-                .iter()
-                .find(|building| building.id == hunt.building)
-            else {
-                continue;
-            };
-            let flight = missile_flight(tower, hunt, projectile.pos.floor());
-            let trail = TRAIL_THICKNESS * zoom;
-            let body = MISSILE_THICKNESS * zoom;
-            let smoke = color(theme().text_dim);
-            draw_segment(
-                d,
-                on_screen(flight.launch),
-                on_screen(flight.tail),
-                trail,
-                smoke,
-            );
-            let edge = color(theme().background);
-            let fire = color(theme().accent);
-            draw_segment(
-                d,
-                on_screen(flight.tail),
-                on_screen(flight.head),
-                body + 2.0,
-                edge,
-            );
-            draw_segment(
-                d,
-                on_screen(flight.tail),
-                on_screen(flight.head),
-                body,
-                fire,
-            );
-        }
-    }
-}
-
-impl BattleView {
-    fn draw_currents(
-        &self,
-        d: &mut impl RaylibDraw,
-        frame: &WorldFrame,
-        on_screen: &impl Fn((f32, f32)) -> Vector2,
-    ) {
-        let game = frame.game;
-        let zoom = frame.camera.zoom;
-        let seed = arc_seed(game.tick(), frame.animations);
-        for tower in game.buildings() {
-            if tower.kind != BuildingKind::Tesla {
-                continue;
-            }
-            let ball = tesla_ball(tower);
-            let victims = game
-                .units()
-                .iter()
-                .filter(|unit| unit.alive && unit.shocked() && tower.struck.contains(&unit.id));
-            for unit in victims {
-                let center = unit.center();
-                let to = (center.x as f32 + 0.5, center.y as f32 + 0.5);
-                let arc = arc_points(ball, to, seed ^ u32::from(unit.id));
-                draw_arc(d, &arc, zoom, on_screen);
-            }
-            if let Some(to) = ground_strike(game, tower).filter(|_| frame.animations) {
-                draw_arc(d, &arc_points(ball, to, seed), zoom, on_screen);
-            }
-        }
-        for cells in frame.effects.live_water() {
-            for (index, cell) in cells.iter().enumerate() {
-                let draw = hash32(seed, index as u32, 0);
-                if !draw.is_multiple_of(SPARK_RARITY) {
-                    continue;
-                }
-                let from = (cell.x as f32 + 0.5, cell.y as f32);
-                let lean = if draw & 4 == 0 {
-                    -SPARK_REACH
-                } else {
-                    SPARK_REACH
-                };
-                let to = (from.0 + lean, from.1 - 1.0);
-                draw_arc(
-                    d,
-                    &[from, (from.0, from.1 - SPARK_REACH), to],
-                    zoom,
-                    on_screen,
-                );
-            }
-        }
-    }
-}
-
-fn tesla_ball(tower: &Building) -> (f32, f32) {
-    (tower.center().x as f32 + 0.5, tower.pos.y as f32 + BALL_ROW)
-}
-
-fn ground_strike(game: &Game, tower: &Building) -> Option<(f32, f32)> {
-    let fighting = matches!(game.phase(), Phase::Action | Phase::Retreat);
-    let beat = (game.tick() / GROUND_STRIKE_TICKS) as u32;
-    let id = u32::from(tower.id);
-    if !fighting || !hash32(beat, id, 1).is_multiple_of(GROUND_STRIKE_RARITY) {
-        return None;
-    }
-    let reach = tower.radius();
-    let x = tower.center().x - reach + (hash32(beat, id, 2) % (2 * reach as u32 + 1)) as i32;
-    let world = game.world();
-    (tower.pos.y..=tower.center().y + reach)
-        .find(|&y| world.in_bounds(x, y) && world.is_blocking(x, y))
-        .map(|y| (x as f32 + 0.5, y as f32))
-}
-
-fn draw_arc(
-    d: &mut impl RaylibDraw,
-    points: &[(f32, f32)],
-    zoom: f32,
-    on_screen: &impl Fn((f32, f32)) -> Vector2,
-) {
-    for (key, thickness) in [('v', ARC_HALO), ('w', ARC_CORE)] {
-        let Some(tint) = palette_color(key) else {
-            continue;
-        };
-        for pair in points.windows(2) {
-            let (from, to) = (on_screen(pair[0]), on_screen(pair[1]));
-            draw_segment(d, from, to, (thickness * zoom).max(1.0), color(tint));
         }
     }
 }
@@ -405,29 +227,11 @@ mod tests {
     }
 
     #[test]
-    fn the_missile_leaves_the_tower_and_reaches_its_prey() {
-        let tower = turret(Facing::Right);
-        let hunt = |ticks| Hunt { building: 0, ticks };
-        let prey = IVec2 { x: 105, y: 0 };
-        let launch = missile_flight(&tower, hunt(INTERCEPT_TICKS), prey);
-        let close = missile_flight(&tower, hunt(1), prey);
-        assert_eq!(launch.launch, (105.5, 50.0));
-        assert!(launch.head.1 > close.head.1);
-        assert_eq!(close.head, (105.5, 0.5));
-    }
-
-    #[test]
-    fn the_barrel_follows_the_facing_until_it_has_shot() {
-        let (pivot, right) = barrel_line(&turret(Facing::Right), None);
-        let (_, left) = barrel_line(&turret(Facing::Left), None);
+    fn the_barrel_points_where_it_is_turned() {
+        let (pivot, right) = barrel_line(&turret(Facing::Right), 0.0);
         assert_eq!(right, (pivot.0 + BARREL_CELLS, pivot.1));
-        assert_eq!(left, (pivot.0 - BARREL_CELLS, pivot.1));
-    }
-
-    #[test]
-    fn the_barrel_turns_toward_the_last_target() {
-        let (pivot, tip) = barrel_line(&turret(Facing::Right), Some((105, 100)));
-        assert!((tip.0 - pivot.0).abs() < 0.1);
-        assert!(tip.1 > pivot.1 + BARREL_CELLS - 0.1);
+        let (_, down) = barrel_line(&turret(Facing::Left), std::f32::consts::FRAC_PI_2);
+        assert!((down.0 - pivot.0).abs() < 0.1);
+        assert!(down.1 > pivot.1 + BARREL_CELLS - 0.1);
     }
 }
