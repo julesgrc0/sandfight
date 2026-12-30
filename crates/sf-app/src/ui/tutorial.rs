@@ -72,6 +72,7 @@ pub struct TutorialDrawn {
 pub struct PanelView<'a> {
     pub title: &'a str,
     pub status: &'a str,
+    pub stars: u8,
     pub objective: &'a str,
     pub icon: Icon,
     pub emblem: Emblem,
@@ -153,6 +154,9 @@ impl UiResources {
         }
         if let Some(status) = &panel.status {
             self.draw_label(d, view.status, status, scale, colors.text_dim);
+        }
+        if let Some(rect) = &panel.stars {
+            self.draw_stars(d, (rect.x + rect.w / 2, rect.y), view.stars, scale);
         }
         self.draw_glyph(d, &panel.icon, view.icon, colors.text, scale);
         self.draw_objective(d, view.objective, &panel.objective, scale);
@@ -455,16 +459,18 @@ impl UiResources {
         content: &EndContent,
     ) -> EndCard {
         let scale = metrics.scale;
-        let mut card = end_card(area, metrics, 1);
+        let starred = content.stars.is_some();
+        let mut card = end_card(area, metrics, 1, starred);
         if self.text_width(&content.note, scale) > card.note.w {
-            card = end_card(area, metrics, 2);
+            card = end_card(area, metrics, 2, starred);
         }
         let margin = 2 * metrics.text_pad() * scale;
-        card.share_others(
-            content
-                .others
-                .map(|button| self.text_width(button.label, scale) + margin),
-        );
+        match content.others[..] {
+            [first, second] => card.share_others(
+                [first, second].map(|button| self.text_width(button.label, scale) + margin),
+            ),
+            _ => card.span_single_other(),
+        }
         card
     }
 
@@ -529,6 +535,10 @@ impl UiResources {
         let double = self.text_width(content.title, scale * 2);
         let titled = title_scale(double, card.title.w, scale);
         self.draw_title(d, content.title, &lifted(&card.title), titled, tint);
+        if let Some((rect, earned)) = card.stars.zip(content.stars) {
+            let rect = lifted(&rect);
+            self.draw_stars(d, (rect.x + rect.w / 2, rect.y), earned, 2 * scale);
+        }
         self.draw_emblem(
             d,
             emblem,
@@ -545,20 +555,18 @@ impl UiResources {
             scale,
             colors.text_dim,
         );
-        let buttons: [(&ViewRect, EndButton, Emphasis); 3] = [
-            (&card.primary, content.primary, Emphasis::Primary),
-            (&card.others[0], content.others[0], Emphasis::Normal),
-            (&card.others[1], content.others[1], Emphasis::Normal),
-        ];
+        let others = card.others.iter().zip(content.others.iter().copied());
         let metrics = self.metrics(scale);
         let iconed = |(rect, button): (&ViewRect, EndButton)| {
             self.text_width(button.label, scale) <= iconed_room(rect, &metrics)
         };
         let primary = iconed((&card.primary, content.primary));
-        let others = card.others.iter().zip(content.others).all(iconed);
+        let paired = others.clone().all(iconed);
+        let buttons = std::iter::once((&card.primary, content.primary, Emphasis::Primary))
+            .chain(others.map(|(rect, button)| (rect, button, Emphasis::Normal)));
         let mut chosen = None;
-        for (index, (rect, button, emphasis)) in buttons.into_iter().enumerate() {
-            let shown = if index == 0 { primary } else { others };
+        for (index, (rect, button, emphasis)) in buttons.enumerate() {
+            let shown = if index == 0 { primary } else { paired };
             let face = (button.label, shown.then_some(button.icon));
             if self.press(d, bounds(&lifted(rect)), face, emphasis, true) {
                 chosen = Some(button.action);

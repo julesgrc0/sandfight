@@ -677,6 +677,7 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
         return PanelView {
             title,
             status: "",
+            stars: 0,
             objective,
             icon,
             emblem,
@@ -691,6 +692,7 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
     PanelView {
         title: tr(described.title),
         status: "",
+        stars: 0,
         objective: shown_task(&lesson.workshop, false).map_or("", |task| tr(task.text)),
         icon: Icon::Crosshair,
         emblem: Emblem::Element(lesson.element),

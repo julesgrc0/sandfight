@@ -8,8 +8,8 @@ use crate::mission_layout::{
 use crate::safe_layout::SafeScreen;
 use crate::stage_camera::{StageView, stage_view};
 use crate::touch::{PadControl, PadLayout, PadPart, PadParts};
-use crate::tutorial::mission_status;
-use sf_game::tutorial::{Course, Goal, Level, Mission};
+use crate::tutorial::{limit_text, mission_status};
+use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mission};
 use sf_lang::tr;
 
 const HIGHEST_LOWEST_LEVEL: i32 = 3;
@@ -48,7 +48,13 @@ pub fn panel_content(
 ) -> PanelContent {
     let ammo = u8::try_from(mission.ammo).ok();
     PanelContent {
-        status_width: (text.measure)(&mission_status(level, ammo, mission.turns)),
+        status_width: [2, MAX_STARS]
+            .into_iter()
+            .filter_map(|stars| limit_text(mission.par, stars))
+            .chain([mission_status(level, ammo, mission.turns)])
+            .map(|status| (text.measure)(&status))
+            .max()
+            .unwrap_or(0),
         widest_objective: mission
             .steps
             .iter()
@@ -62,6 +68,7 @@ pub fn panel_content(
             .iter()
             .any(|step| matches!(step.goal, Goal::Destroy | Goal::AtLeast(..))),
         pausable,
+        starred: true,
     }
 }
 

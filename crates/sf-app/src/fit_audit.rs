@@ -47,7 +47,7 @@ use crate::time_view::{BUTTON_LABELS, PROMPT, WAITING, choice_buttons, prompt_re
 use crate::touch::PadControl;
 use crate::touch_view::{hatch_fit, legend_room};
 use crate::tutorial::{
-    VEHICLES, end_content, lesson_end_content, lessons, level_total, mission_status,
+    VEHICLES, end_content, lesson_end_content, lessons, level_total, limit_text, mission_status,
 };
 use crate::tutorial_layout::{
     CardTail, Entry, LEVEL_HEIGHT, LEVEL_WIDTH, PageText, Section, TutorialLayout, subject_name,
@@ -56,7 +56,7 @@ use crate::tutorial_layout::{
 use crate::waiting_view::waiting_label;
 use sf_assets::skin::{Canopy, Skin};
 use sf_assets::{FONT_CHARS, Font};
-use sf_game::tutorial::{Defeat, Level, Mission, Outcome, Subject};
+use sf_game::tutorial::{Defeat, Level, MAX_STARS, Mission, Outcome, Par, Subject};
 use sf_game::tutorial::{LESSONS, Workshop};
 use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
 use sf_lang::{Lang, current, fill, set, tr};
@@ -448,7 +448,7 @@ fn every_end_card_label_fits() {
                 w: screen.0,
                 h: screen.1,
             };
-            let card = end_card(&area, &metrics, 1);
+            let card = end_card(&area, &metrics, 1, true);
             let plain = 2 * metrics.text_pad() * scale;
             for weapon in WeaponKind::ALL {
                 let name = Mission::of(Subject::Weapon(weapon), Level::Easy).title;
@@ -461,9 +461,20 @@ fn every_end_card_label_fits() {
             }
             let lessons = Material::paintable()
                 .flat_map(|element| [1, lessons()].map(|done| lesson_end_content(done, element)));
-            let contents = outcomes
-                .iter()
-                .map(|&(outcome, done)| end_content(outcome, done, done == 1, ""));
+            let pars = [
+                Par::Shots { three: 1, two: 2 },
+                Par::Shots { three: 12, two: 13 },
+                Par::Seconds {
+                    three: 120,
+                    two: 240,
+                },
+            ];
+            let contents = outcomes.iter().flat_map(|&(outcome, done)| {
+                pars.into_iter().flat_map(move |par| {
+                    [1, 2, MAX_STARS]
+                        .map(|stars| end_content(outcome, done, done == 1, "", stars, par))
+                })
+            });
             for content in contents.chain(lessons) {
                 let what = format!("{screen:?} end card");
                 let lines = if audit.width(&content.note) <= card.note.w {
@@ -471,12 +482,17 @@ fn every_end_card_label_fits() {
                 } else {
                     2
                 };
-                let mut card = end_card(&area, &metrics, lines);
-                card.share_others(
-                    content
-                        .others
-                        .map(|button| audit.width(button.label) + plain),
-                );
+                let starred = content.stars.is_some();
+                let mut card = end_card(&area, &metrics, lines, starred);
+                match content.others[..] {
+                    [first, second] => card.share_others(
+                        [first, second].map(|button| audit.width(button.label) + plain),
+                    ),
+                    _ => card.span_single_other(),
+                }
+                if card.frame.y < 0 || card.frame.y + card.frame.h > screen.1 {
+                    audit.fail(format!("{what}: card leaves the screen {:?}", card.frame));
+                }
                 audit.check(&what, content.name, card.name.w, card.name.h);
                 audit.check(&what, &content.note, card.note.w, card.note.h);
                 audit.scale = 2 * scale;
@@ -484,11 +500,8 @@ fn every_end_card_label_fits() {
                 audit.scale = title_scale(double, card.title.w, scale);
                 audit.check_lines(&what, content.title, card.title.w, 1);
                 audit.scale = scale;
-                let buttons = [
-                    (card.primary, content.primary),
-                    (card.others[0], content.others[0]),
-                    (card.others[1], content.others[1]),
-                ];
+                let others = card.others.into_iter().zip(content.others.iter().copied());
+                let buttons = std::iter::once((card.primary, content.primary)).chain(others);
                 for (rect, button) in buttons {
                     let iconed = iconed_room(&rect, &metrics);
                     let room = if audit.width(button.label) <= iconed {
@@ -728,6 +741,16 @@ fn every_mission_text_fits_its_panel() {
                 };
                 let panel = mission_panel(&safe, content);
                 let what = format!("{screen:?} {subject:?}");
+                if panel.frame.x < 0 || panel.frame.x + panel.frame.w > screen.0 {
+                    audit.fail(format!("{what}: panel leaves the screen {:?}", panel.frame));
+                }
+                if let Some(status) = panel.status {
+                    for stars in [2, MAX_STARS] {
+                        if let Some(limit) = limit_text(mission.par, stars) {
+                            audit.check_lines(&what, &limit, status.w, 1);
+                        }
+                    }
+                }
                 if let Some(status) = panel.status {
                     let turns = mission.turns;
                     let ammo = (turns.is_none() && mission.ammo >= 0).then_some(mission.ammo as u8);

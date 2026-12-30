@@ -5,12 +5,13 @@ use sf_assets::Icon;
 use sf_assets::Team;
 use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
 use sf_game::tutorial::{
-    Defeat, Goal, Lesson, Level, MAX_STARS, Outcome, Role, Signal, Step, Subject,
+    Defeat, Goal, Lesson, Level, MAX_STARS, Outcome, Par, Role, Signal, Step, Subject,
 };
 use sf_game::{VehicleKind, WeaponKind};
 use sf_lang::{fill, tr};
 use sf_sim::Material;
 
+const STAR_SECONDS: f32 = 0.2;
 pub const VEHICLES_TAB: &str = "Véhicules";
 pub const ELEMENTS_TAB: &str = "Bac à sable";
 pub const MISSIONS: usize = WeaponKind::COUNT;
@@ -306,7 +307,8 @@ pub struct EndContent {
     pub name: &'static str,
     pub note: String,
     pub primary: EndButton,
-    pub others: [EndButton; 2],
+    pub others: Vec<EndButton>,
+    pub stars: Option<u8>,
 }
 
 const fn button(action: EndAction, label: &'static str, icon: Icon) -> EndButton {
@@ -342,7 +344,8 @@ pub fn lesson_end_content(done: usize, element: Material) -> EndContent {
             name,
             note,
             primary: button(EndAction::Next, tr("Leçon suivante"), Icon::ChevronRight),
-            others: [translated(EXPERIMENT), translated(LESSON_LIST)],
+            others: vec![translated(EXPERIMENT), translated(LESSON_LIST)],
+            stars: None,
         }
     } else {
         EndContent {
@@ -351,8 +354,32 @@ pub fn lesson_end_content(done: usize, element: Material) -> EndContent {
             name,
             note,
             primary: translated(EXPERIMENT),
-            others: [translated(SKIP), translated(LESSON_LIST)],
+            others: vec![translated(SKIP), translated(LESSON_LIST)],
+            stars: None,
         }
+    }
+}
+
+pub fn limit_text(par: Par, stars: u8) -> Option<String> {
+    let (limit, shots) = match (par, stars) {
+        (Par::Shots { three, .. }, 3) => (u16::from(three), true),
+        (Par::Shots { two, .. }, 2) => (u16::from(two), true),
+        (Par::Seconds { three, .. }, 3) => (three, false),
+        (Par::Seconds { two, .. }, 2) => (two, false),
+        _ => return None,
+    };
+    Some(match (shots, limit) {
+        (true, 1) => fill(tr("{0} étoiles : en 1 tir"), &[&stars]),
+        (true, _) => fill(tr("{0} étoiles : en {1} tirs"), &[&stars, &limit]),
+        (false, _) => fill(tr("{0} étoiles : en {1} s"), &[&stars, &limit]),
+    })
+}
+
+pub fn lit_stars(earned: u8, seconds: f32, animated: bool) -> u8 {
+    if animated {
+        earned.min((seconds / STAR_SECONDS) as u8)
+    } else {
+        earned
     }
 }
 
@@ -361,46 +388,50 @@ pub fn end_content(
     done: usize,
     next_level: bool,
     name: &'static str,
+    stars: u8,
+    par: Par,
 ) -> EndContent {
     let name = tr(name);
     let total = level_total();
-    let count = fill(tr("{0} / {1} missions"), &[&done, &total]);
+    let note = limit_text(par, stars + 1).unwrap_or_else(|| tr("Trois étoiles !").to_string());
+    let won = |title, primary, others| EndContent {
+        won: true,
+        title,
+        name,
+        note: note.clone(),
+        primary,
+        others,
+        stars: Some(stars),
+    };
+    let listed = vec![translated(REPLAY), translated(MISSION_LIST)];
     match outcome {
-        Outcome::Won if done < total && next_level => EndContent {
-            won: true,
-            title: tr("Mission réussie"),
-            name,
-            note: count,
-            primary: button(
+        Outcome::Won if done < total && next_level => won(
+            tr("Mission réussie"),
+            button(
                 EndAction::NextLevel,
                 tr("Niveau suivant"),
                 Icon::ChevronRight,
             ),
-            others: [translated(REPLAY), translated(MISSION_LIST)],
-        },
-        Outcome::Won if done < total => EndContent {
-            won: true,
-            title: tr("Mission réussie"),
-            name,
-            note: count,
-            primary: button(EndAction::Next, tr("Mission suivante"), Icon::ChevronRight),
-            others: [translated(REPLAY), translated(MISSION_LIST)],
-        },
-        Outcome::Won => EndContent {
-            won: true,
-            title: tr("Tutoriel terminé"),
-            name,
-            note: count,
-            primary: translated(MISSION_LIST),
-            others: [translated(REPLAY), translated(SKIP)],
-        },
+            listed,
+        ),
+        Outcome::Won if done < total => won(
+            tr("Mission réussie"),
+            button(EndAction::Next, tr("Mission suivante"), Icon::ChevronRight),
+            listed,
+        ),
+        Outcome::Won => won(
+            tr("Tutoriel terminé"),
+            translated(MISSION_LIST),
+            vec![translated(REPLAY)],
+        ),
         Outcome::Lost(defeat) => EndContent {
             won: false,
             title: tr("Mission ratée"),
             name,
             note: tr(defeat_text(defeat)).to_string(),
             primary: button(EndAction::Replay, tr("Réessayer"), Icon::Refresh),
-            others: [translated(SKIP), translated(MISSION_LIST)],
+            others: vec![translated(MISSION_LIST)],
+            stars: Some(0),
         },
     }
 }
@@ -640,44 +671,68 @@ mod tests {
         assert_ne!(cast_skin(Role::Target), cast_skin(Role::Guide));
     }
 
+    const TWO_SHOTS: Par = Par::Shots { three: 2, two: 3 };
+
+    #[test]
+    fn the_end_card_names_the_limit_of_the_next_star() {
+        let note = |stars, par| {
+            let content = end_content(Outcome::Won, 7, true, "Tir en cloche", stars, par);
+            assert_eq!(content.stars, Some(stars));
+            content.note
+        };
+        assert_eq!(note(1, TWO_SHOTS), "2 étoiles : en 3 tirs");
+        assert_eq!(note(2, TWO_SHOTS), "3 étoiles : en 2 tirs");
+        assert_eq!(note(3, TWO_SHOTS), "Trois étoiles !");
+        let timed = Par::Seconds { three: 20, two: 40 };
+        assert_eq!(note(2, timed), "3 étoiles : en 20 s");
+        assert_eq!(note(1, timed), "2 étoiles : en 40 s");
+        let single = Par::Shots { three: 1, two: 2 };
+        assert_eq!(note(2, single), "3 étoiles : en 1 tir");
+    }
+
+    #[test]
+    fn the_stars_of_the_end_card_light_up_one_after_another() {
+        let lit = |seconds| lit_stars(2, seconds, true);
+        assert_eq!([lit(0.0), lit(0.25), lit(0.45), lit(9.0)], [0, 1, 2, 2]);
+        assert_eq!(lit_stars(3, 0.0, false), 3);
+    }
+
     #[test]
     fn the_end_card_offers_what_the_outcome_calls_for() {
-        let actions = |content: &EndContent| {
-            [content.primary, content.others[0], content.others[1]].map(|button| button.action)
-        };
-        let level = end_content(Outcome::Won, 7, true, "Tir en cloche");
-        assert_eq!(level.note, "7 / 114 missions");
+        let card =
+            |outcome, done, next| end_content(outcome, done, next, "Tir en cloche", 3, TWO_SHOTS);
+        let level = card(Outcome::Won, 7, true);
         assert_eq!(level.primary.label, "Niveau suivant");
         assert_eq!(
             actions(&level),
             [EndAction::NextLevel, EndAction::Replay, EndAction::List]
         );
-        let subject = end_content(Outcome::Won, 7, false, "Tir en cloche");
+        let subject = card(Outcome::Won, 7, false);
         assert_eq!(subject.primary.label, "Mission suivante");
         assert_eq!(
             actions(&subject),
             [EndAction::Next, EndAction::Replay, EndAction::List]
         );
-        let all = end_content(Outcome::Won, level_total(), false, "Tir en cloche");
+        let all = card(Outcome::Won, level_total(), false);
         assert_eq!(all.title, "Tutoriel terminé");
-        assert_eq!(
-            actions(&all),
-            [EndAction::List, EndAction::Replay, EndAction::Next]
-        );
-        let lost = end_content(Outcome::Lost(Defeat::Hurt), 7, true, "Pose et cours");
+        assert_eq!(actions(&all), [EndAction::List, EndAction::Replay]);
+        let lost = card(Outcome::Lost(Defeat::Hurt), 7, true);
         assert!(!lost.won);
+        assert_eq!(lost.stars, Some(0));
         assert_eq!(lost.note, "Vous avez été blessé");
-        assert_eq!(
-            actions(&lost),
-            [EndAction::Replay, EndAction::Next, EndAction::List]
-        );
+        assert_eq!(lost.primary.label, "Réessayer");
+        assert_eq!(actions(&lost), [EndAction::Replay, EndAction::List]);
+    }
+
+    fn actions(content: &EndContent) -> Vec<EndAction> {
+        std::iter::once(&content.primary)
+            .chain(&content.others)
+            .map(|button| button.action)
+            .collect()
     }
 
     #[test]
     fn the_lesson_card_offers_the_next_one_until_all_are_done() {
-        let actions = |content: &EndContent| {
-            [content.primary, content.others[0], content.others[1]].map(|button| button.action)
-        };
         let some = lesson_end_content(3, Material::Sand);
         assert_eq!((some.title, some.name), ("Leçon réussie", "Sable"));
         assert_eq!(some.note, "Il coule et forme des talus");

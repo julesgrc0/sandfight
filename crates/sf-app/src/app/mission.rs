@@ -9,10 +9,11 @@ use crate::mission_layout::{ChipSize, EndCard, HintChip, MissionPanel, hint_chip
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
 use crate::tutorial::{
-    Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon, mission_status,
+    Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon, limit_text, lit_stars,
+    mission_status,
 };
 use crate::ui::PanelView;
-use sf_game::tutorial::{Course, Goal, Level, Mark, Outcome, PUPIL, Subject};
+use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mark, Outcome, PUPIL, Subject};
 use sf_game::{BotLevel, WeaponKind};
 use sf_lang::tr;
 
@@ -20,6 +21,7 @@ const MISSION_OVER_TICKS: u32 = 60;
 const STEP_FLASH_SECONDS: f32 = 0.6;
 const OUTSIDE_MARGIN_CELLS: f32 = 4.0;
 const STICK_USED: f32 = 0.5;
+const LIMIT_SECONDS: f32 = 4.0;
 
 pub(super) struct MissionRun {
     camera: StageCamera,
@@ -29,6 +31,10 @@ pub(super) struct MissionRun {
     step: usize,
     flash: f32,
     judged: bool,
+    stars: u8,
+    limit_left: f32,
+    ending: f32,
+    lit: u8,
 }
 
 impl MissionRun {
@@ -45,6 +51,10 @@ impl MissionRun {
             step: 0,
             flash: STEP_FLASH_SECONDS,
             judged: false,
+            stars: MAX_STARS,
+            limit_left: LIMIT_SECONDS,
+            ending: 0.0,
+            lit: 0,
         }
     }
 }
@@ -68,6 +78,7 @@ pub(super) struct MissionFrame {
     emblem: Emblem,
     title: &'static str,
     status: String,
+    stars: u8,
     objective: &'static str,
     icon: Icon,
     progress: Option<(u32, u32)>,
@@ -234,6 +245,11 @@ impl App {
         let mission = run.mission.as_mut()?;
         let course = run.source.as_ref()?.course()?;
         mission.flash = (mission.flash - dt).max(0.0);
+        mission.limit_left = (mission.limit_left - dt).max(0.0);
+        if course.outcome().is_none() && course.stars() < mission.stars {
+            mission.stars = course.stars();
+            mission.limit_left = LIMIT_SECONDS;
+        }
         if course.step() != mission.step {
             mission.step = course.step();
             mission.flash = STEP_FLASH_SECONDS;
@@ -307,12 +323,28 @@ impl App {
                 coarse: self.coarse,
             };
             let progress = &self.settings.tutorial;
-            let content = end_content(
+            let earned = match outcome {
+                Outcome::Won => course.stars(),
+                Outcome::Lost(_) => 0,
+            };
+            mission.ending += dt;
+            let animated = self.settings.graphics.animations;
+            let lit = lit_stars(earned, mission.ending, animated);
+            if lit > mission.lit {
+                mission.lit = lit;
+                if let Some(audio) = &self.audio {
+                    audio.play(Sfx::Pickup);
+                }
+            }
+            let mut content = end_content(
                 outcome,
                 progress.levels_done(),
                 progress.next_level(subject, course.level()).is_some(),
                 course.mission().title,
+                earned,
+                course.mission().par,
             );
+            content.stars = Some(lit);
             (
                 self.ui
                     .fitted_end_card(&scene.safe.area, &metrics, &content),
@@ -322,7 +354,13 @@ impl App {
         Some(MissionFrame {
             emblem: Emblem::from(subject),
             title: tr(course.mission().title),
-            status: mission_status(course.level(), course.ammo_left(), course.turns_left()),
+            status: (mission.limit_left > 0.0)
+                .then(|| limit_text(course.mission().par, course.stars()))
+                .flatten()
+                .unwrap_or_else(|| {
+                    mission_status(course.level(), course.ammo_left(), course.turns_left())
+                }),
+            stars: course.stars(),
             objective: tr(step.text),
             icon: goal_icon(step),
             progress: course.progress(),
@@ -380,6 +418,7 @@ impl MissionFrame {
         let view = PanelView {
             title: self.title,
             status: &self.status,
+            stars: self.stars,
             objective: self.objective,
             icon: self.icon,
             emblem: self.emblem,

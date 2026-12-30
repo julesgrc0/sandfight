@@ -28,9 +28,6 @@ Poser un mur pour monter
 {0} ({1} s)
 {0} ({1} с)
 
-{0} / {1} missions
-{0} / {1} миссий
-
 {0} min
 {0} мин
 
@@ -2358,3 +2355,15 @@ Détourner la roquette
 
 Une étoile en {0} ouvre ce niveau
 Звезда на уровне {0} открывает этот уровень
+
+Trois étoiles !
+Три звезды!
+
+{0} étoiles : en {1} tirs
+{0} зв.: за {1} выстр.
+
+{0} étoiles : en 1 tir
+{0} зв.: за 1 выстрел
+
+{0} étoiles : en {1} s
+{0} зв.: за {1} с
