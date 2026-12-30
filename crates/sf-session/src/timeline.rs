@@ -1,6 +1,7 @@
 use crate::chain::{Digest, Seal, extend};
+use crate::council::Vote;
 use crate::identity::{Identity, PublicKey};
-use crate::journal::{Beat, HOST_INDEX, Journal, Merge, Run};
+use crate::journal::{Beat, HOST_INDEX, Journal, Merge, Run, SEAL_BYTES};
 use crate::link::Link;
 use crate::pace::Pace;
 use crate::protocol::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS, Report};
@@ -118,21 +119,22 @@ impl Timeline {
     pub(crate) fn report(
         &self,
         link: &Link,
-        check: Option<(u64, u64)>,
+        votes: Vec<Vote>,
         seals: usize,
         now_ms: u64,
     ) -> Report {
         let runs = if link.is_quiet(now_ms) {
             self.sign_of_life(link.agreed())
         } else {
-            self.journal.since(link.agreed(), seals)
+            let reserved = SEAL_BYTES * seals + votes.iter().map(Vote::room).sum::<usize>();
+            self.journal.since(link.agreed(), reserved)
         };
         Report {
             epoch: link.epoch(),
             first: link.agreed(),
             played: self.played,
             runs,
-            check,
+            votes,
             seals: Vec::new(),
         }
     }
@@ -464,7 +466,7 @@ impl Timeline {
         }
         let tick = self.game.tick() - 1;
         if tick.is_multiple_of(CHECKSUM_INTERVAL) {
-            self.checks.push((tick, self.game.checksum()));
+            self.checks.push((self.played, self.game.checksum()));
         }
     }
 }

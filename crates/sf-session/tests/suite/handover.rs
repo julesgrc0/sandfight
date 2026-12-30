@@ -263,30 +263,35 @@ fn a_checksum_counts_only_when_everything_played_arrived() {
     assert!(raw.leads(1), "the raw player never led");
     following_tick(&mut rig, &mut raw);
     let first = raw.end();
-    let claimed = host_tick(&rig).next_multiple_of(CHECKSUM_INTERVAL);
+    let tick = host_tick(&rig);
+    let claimed = first + tick.next_multiple_of(CHECKSUM_INTERVAL) - tick + 1;
     let runs = vec![Run {
         count: CARRIED,
         beat: Beat::Step(TickInput::default()),
     }];
     let seals = raw.seals_for(first, &runs);
-    let report = |played| {
-        Message::Report(Report {
-            epoch: 0,
-            first,
-            played,
-            runs: runs.clone(),
-            check: Some((claimed, 0)),
-            seals: seals.clone(),
-        })
-    };
     let carried = first + u64::from(CARRIED);
     let repairs = rig.host.repairs();
-    raw.send_fast(&report(carried + 1));
-    rig.tick_n(90);
-    assert!(host_tick(&rig) > claimed, "{} {claimed}", host_tick(&rig));
+    let lie = raw.vote(claimed, 0);
+    raw.cast(vec![lie]);
+    rig.tick_n(10);
+    raw.send_fast(&Message::Report(Report {
+        epoch: 0,
+        first,
+        played: carried,
+        runs,
+        votes: Vec::new(),
+        seals,
+    }));
+    rig.tick_n(80);
+    assert!(
+        host_tick(&rig) > tick + claimed - first,
+        "{}",
+        host_tick(&rig)
+    );
     assert_eq!(rig.host.desynced_peers(), 0);
     assert_eq!(rig.host.repairs(), repairs);
-    raw.send_fast(&report(carried));
+    raw.cast(vec![raw.vote(claimed, 1)]);
     rig.tick_n(10);
     assert_eq!(rig.host.desynced_peers(), 1);
     assert_eq!(rig.host.repairs(), repairs + 1);

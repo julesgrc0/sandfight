@@ -5,7 +5,7 @@ use sf_net::{HOST, MemoryNetwork, MemoryTransport, PeerId, Transport, TransportE
 use sf_session::stress::{NetScenario, Room};
 use sf_session::{
     Beat, ClientSession, Digest, HostPhase, HostSession, Identity, LobbyPlayer, Message,
-    PROTOCOL_VERSION, PublicKey, Report, Run, Seal, decode, encode, extend, table_digest,
+    PROTOCOL_VERSION, PublicKey, Report, Run, Seal, Vote, decode, encode, extend, table_digest,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -153,6 +153,7 @@ pub struct RawPeer {
     players: Vec<LobbyPlayer>,
     settings: Option<GameSettings>,
     base: Digest,
+    pub table: Digest,
 }
 
 impl RawPeer {
@@ -196,6 +197,7 @@ impl RawPeer {
                 let keys: Vec<PublicKey> = self.players.iter().map(|player| player.key).collect();
                 let settings = self.settings.as_ref().expect("lobby");
                 self.base = table_digest(settings, *seed, map.as_deref(), &keys);
+                self.table = self.base;
             }
             Message::Report(report) if report.epoch == self.epoch => {
                 if report.first > self.end() {
@@ -315,8 +317,24 @@ impl RawPeer {
             first,
             played,
             runs,
-            check: None,
+            votes: Vec::new(),
             seals,
+        };
+        self.send_fast(&Message::Report(report));
+    }
+
+    pub fn vote(&self, at: u64, checksum: u64) -> Vote {
+        Vote::sign(&self.identity, &self.table, self.index, at, checksum, None)
+    }
+
+    pub fn cast(&mut self, votes: Vec<Vote>) {
+        let report = Report {
+            epoch: self.epoch,
+            first: self.end(),
+            played: self.end(),
+            runs: Vec::new(),
+            votes,
+            seals: Vec::new(),
         };
         self.send_fast(&Message::Report(report));
     }
@@ -462,6 +480,7 @@ impl Rig {
             players: Vec::new(),
             settings: None,
             base: [0; 32],
+            table: [0; 32],
         };
         self.pump(200);
         raw.send(&Message::Hello {

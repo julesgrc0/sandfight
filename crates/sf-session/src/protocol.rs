@@ -1,4 +1,5 @@
 use crate::chain::{Digest, Seal};
+use crate::council::Vote;
 use crate::identity::PublicKey;
 use crate::journal::Run;
 use serde::{Deserialize, Serialize};
@@ -44,7 +45,7 @@ pub struct Report {
     pub first: u64,
     pub played: u64,
     pub runs: Vec<Run>,
-    pub check: Option<(u64, u64)>,
+    pub votes: Vec<Vote>,
     pub seals: Vec<Seal>,
 }
 

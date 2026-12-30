@@ -8,7 +8,7 @@ const PACKET_ROOM: usize = 1_000;
 const RUN_BYTES: usize = 8;
 const COMMAND_BYTES: usize = 11;
 const MAX_HELD_BEATS: usize = 4_096;
-const SEAL_BYTES: usize = 80;
+pub(crate) const SEAL_BYTES: usize = 80;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Beat {
@@ -241,8 +241,8 @@ impl Journal {
         Ok(fresh)
     }
 
-    pub(crate) fn since(&self, from: u64, seals: usize) -> Vec<Run> {
-        self.runs(from, PACKET_ROOM.saturating_sub(SEAL_BYTES * seals))
+    pub(crate) fn since(&self, from: u64, reserved: usize) -> Vec<Run> {
+        self.runs(from, PACKET_ROOM.saturating_sub(reserved))
     }
 
     pub(crate) fn first_since(&self, from: u64) -> Vec<Run> {
@@ -291,6 +291,7 @@ impl Journal {
 mod tests {
     use super::*;
     use crate::chain::Seal;
+    use crate::council::Vote;
     use crate::identity::Identity;
     use crate::protocol::{Message, Report, encode};
     use sf_core::IVec2;
@@ -398,18 +399,22 @@ mod tests {
     fn a_full_report_fits_in_one_datagram() {
         let runs = heaviest_journals()
             .iter()
-            .map(|journal| journal.since(0, 2))
+            .map(|journal| journal.since(0, 2 * SEAL_BYTES + 86 + 170))
             .max_by_key(|runs| postcard::to_allocvec(runs).unwrap().len())
             .unwrap();
         let identity = Identity::from_seed([1; 32]);
         let seal = Seal::sign(&identity, 7, u64::MAX, &[0; 32]);
         assert!(postcard::to_allocvec(&seal).unwrap().len() <= SEAL_BYTES);
+        let echo = Vote::sign(&identity, &[0; 32], 0, u64::MAX, u64::MAX, None).as_echo();
         let bytes = encode(&Message::Report(Report {
             epoch: u32::MAX,
             first: u64::MAX - 1,
             played: u64::MAX - 1,
             runs,
-            check: Some((u64::MAX, u64::MAX)),
+            votes: vec![
+                Vote::sign(&identity, &[0; 32], 0, u64::MAX, u64::MAX, None),
+                Vote::sign(&identity, &[0; 32], 7, u64::MAX, u64::MAX, Some(echo)),
+            ],
             seals: vec![seal; 2],
         }));
         assert!(bytes.len() <= 1_163, "{} bytes", bytes.len());

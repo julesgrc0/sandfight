@@ -1,4 +1,5 @@
 use crate::chain::{Digest, table_code, table_digest};
+use crate::council::{Council, Echo, Verdict, Vote};
 use crate::delta;
 use crate::guard::{Guard, Offence, keep_unread};
 use crate::identity::{Identity, PublicKey};
@@ -17,6 +18,7 @@ use sf_game::{
 use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress, decompress_within};
 use sf_profile::Name;
 use sf_sim::World;
+use std::collections::VecDeque;
 use std::fmt::Arguments;
 
 const LEAD_LIMIT: u64 = 120;
@@ -26,6 +28,7 @@ const HIGHEST_POSITION: u64 = u64::MAX / 2;
 const HOST_ALLOWANCE: u32 = 4;
 const DOUBT_TICKS: u32 = 300;
 const HOST_TALKS_WITHIN_MS: u64 = 1_500;
+const VOTES_TAKEN: usize = 2;
 
 fn map_limit(width: i32, height: i32) -> usize {
     1 + 2 * width as usize * height as usize
@@ -95,7 +98,10 @@ pub struct ClientSession<T: Transport> {
     timeline: Option<Timeline>,
     link: Link,
     astray: bool,
-    check: Option<(u64, u64)>,
+    unconfirmed: VecDeque<(u64, u64)>,
+    ballot: Option<Vote>,
+    host_vote: Option<Echo>,
+    council: Council,
     host_played: u64,
     departed: Vec<u8>,
     events: Vec<TransportEvent>,
@@ -127,7 +133,10 @@ impl<T: Transport> ClientSession<T> {
             timeline: None,
             link: Link::new(0, 0, 0),
             astray: false,
-            check: None,
+            unconfirmed: VecDeque::new(),
+            ballot: None,
+            host_vote: None,
+            council: Council::new(0, 0),
             host_played: 0,
             departed: Vec::new(),
             events: Vec::new(),
@@ -223,11 +232,73 @@ impl<T: Transport> ClientSession<T> {
                 self.link.send_at_once();
             }
         }
-        self.check = timeline.take_checks().pop().or(self.check);
+        self.unconfirmed.extend(timeline.take_checks());
         if timeline.is_over() && self.link.agreed() == timeline.end() {
             self.phase = ClientPhase::Over;
         }
+        self.confirm_checks();
+        self.judge();
         self.pump();
+    }
+
+    fn confirm_checks(&mut self) {
+        let (Some(index), Some(table)) = (self.index, &self.table) else {
+            return;
+        };
+        while let Some(&(at, checksum)) = self.unconfirmed.front()
+            && at <= self.link.agreed()
+        {
+            self.unconfirmed.pop_front();
+            self.council.own(at, checksum);
+            let echo = self.host_vote;
+            self.ballot = Some(Vote::sign(&self.identity, table, index, at, checksum, echo));
+        }
+    }
+
+    fn judge(&mut self) {
+        if matches!(self.phase, ClientPhase::Distrusted(_)) {
+            return;
+        }
+        if let Verdict::Condemned(why) = self.council.verdict() {
+            self.distrust(why);
+        }
+    }
+
+    fn hear_votes(&mut self, votes: &[Vote]) {
+        let (Some(timeline), Some(table)) = (&self.timeline, &self.table) else {
+            return;
+        };
+        let keys = timeline.keys();
+        let Some(host) = keys.first() else {
+            return;
+        };
+        let mut forged = false;
+        for vote in votes.iter().take(VOTES_TAKEN) {
+            let Some(key) = keys.get(usize::from(vote.player)) else {
+                continue;
+            };
+            if Some(vote.player) == self.index {
+                continue;
+            }
+            if !vote.holds(key, table) {
+                forged = true;
+                break;
+            }
+            let of_the_host = vote.player == HOST_INDEX;
+            let echoed = vote
+                .echo
+                .is_none_or(|echo| !of_the_host && echo.holds(host, table));
+            if !echoed {
+                continue;
+            }
+            self.council.record(vote);
+            if of_the_host && self.host_vote.is_none_or(|held| held.at < vote.at) {
+                self.host_vote = Some(vote.as_echo());
+            }
+        }
+        if forged {
+            self.distrust(Distrust::Forged);
+        }
     }
 
     fn pump(&mut self) {
@@ -243,7 +314,12 @@ impl<T: Transport> ClientSession<T> {
         }
         self.link.mark_sent(self.now_ms, end);
         timeline.forget_before(self.link.agreed().min(self.host_played));
-        let mut report = timeline.report(&self.link, self.check.take(), 1, self.now_ms);
+        let votes = if self.link.is_quiet(self.now_ms) {
+            Vec::new()
+        } else {
+            self.ballot.take().into_iter().collect()
+        };
+        let mut report = timeline.report(&self.link, votes, 1, self.now_ms);
         report
             .seals
             .extend(timeline.own_seal(&self.identity, &report));
@@ -251,6 +327,11 @@ impl<T: Transport> ClientSession<T> {
     }
 
     fn handle_report(&mut self, report: &Report) {
+        self.hear_votes(&report.votes);
+        self.judge();
+        if matches!(self.phase, ClientPhase::Distrusted(_)) {
+            return;
+        }
         if report.epoch != self.link.epoch() || self.astray {
             return;
         }
@@ -276,8 +357,10 @@ impl<T: Transport> ClientSession<T> {
             Merge::Gap => {}
         }
         if !timeline.admit(&report.seals, self.link.agreed()) {
-            self.distrust(Distrust::Forged);
+            return self.distrust(Distrust::Forged);
         }
+        self.confirm_checks();
+        self.judge();
     }
 
     fn distrust(&mut self, why: Distrust) {
@@ -381,7 +464,9 @@ impl<T: Transport> ClientSession<T> {
         self.doubt = 0;
         self.proven_seen = seq;
         self.link = Link::new(epoch, seq, self.now_ms);
-        self.check = None;
+        self.unconfirmed.clear();
+        self.ballot = None;
+        self.council.forget_own(seq);
         self.host_played = seq;
         self.astray = false;
         self.resynced = true;
@@ -603,6 +688,7 @@ impl<T: Transport> ClientSession<T> {
             return self.offend(Offence::Unexpected);
         }
         self.departed.push(player);
+        self.council.leave(player);
         if let Some(timeline) = &mut self.timeline {
             timeline.mark_departed(player);
         }
@@ -692,6 +778,7 @@ impl<T: Transport> ClientSession<T> {
         self.index = Some(index);
         let journal = Journal::new(0, HOST_INDEX, table);
         self.table = Some(table);
+        self.council = Council::new(index, player_count);
         self.timeline = Some(Timeline::new(game, index, journal, Vec::new(), keys));
         self.link = Link::new(0, 0, self.now_ms);
         self.canvas = None;

@@ -1,4 +1,5 @@
 use crate::chain::{Digest, table_code, table_digest};
+use crate::council::{Ledger, Vote};
 use crate::delta;
 use crate::guard::{Guard, Offence, keep_unread};
 use crate::identity::{Identity, PublicKey, is_a_key};
@@ -60,6 +61,8 @@ pub struct HostSession<T: Transport> {
     lingering: Vec<(PeerId, u64)>,
     events: Vec<TransportEvent>,
     checksums: VecDeque<(u64, u64)>,
+    identity: Identity,
+    ledger: Ledger,
     desynced: Vec<PeerId>,
     next_ping_ms: u64,
     ping_nonce: u32,
@@ -79,7 +82,8 @@ pub struct HostSession<T: Transport> {
 
 impl<T: Transport> HostSession<T> {
     pub fn new(transport: T, settings: GameSettings, host_name: &str, seed: u64) -> HostSession<T> {
-        let key = Identity::generate().public();
+        let identity = Identity::generate();
+        let key = identity.public();
         HostSession {
             transport,
             table: None,
@@ -104,6 +108,8 @@ impl<T: Transport> HostSession<T> {
             lingering: Vec::new(),
             events: Vec::new(),
             checksums: VecDeque::new(),
+            identity,
+            ledger: Ledger::default(),
             desynced: Vec::new(),
             next_ping_ms: 0,
             ping_nonce: 0,
@@ -126,6 +132,7 @@ impl<T: Transport> HostSession<T> {
         if let Some(host) = self.players.iter_mut().find(|player| player.peer == HOST) {
             host.key = identity.public();
         }
+        self.identity = identity;
         self
     }
 
@@ -183,7 +190,13 @@ impl<T: Transport> HostSession<T> {
         } else {
             self.conduct(&mut timeline);
         }
-        self.checksums.extend(timeline.take_checks());
+        for (at, checksum) in timeline.take_checks() {
+            self.checksums.push_back((at, checksum));
+            if let Some(table) = &self.table {
+                let vote = Vote::sign(&self.identity, table, HOST_INDEX, at, checksum, None);
+                self.ledger.keep(vote);
+            }
+        }
         while self.checksums.len() > KEPT_CHECKSUMS {
             self.checksums.pop_front();
         }
@@ -261,12 +274,15 @@ impl<T: Transport> HostSession<T> {
                 continue;
             }
             link.mark_sent(self.now_ms, end);
-            let seals = if link.is_quiet(self.now_ms) {
-                Vec::new()
+            let (seals, votes) = if link.is_quiet(self.now_ms) {
+                (Vec::new(), Vec::new())
             } else {
-                timeline.seals_after(link.played())
+                let reader = self.players.iter().find(|player| player.peer == *peer);
+                let votes =
+                    reader.map_or_else(Vec::new, |reader| self.ledger.due(*peer, reader.index));
+                (timeline.seals_after(link.played()), votes)
             };
-            let mut report = timeline.report(link, None, seals.len(), self.now_ms);
+            let mut report = timeline.report(link, votes, seals.len(), self.now_ms);
             report.seals = seals;
             due.push((*peer, report));
         }
@@ -279,13 +295,36 @@ impl<T: Transport> HostSession<T> {
         let Some(index) = self.player_index(peer) else {
             return;
         };
-        let (Some(timeline), Some(link)) = (&mut self.timeline, self.links.get_mut(&peer)) else {
+        let (Some(_), Some(link)) = (&self.timeline, self.links.get_mut(&peer)) else {
             return;
         };
         link.hear(self.now_ms);
         if report.epoch != link.epoch() {
             return;
         }
+        let vote = report.votes.first().copied();
+        if let Some(vote) = vote
+            && (vote.player != index || !self.ledger.holds(&vote))
+        {
+            let (Some(table), Some(host)) = (&self.table, self.players.first()) else {
+                return;
+            };
+            let signed = self
+                .players
+                .iter()
+                .find(|player| player.peer == peer)
+                .is_some_and(|voter| vote.player == index && vote.holds(&voter.key, table));
+            if !signed {
+                self.warn(peer, format_args!("vote mal signé de {peer}"));
+                return self.offend(peer, Offence::Forged);
+            }
+            if vote.echo.is_none_or(|echo| echo.holds(&host.key, table)) {
+                self.ledger.keep(vote);
+            }
+        }
+        let (Some(timeline), Some(link)) = (&mut self.timeline, self.links.get_mut(&peer)) else {
+            return;
+        };
         let known = timeline.end();
         link.agree(report.first.min(known));
         link.follow(report.played, known);
@@ -307,10 +346,11 @@ impl<T: Transport> HostSession<T> {
         if !report.runs.is_empty() {
             link.answer_soon();
         }
-        if let Some((tick, checksum)) = report.check
-            && link.agreed() >= report.played
+        if let Some(vote) = vote
+            && link.agreed() >= vote.at
+            && self.ledger.holds(&vote)
         {
-            link.claim(tick, checksum);
+            link.claim(vote.at, vote.checksum);
         }
         if timeline.end() > known {
             for (other, link) in &mut self.links {
@@ -322,17 +362,21 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn settle_claims(&mut self) {
-        let Some(tick) = self.game().map(Game::tick) else {
+        let Some(played) = self.timeline.as_ref().map(Timeline::played) else {
             return;
         };
+        let oldest = self.checksums.front().map(|(at, _)| *at);
         let mut astray = Vec::new();
         for (peer, link) in &mut self.links {
-            let Some((claimed, checksum)) = link.due_claim(tick) else {
+            let Some((claimed, checksum)) = link.due_claim(played) else {
                 continue;
             };
-            let own = self.checksums.iter().find(|(tick, _)| *tick == claimed);
-            if own.is_some_and(|(_, own)| *own != checksum) {
-                log::warn!("désynchronisation de {peer} au tick {claimed}");
+            let wrong = match self.checksums.iter().find(|(at, _)| *at == claimed) {
+                Some((_, own)) => *own != checksum,
+                None => oldest.is_some_and(|oldest| claimed > oldest),
+            };
+            if wrong && link.may_repair_a_vote(self.now_ms) {
+                log::warn!("désynchronisation de {peer} à la position {claimed}");
                 astray.push(*peer);
             }
         }
@@ -889,6 +933,7 @@ impl<T: Transport> HostSession<T> {
             HostPhase::Playing if !self.departed.contains(&index) => {
                 self.departed.push(index);
                 self.links.remove(&peer);
+                self.ledger.forget(index);
                 if let Some(timeline) = &mut self.timeline {
                     timeline.mark_departed(index);
                 }

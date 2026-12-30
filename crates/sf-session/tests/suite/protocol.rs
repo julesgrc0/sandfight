@@ -1,7 +1,7 @@
 use sf_game::{Buttons, Command, GameSettings, TickInput, ZoneData};
 use sf_session::{
     Beat, Identity, LobbyPlayer, MAX_CHAT_CHARS, MAX_MESSAGE, MAX_NAME_CHARS, Message,
-    PROTOCOL_VERSION, ProtocolError, RejectReason, Report, Run, Seal, decode, encode,
+    PROTOCOL_VERSION, ProtocolError, RejectReason, Report, Run, Seal, Vote, decode, encode,
     sanitize_chat, sanitize_name, unique_name,
 };
 
@@ -91,7 +91,14 @@ fn one_of_each() -> Vec<Message> {
                     beat: Beat::Lead(1),
                 },
             ],
-            check: Some((60, u64::MAX)),
+            votes: vec![Vote::sign(
+                &Identity::from_seed([6; 32]),
+                &[2; 32],
+                1,
+                60,
+                u64::MAX,
+                Some(Vote::sign(&Identity::from_seed([7; 32]), &[2; 32], 0, 1, 2, None).as_echo()),
+            )],
             seals: vec![Seal::sign(&Identity::from_seed([6; 32]), 1, 16, &[3; 32])],
         }),
         Message::Resync {

@@ -1,5 +1,6 @@
 mod chain;
 mod client;
+mod council;
 pub mod delta;
 mod guard;
 mod host;
@@ -13,6 +14,7 @@ mod timeline;
 
 pub use chain::{Digest, Seal, extend, table_code, table_digest};
 pub use client::{ClientPhase, ClientSession, Distrust};
+pub use council::{Echo, Vote};
 pub use host::{HostPhase, HostSession};
 pub use identity::{Identity, PublicKey, Signature, verifies};
 pub use journal::{Beat, Run};

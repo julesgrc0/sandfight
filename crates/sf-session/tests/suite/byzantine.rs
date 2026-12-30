@@ -1,10 +1,13 @@
+use crate::lockstep::Watch;
 use crate::support::{RawPeer, Rig, test_identity, test_key};
+use sf_game::TimeStage;
 use sf_game::mapgen::generate_scene;
 use sf_game::{Buttons, Game, GameSettings, MapSize, TerrainMode, TickInput};
 use sf_net::{HOST, MemoryNetwork, MemoryTransport, Transport, TransportEvent, compress};
 use sf_session::{
-    Beat, ClientPhase, ClientSession, Digest, Distrust, LobbyPlayer, Message, PROTOCOL_VERSION,
-    PublicKey, RejectReason, Report, Run, Seal, decode, delta, encode, extend, table_digest,
+    Beat, CHECKSUM_INTERVAL, ClientPhase, ClientSession, Digest, Distrust, LobbyPlayer, Message,
+    PROTOCOL_VERSION, PublicKey, RejectReason, Report, Run, Seal, Vote, decode, delta, encode,
+    extend, table_digest,
 };
 use std::collections::BTreeSet;
 
@@ -66,6 +69,9 @@ struct Seat {
     base: Digest,
     journal: Vec<Beat>,
     seals: Vec<Seal>,
+    votes: Vec<Vote>,
+    table: Digest,
+    epoch: u32,
 }
 
 impl Seat {
@@ -130,6 +136,9 @@ impl Liar {
                 base: [0; 32],
                 journal: Vec::new(),
                 seals: Vec::new(),
+                votes: Vec::new(),
+                table: [0; 32],
+                epoch: 0,
             })
             .collect();
         let mut liar = Liar {
@@ -188,7 +197,9 @@ impl Liar {
                 map: None,
             },
         );
-        self.seats[seat].base = table_digest(&settings(), SEED, None, &keys);
+        let table = table_digest(&settings(), SEED, None, &keys);
+        self.seats[seat].base = table;
+        self.seats[seat].table = table;
     }
 
     fn send(&mut self, seat: usize, message: &Message) {
@@ -200,14 +211,33 @@ impl Liar {
         self.send(
             seat,
             &Message::Report(Report {
-                epoch: 0,
+                epoch: self.seats[seat].epoch,
                 first: first as u64,
                 played: 0,
                 runs: runs_of(beats),
-                check: None,
+                votes: Vec::new(),
                 seals,
             }),
         );
+    }
+
+    fn cast(&mut self, seat: usize, votes: Vec<Vote>) {
+        self.send(
+            seat,
+            &Message::Report(Report {
+                epoch: self.seats[seat].epoch,
+                first: self.seats[seat].journal.len() as u64,
+                played: 0,
+                runs: Vec::new(),
+                votes,
+                seals: Vec::new(),
+            }),
+        );
+    }
+
+    fn host_vote(&self, at: u64, checksum: u64) -> Vote {
+        let table = &self.seats[0].table;
+        Vote::sign(&test_identity(HOST_KEY), table, 0, at, checksum, None)
     }
 
     fn tell(&mut self, seat: usize, beats: &[Beat], seals: Vec<Seal>) {
@@ -260,6 +290,7 @@ impl Liar {
             }
         }
         seat.seals.extend(report.seals);
+        seat.votes.extend(report.votes);
     }
 
     fn keep_talking(&mut self, seat: usize, ms: u64) {
@@ -564,7 +595,7 @@ fn after_a_repair_the_seals_follow_the_digest_that_came_with_it() {
                 first: 100,
                 played: 100,
                 runs: runs_of(&beats),
-                check: None,
+                votes: Vec::new(),
                 seals,
             }),
         );
@@ -607,7 +638,7 @@ fn unsigned(raw: &RawPeer, first: u64, beats: &[Beat], seals: Vec<Seal>) -> Mess
         first,
         played: 0,
         runs: runs_of(beats),
-        check: None,
+        votes: Vec::new(),
         seals,
     })
 }
@@ -743,5 +774,231 @@ fn a_player_far_behind_catches_up_without_doubting_the_host() {
         let game = client.game().unwrap();
         assert_eq!(game.tick(), rig.host.game().unwrap().tick());
         assert_eq!(game.checksum(), rig.host.game().unwrap().checksum());
+    }
+}
+
+struct Shadow {
+    game: Game,
+    position: u64,
+}
+
+impl Shadow {
+    fn new() -> Shadow {
+        let settings = settings();
+        let (world, buried) = generate_scene(&settings, usize::from(PLAYERS), SEED);
+        let game =
+            Game::new(settings, usize::from(PLAYERS), &world, SEED).with_buried_crates(buried);
+        Shadow { game, position: 0 }
+    }
+
+    fn step(&mut self) -> Option<(u64, u64)> {
+        self.game.step(&TickInput::default());
+        self.position += 1;
+        (self.game.tick() - 1)
+            .is_multiple_of(CHECKSUM_INTERVAL)
+            .then(|| (self.position, self.game.checksum()))
+    }
+}
+
+const CHUNK: usize = 12;
+const BOTH: [usize; 2] = [0, 1];
+
+struct Game3 {
+    liar: Liar,
+    shadow: Shadow,
+    relayed: [usize; 2],
+    condemned_after: Option<u64>,
+}
+
+impl Game3 {
+    fn new() -> Game3 {
+        Game3 {
+            liar: Liar::start(&[ONE, TWO]),
+            shadow: Shadow::new(),
+            relayed: [0; 2],
+            condemned_after: None,
+        }
+    }
+
+    fn run(&mut self, beats: u64, sum_for: impl Fn(usize, u64) -> u64) {
+        for chunk in 0..beats / CHUNK as u64 {
+            let checks: Vec<(u64, u64)> = (0..CHUNK).filter_map(|_| self.shadow.step()).collect();
+            for seat in BOTH {
+                self.liar.tell(seat, &vec![idle(); CHUNK], Vec::new());
+                for &(at, sum) in &checks {
+                    let vote = self.liar.host_vote(at, sum_for(seat, sum));
+                    self.liar.cast(seat, vec![vote]);
+                }
+            }
+            self.liar.pump(200);
+            for seat in BOTH {
+                let other = 1 - seat;
+                let votes = self.liar.seats[seat].votes[self.relayed[seat]..].to_vec();
+                self.relayed[seat] += votes.len();
+                for vote in votes {
+                    self.liar.cast(other, vec![vote]);
+                }
+            }
+            if self.liar.seats[0].distrust().is_some() {
+                self.condemned_after
+                    .get_or_insert((chunk + 1) * CHUNK as u64);
+            }
+        }
+    }
+
+    fn playing(&self, seat: usize) -> bool {
+        *self.liar.seats[seat].client.phase() == ClientPhase::Playing
+    }
+
+    fn rig_the_repair_of_the_first_seat(&mut self) {
+        let mut rigged = Game::load(&self.shadow.game.save()).expect("state");
+        rigged.forfeit(TWO);
+        let seat = &self.liar.seats[0];
+        let message = Message::Resync {
+            epoch: 1,
+            seq: self.shadow.position,
+            writer: 0,
+            seed: SEED,
+            state: compress(&delta::describe(&rigged.save(), &[])),
+            digest: seat.digest(seat.journal.len()),
+        };
+        self.liar.send(0, &message);
+        self.liar.seats[0].epoch = 1;
+        self.liar.pump(200);
+        assert!(self.liar.seats[0].client.take_resynced());
+    }
+}
+
+#[test]
+fn an_honest_star_of_votes_condemns_nobody() {
+    let mut table = Game3::new();
+    table.run(600, |_, sum| sum);
+    assert!(table.playing(0) && table.playing(1));
+    for seat in BOTH {
+        let votes = &table.liar.seats[seat].votes;
+        assert!(votes.len() >= 8, "{}", votes.len());
+        let host = test_key(HOST_KEY);
+        assert!(votes.iter().any(|vote| {
+            vote.echo
+                .is_some_and(|echo| echo.holds(&host, &table.liar.seats[seat].table))
+        }));
+    }
+}
+
+#[test]
+fn a_host_voting_another_sum_to_everyone_is_outvoted() {
+    let mut table = Game3::new();
+    table.run(300, |_, sum| sum ^ 1);
+    for seat in BOTH {
+        table.liar.assert_dropped(seat, Distrust::Outvoted);
+    }
+}
+
+#[test]
+fn a_host_voting_two_sums_is_caught_by_the_echo() {
+    let mut table = Game3::new();
+    table.run(300, |seat, sum| sum ^ seat as u64);
+    table.liar.assert_dropped(0, Distrust::TwoFaced);
+    table.liar.assert_dropped(1, Distrust::TwoFaced);
+}
+
+#[test]
+fn a_rigged_repair_is_condemned_within_ten_seconds_of_play() {
+    let mut table = Game3::new();
+    table.run(132, |_, sum| sum);
+    table.rig_the_repair_of_the_first_seat();
+    table.run(720, |_, sum| sum);
+    table.liar.assert_dropped(0, Distrust::Disputed);
+    assert!(table.condemned_after.is_some_and(|beats| beats <= 600));
+    assert!(table.playing(1));
+}
+
+#[test]
+fn a_vote_with_a_false_signature_condemns_the_relay() {
+    let mut table = Game3::new();
+    let seat = &table.liar.seats[0];
+    let forged = Vote::sign(&test_identity(HOST_KEY), &seat.table, TWO, 1, 7, None);
+    table.liar.cast(0, vec![forged]);
+    table.liar.pump(200);
+    table.liar.assert_dropped(0, Distrust::Forged);
+}
+
+#[test]
+fn a_false_echo_voids_the_vote_and_accuses_nobody() {
+    let mut table = Game3::new();
+    let digest = table.liar.seats[0].table;
+    let lie = Vote::sign(&test_identity(TWO), &digest, 0, 1, 12345, None).as_echo();
+    let framed = Vote::sign(&test_identity(TWO), &digest, TWO, 1, 12345, Some(lie));
+    table.liar.cast(0, vec![framed]);
+    table.run(300, |_, sum| sum);
+    assert!(table.playing(0) && table.playing(1));
+}
+
+#[test]
+fn one_lying_player_neither_condemns_the_host_nor_floods_it_with_repairs() {
+    let (mut rig, mut raw) = table_with_raw();
+    let mut ballots = 0;
+    for tick in 0..1_200u64 {
+        raw.collect();
+        let at = raw.end();
+        if tick % 8 == 0 && at > 0 {
+            let lie = raw.vote(at, tick);
+            raw.cast(vec![lie]);
+            ballots += 1;
+        } else {
+            raw.follow();
+        }
+        rig.tick();
+    }
+    assert!(ballots > 100);
+    let repairs = rig.host.repairs();
+    assert!((1..=11).contains(&repairs), "{repairs}");
+    assert!(connected(&raw));
+    assert_eq!(*rig.clients[0].phase(), ClientPhase::Playing);
+}
+
+#[test]
+fn a_client_whose_votes_are_forged_is_expelled() {
+    let (mut rig, mut raw) = table_with_raw();
+    rig.tick_n(5);
+    for _ in 0..2 {
+        raw.collect();
+        let forged = Vote::sign(&test_identity(9), &raw.table, 2, raw.end(), 1, None);
+        raw.cast(vec![forged]);
+        rig.tick_n(10);
+    }
+    raw.collect();
+    assert!(!connected(&raw));
+}
+
+#[test]
+fn a_client_gone_astray_is_repaired_and_accuses_nobody() {
+    let mut rig = Rig::new(settings());
+    rig.start_match(2);
+    rig.tick_n(200);
+    rig.clients[0].corrupt_for_test();
+    rig.tick_n(600);
+    rig.pump(500);
+    assert_eq!(rig.host.desynced_peers(), 1);
+    for client in &rig.clients {
+        assert_eq!(*client.phase(), ClientPhase::Playing);
+        let game = client.game().unwrap();
+        assert_eq!(game.checksum(), rig.host.game().unwrap().checksum());
+    }
+}
+
+#[test]
+fn a_match_with_a_time_pill_condemns_nobody() {
+    let mut watch = Watch::start();
+    watch.open_split();
+    watch.end_action(TimeStage::Second);
+    watch.end_action(TimeStage::Choice);
+    watch.run(70);
+    watch.press(Buttons::FIRE);
+    watch.run(600);
+    watch.assert_identical();
+    assert_eq!(watch.rig.host.repairs(), 0);
+    for client in &watch.rig.clients {
+        assert_eq!(*client.phase(), ClientPhase::Playing);
     }
 }

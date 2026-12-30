@@ -137,7 +137,7 @@ fn network() {
                 count: 1,
                 beat: Beat::Step(input),
             }],
-            check: None,
+            votes: Vec::new(),
             seals: vec![Seal::sign(
                 &Identity::from_seed([1; 32]),
                 1,
