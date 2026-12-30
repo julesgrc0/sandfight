@@ -1,3 +1,4 @@
+use super::level::{Level, Subject};
 use super::mission::{Goal, Mission, Role, Signal, Spot, Step, Tip};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
@@ -6,7 +7,8 @@ use crate::objects::Mine;
 use crate::time_split::TimeStage;
 use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
-use crate::weapon::{Aiming, WeaponKind};
+use crate::vehicle::VehicleMotion;
+use crate::weapon::Aiming;
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
 
@@ -15,12 +17,15 @@ const COURSE_SEED: u64 = 1;
 const STAGE_SIDE: i32 = 24;
 const STAGE_SKY: i32 = 26;
 const STAGE_GROUND: i32 = 12;
+const EMPTY_QUIET_TICKS: u32 = 30;
+const EMPTY_SETTLE_TICKS: u32 = 600;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Defeat {
     Dead,
     Hurt,
     Stuck,
+    Empty,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -47,16 +52,18 @@ pub struct Mark {
 #[derive(Clone)]
 pub struct Course {
     mission: &'static Mission,
+    level: Level,
     game: Game,
     stage: IRect,
     step: usize,
     outcome: Option<Outcome>,
     ended_ticks: u32,
     heading: Buttons,
+    quiet: u32,
 }
 
-fn standing(world: &World, spot: Spot) -> IVec2 {
-    let blocked = |y| world.rect_blocked(IRect::from_pos_size(spot.x, y, UNIT_WIDTH, UNIT_HEIGHT));
+fn standing(world: &World, spot: Spot, (width, height): (i32, i32)) -> IVec2 {
+    let blocked = |y| world.rect_blocked(IRect::from_pos_size(spot.x, y, width, height));
     let y = (spot.y..world.height())
         .find(|&y| blocked(y + 1))
         .unwrap_or(spot.y);
@@ -74,7 +81,8 @@ fn staged(mission: &Mission) -> Game {
     game.units = cast
         .enumerate()
         .map(|(id, (spot, hp))| {
-            let mut unit = Unit::new(id as u8, id as u8, standing(&world, spot), hp);
+            let feet = standing(&world, spot, (UNIT_WIDTH, UNIT_HEIGHT));
+            let mut unit = Unit::new(id as u8, id as u8, feet, hp);
             unit.motion = Motion::Grounded;
             if spot.x > mission.start.x {
                 unit.facing = Facing::Left;
@@ -95,9 +103,19 @@ fn staged(mission: &Mission) -> Game {
             fuse: None,
         })
         .collect();
+    if let Some((kind, spot)) = mission.vehicle
+        && game
+            .spawn_vehicle(kind, standing(&world, spot, kind.size()))
+            .is_some()
+    {
+        for vehicle in &mut game.vehicles {
+            vehicle.motion = VehicleMotion::Grounded;
+        }
+    }
     game.last_player = Some(players as u8 - 1);
-    game.player_weapons[usize::from(PUPIL)] = mission.weapon;
+    game.player_weapons[usize::from(PUPIL)] = mission.weapon();
     game.start_turn();
+    game.wind = mission.wind;
     game.enter_action();
     game
 }
@@ -121,11 +139,16 @@ fn stage_of(mission: &Mission, game: &Game) -> IRect {
 }
 
 impl Course {
-    pub fn new(weapon: WeaponKind) -> Course {
-        let mission = Mission::of(weapon);
+    pub fn new(subject: Subject, level: Level) -> Course {
+        Course::over(Mission::of(subject, level), level)
+    }
+
+    fn over(mission: &'static Mission, level: Level) -> Course {
         let game = staged(mission);
         Course {
             mission,
+            level,
+            quiet: 0,
             stage: stage_of(mission, &game),
             game,
             step: 0,
@@ -137,6 +160,10 @@ impl Course {
 
     pub fn mission(&self) -> &'static Mission {
         self.mission
+    }
+
+    pub fn level(&self) -> Level {
+        self.level
     }
 
     pub fn game(&self) -> &Game {
@@ -178,6 +205,7 @@ impl Course {
         let fresh = self.game.events[seen..].to_vec();
         self.pass_idle_turns();
         self.hand_back_the_weapon();
+        self.game.wind = self.mission.wind;
         self.game
             .events
             .retain(|event| !matches!(event, GameEvent::RoundOver { .. }));
@@ -251,7 +279,7 @@ impl Course {
             && game.rope.is_none()
             && !game.shot_fired;
         if ready && !armed {
-            game.select_weapon(self.mission.weapon, Buttons::empty());
+            game.select_weapon(self.mission.weapon(), Buttons::empty());
         }
     }
 
@@ -278,7 +306,25 @@ impl Course {
             return Some(Outcome::Won);
         }
         let stuck = self.game.phase() == Phase::RoundOver || self.guide_lost();
-        (settled && stuck).then_some(Outcome::Lost(Defeat::Stuck))
+        if settled && stuck {
+            return Some(Outcome::Lost(Defeat::Stuck));
+        }
+        self.spent().then_some(Outcome::Lost(Defeat::Empty))
+    }
+
+    fn spent(&mut self) -> bool {
+        let needs_a_shot = self
+            .current()
+            .is_some_and(|step| step.tips.contains(&Tip::Fire));
+        let striker = self.mission.also.unwrap_or(self.mission.weapon());
+        let idle = needs_a_shot
+            && self.game.ammo(PUPIL, striker) == 0
+            && self.game.time_split().is_none()
+            && !self.game.in_motion()
+            && !self.game.salvo_under_way();
+        self.quiet = if idle { self.quiet + 1 } else { 0 };
+        let settled = self.game.world().is_settled() || self.quiet >= EMPTY_SETTLE_TICKS;
+        self.quiet >= EMPTY_QUIET_TICKS && settled
     }
 
     fn guide_lost(&self) -> bool {
@@ -398,5 +444,39 @@ fn seen(event: &GameEvent, signal: Signal, area: Option<IRect>) -> bool {
         (GameEvent::TimeRewound { stage }, Signal::FirstFutureSeen) => *stage == TimeStage::Second,
         (GameEvent::TimeRewound { stage }, Signal::SecondFutureSeen) => *stage == TimeStage::Choice,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::weapon::WeaponKind;
+
+    #[test]
+    fn a_mission_keeps_its_wind_and_turn_length_from_turn_to_turn() {
+        let rocket = Subject::Weapon(WeaponKind::Rocket);
+        let windy: &'static Mission = Box::leak(Box::new(Mission {
+            wind: 6,
+            seconds: 60,
+            ..*Mission::of(rocket, Level::Easy)
+        }));
+        let mut course = Course::over(windy, Level::Easy);
+        let mut turns = 0;
+        for _ in 0..3000 {
+            assert_eq!(course.game().wind(), 6);
+            let acting = course.game().phase() == Phase::Action;
+            let commands = if acting && course.game().phase_elapsed == 0 {
+                turns += 1;
+                vec![Command::SkipTurn]
+            } else {
+                Vec::new()
+            };
+            course.tick(TickInput {
+                buttons: Buttons::empty(),
+                commands,
+            });
+        }
+        assert!(turns > 1);
+        assert_eq!(course.game().settings().turn_seconds, 60);
     }
 }

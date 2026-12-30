@@ -44,7 +44,7 @@ impl App {
         &mut self,
         run: &mut MatchRun,
     ) -> Option<Result<FrameInputs, ScreenEvent>> {
-        let ending = matches!(self.screen, Screen::MissionEnd(_));
+        let ending = matches!(self.screen, Screen::MissionEnd(..));
         if let Some(event) = self.escape_exit(run, ending) {
             return Some(Err(event));
         }

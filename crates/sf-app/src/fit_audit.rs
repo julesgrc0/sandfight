@@ -52,7 +52,7 @@ use crate::ui::{ELEMENTS_TAB, WEAPONS_TAB};
 use crate::waiting_view::waiting_label;
 use sf_assets::skin::{Canopy, Skin};
 use sf_assets::{FONT_CHARS, Font};
-use sf_game::tutorial::{Defeat, Mission, Outcome};
+use sf_game::tutorial::{Defeat, Level, Mission, Outcome, Subject};
 use sf_game::tutorial::{LESSONS, Workshop};
 use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
 use sf_lang::{Lang, current, fill, set, tr};
@@ -426,6 +426,7 @@ fn every_end_card_label_fits() {
         (Outcome::Lost(Defeat::Dead), 0),
         (Outcome::Lost(Defeat::Hurt), 0),
         (Outcome::Lost(Defeat::Stuck), 0),
+        (Outcome::Lost(Defeat::Empty), 0),
     ];
     let mut audit = Audit::new();
     in_every_language(|| {
@@ -443,7 +444,7 @@ fn every_end_card_label_fits() {
             let card = end_card(&area, &metrics, 1);
             let plain = 2 * metrics.text_pad() * scale;
             for weapon in WeaponKind::ALL {
-                let name = Mission::of(weapon).title;
+                let name = Mission::of(Subject::Weapon(weapon), Level::Easy).title;
                 audit.check(
                     &format!("{screen:?} name"),
                     tr(name),
@@ -635,7 +636,7 @@ fn every_mission_text_fits_its_panel() {
             let safe = SafeScreen::new(screen, Insets::default(), scale);
             let line = audit.font.height() as i32 * scale;
             for weapon in WeaponKind::ALL {
-                let mission = Mission::of(weapon);
+                let mission = Mission::of(Subject::Weapon(weapon), Level::Easy);
                 let content = {
                     let measure = |text: &str| audit.width(text);
                     let text = TextMetrics {

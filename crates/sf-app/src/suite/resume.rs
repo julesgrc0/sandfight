@@ -4,6 +4,7 @@ use crate::screens::{Screen, SkinTarget};
 use crate::setup::{LocalSetup, MAX_SEATS, Seat, SetupField, SetupTab};
 use crate::tutorial_layout::TutorialTab;
 use sf_core::IVec2;
+use sf_game::tutorial::{Level, Subject};
 use sf_game::{BotLevel, Landform, MapSize, Phase, TerrainMode, TickInput, WeaponKind};
 use sf_sim::Material;
 
@@ -77,12 +78,15 @@ fn states() -> Vec<Kept> {
         Screen::LocalSetup,
         Screen::Tutorial,
         Screen::JoinForm,
-        Screen::Mission(WeaponKind::Rocket),
+        Screen::Mission(Subject::Weapon(WeaponKind::Rocket), Level::Hard),
         Screen::Lesson(Material::Sand),
         Screen::Settings(Box::new(Screen::Menu)),
         Screen::Skins(SkinTarget::Seat(1), Box::new(Screen::LocalSetup)),
         Screen::Skins(SkinTarget::Online, Box::new(Screen::JoinForm)),
-        nested(Screen::Mission(WeaponKind::Mine)),
+        nested(Screen::Mission(
+            Subject::Weapon(WeaponKind::Mine),
+            Level::Hard,
+        )),
         Screen::Paused(Box::new(Screen::Lesson(Material::Rock))),
     ];
     let mut states: Vec<Kept> = plain.into_iter().map(kept).collect();
@@ -166,8 +170,14 @@ fn screens_that_cannot_come_back_are_refused_or_reduced_to_the_menu() {
         assert_eq!(keepable(&screen), Some(Screen::Menu), "{screen:?}");
     }
     assert_eq!(
-        keepable(&Screen::MissionEnd(WeaponKind::Rocket)),
-        Some(Screen::Mission(WeaponKind::Rocket))
+        keepable(&Screen::MissionEnd(
+            Subject::Weapon(WeaponKind::Rocket),
+            Level::Hard
+        )),
+        Some(Screen::Mission(
+            Subject::Weapon(WeaponKind::Rocket),
+            Level::Hard
+        ))
     );
     assert_eq!(
         keepable(&Screen::LessonEnd(Material::Sand)),
