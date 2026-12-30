@@ -3,7 +3,7 @@ use super::{
 };
 use crate::building::BuildingKind;
 use crate::tutorial::level::Subject;
-use crate::tutorial::mission::{Actor, Goal, Mission, Role, Signal, Tip};
+use crate::tutorial::mission::{Actor, Goal, Mission, Role, Salvo, Signal, Tip};
 use crate::weapon::WeaponKind;
 use sf_sim::Material;
 
@@ -33,9 +33,23 @@ const FORT: Mission = Mission {
     ..PLAIN
 };
 
+const DEFENCE: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::Interceptor),
+    title: "La défense",
+    ..PLAIN
+};
+
+const fn gunner(x: i32, salvo: Salvo) -> Actor {
+    Actor {
+        spot: spot(x, 0),
+        hp: 100,
+        role: Role::Gunner(salvo),
+    }
+}
+
 const RAISE_FORT: &[Tip] = &[Tip::Fire];
 
-pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 3] = [
+pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 4] = [
     (
         Subject::Weapon(WeaponKind::Turret),
         [
@@ -206,6 +220,54 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 3] = [
             others: &[target(360, 0, 10)],
             blocks: &[rock(320, 119, 323, 129)],
             ..FORT
+        },
+    ),
+    levels(
+        Mission {
+            landmark: area(262, 100, 326, 129),
+            steps: &[step(
+                "Arrêter la roquette avec la défense",
+                Goal::Outlast,
+                POINT,
+            )],
+            unhurt: true,
+            others: &[gunner(
+                420,
+                Salvo::Rocket {
+                    degrees: 45,
+                    charge: 66,
+                },
+            )],
+            ..DEFENCE
+        },
+        Mission {
+            landmark: area(262, 100, 326, 129),
+            steps: &[step("Arrêter la frappe aérienne", Goal::Outlast, POINT)],
+            unhurt: true,
+            others: &[gunner(420, Salvo::Strike)],
+            ..DEFENCE
+        },
+        Mission {
+            landmark: area(262, 100, 326, 129),
+            steps: &[step(
+                "Survivre à la roquette et à la frappe",
+                Goal::Outlast,
+                POINT,
+            )],
+            ammo: 1,
+            health: Some(35),
+            blocks: &[rock(294, 122, 310, 129)],
+            others: &[
+                gunner(
+                    420,
+                    Salvo::Rocket {
+                        degrees: 45,
+                        charge: 66,
+                    },
+                ),
+                gunner(372, Salvo::Strike),
+            ],
+            ..DEFENCE
         },
     ),
 ];

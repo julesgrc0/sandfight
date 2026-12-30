@@ -215,6 +215,7 @@ impl Game {
             fuse: None,
             load: Load::Bullet,
             homing: None,
+            hunted: None,
         });
         self.events.push(GameEvent::VehicleFired {
             vehicle,
@@ -356,6 +357,7 @@ mod tests {
             fuse: None,
             load: Load::Bullet,
             homing: None,
+            hunted: None,
         });
         game.step(&TickInput::default());
         assert!(game.projectiles.is_empty());

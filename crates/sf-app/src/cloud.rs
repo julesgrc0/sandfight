@@ -351,6 +351,7 @@ mod tests {
             fuse: None,
             load,
             homing: None,
+            hunted: None,
         };
         let wakes: Vec<Wake> = projectile_wakes(&[projectile(30, Load::Weapon)], 2).collect();
         assert_eq!(

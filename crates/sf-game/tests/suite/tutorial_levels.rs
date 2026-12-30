@@ -746,3 +746,52 @@ fn the_easy_walk_does_not_touch_the_hidden_target() {
     pupil.hold(Buttons::RIGHT, 600);
     pupil.is_not_won();
 }
+
+fn raise_defence(pupil: &mut Pupil, x: i32) {
+    lay_stairs(pupil, x, 129);
+}
+
+fn sit_out(pupil: &mut Pupil) {
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+}
+
+#[test]
+fn the_defence_stops_the_rocket() {
+    let mut pupil = Pupil::at(WeaponKind::Interceptor, Level::Easy);
+    raise_defence(&mut pupil, 300);
+    sit_out(&mut pupil);
+    pupil.wins();
+}
+
+#[test]
+fn an_undefended_pupil_loses_to_the_rocket() {
+    let mut pupil = Pupil::at(WeaponKind::Interceptor, Level::Easy);
+    pupil.order(Command::SkipTurn);
+    sit_out(&mut pupil);
+    pupil.is_not_won();
+}
+
+#[test]
+fn the_defence_stops_the_whole_airstrike() {
+    let mut pupil = Pupil::at(WeaponKind::Interceptor, Level::Medium);
+    raise_defence(&mut pupil, 300);
+    sit_out(&mut pupil);
+    pupil.wins();
+}
+
+#[test]
+fn one_defence_is_enough_to_survive_both_attacks() {
+    let mut pupil = Pupil::at(WeaponKind::Interceptor, Level::Hard);
+    raise_defence(&mut pupil, 260);
+    sit_out(&mut pupil);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_site_is_taken_on_the_hard_lesson() {
+    let mut pupil = Pupil::at(WeaponKind::Interceptor, Level::Hard);
+    raise_defence(&mut pupil, 300);
+    pupil.order(Command::SkipTurn);
+    sit_out(&mut pupil);
+    pupil.is_not_won();
+}

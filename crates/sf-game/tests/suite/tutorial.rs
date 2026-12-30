@@ -417,7 +417,8 @@ fn nothing_is_won_without_acting() {
         pupil.order(Command::SkipTurn);
         pupil.next_turn();
         assert_eq!(pupil.course.step(), 0, "{weapon:?}");
-        assert_eq!(pupil.course.outcome(), None, "{weapon:?}");
+        let shelled = (weapon == WeaponKind::Interceptor).then_some(Outcome::Lost(Defeat::Hurt));
+        assert_eq!(pupil.course.outcome(), shelled, "{weapon:?}");
     }
 }
 

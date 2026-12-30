@@ -22,6 +22,7 @@ mod flyover;
 mod forfeit;
 mod full_match;
 mod hazards;
+mod interceptor;
 mod island;
 mod launcher;
 mod lessons;

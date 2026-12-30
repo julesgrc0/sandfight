@@ -512,6 +512,7 @@ fn shots_stop_at_the_ceiling() {
             fuse: None,
             load: Load::Weapon,
             homing: None,
+            hunted: None,
         };
         let outcome = (0..200)
             .map(|_| step_projectile(&mut shot, &world, &[], 0))

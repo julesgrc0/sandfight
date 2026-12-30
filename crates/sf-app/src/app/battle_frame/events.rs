@@ -8,6 +8,7 @@ use sf_lang::tr;
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
 const BUILDING_DUST_RADIUS: i32 = 4;
+const INTERCEPT_BURST_RADIUS: i32 = 6;
 const FORT_DUST_REACH: i32 = FORT_WIDTH / 2;
 const HEAVY_BULLET_STRENGTH: f32 = 1.0;
 const LIGHT_BULLET_STRENGTH: f32 = 0.4;
@@ -176,6 +177,15 @@ pub(in crate::app) fn apply_event(
                     );
                 }
             }
+        }
+        GameEvent::Intercepted { x, y, .. } => {
+            sinks.effects.explode(x, y, INTERCEPT_BURST_RADIUS);
+            sinks.particles.burst(
+                (x, y),
+                INTERCEPT_BURST_RADIUS,
+                &FLAME_COLORS,
+                graphics.particles,
+            );
         }
         GameEvent::BuildingDestroyed { x, y, .. } => {
             sinks.particles.burst(

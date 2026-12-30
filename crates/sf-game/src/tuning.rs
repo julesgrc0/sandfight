@@ -295,6 +295,7 @@ pub const INTERCEPTOR_SIZE: (i32, i32) = (11, 13);
 pub const INTERCEPTOR_HP: i32 = 50;
 pub const INTERCEPTOR_MISSILES: u16 = 5;
 pub const INTERCEPTOR_RADIUS: i32 = 80;
+pub const INTERCEPT_TICKS: u32 = 6;
 pub const TESLA_SIZE: (i32, i32) = (9, 20);
 pub const TESLA_HP: i32 = 50;
 pub const TESLA_TURNS: u8 = 6;

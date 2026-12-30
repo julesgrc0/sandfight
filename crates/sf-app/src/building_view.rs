@@ -1,16 +1,48 @@
-use crate::battle_view::{BattleView, Placement, WorldFrame, hp_label_rect, outlined};
+use crate::battle_view::{
+    BattleView, Placement, WorldFrame, draw_range_ring, hp_label_rect, outlined,
+};
 use crate::gfx::{color, draw_segment};
 use crate::layout::Rect as ViewRect;
 use crate::sprites::building_sprite;
 use crate::theme::theme;
 use crate::ui::UiResources;
 use raylib::prelude::*;
-use sf_game::{Building, Facing};
+use sf_core::IVec2;
+use sf_game::tuning::INTERCEPT_TICKS;
+use sf_game::{Building, BuildingKind, Facing, Hunt};
 
 const BARREL_CELLS: f32 = 6.0;
 const BARREL_THICKNESS: f32 = 1.6;
 const PIVOT_ROW: f32 = 3.5;
 const BAR_HEIGHT_CELLS: f32 = 1.0;
+const TRAIL_THICKNESS: f32 = 0.8;
+const MISSILE_THICKNESS: f32 = 2.0;
+const MISSILE_LENGTH: f32 = 4.0;
+const STOCK_GAP_CELLS: f32 = 0.6;
+
+pub(crate) struct Flight {
+    pub(crate) launch: (f32, f32),
+    pub(crate) tail: (f32, f32),
+    pub(crate) head: (f32, f32),
+}
+
+pub(crate) fn missile_flight(building: &Building, hunt: Hunt, target: IVec2) -> Flight {
+    let launch = (building.center().x as f32 + 0.5, building.pos.y as f32);
+    let end = (target.x as f32 + 0.5, target.y as f32 + 0.5);
+    let flown = (INTERCEPT_TICKS + 1).saturating_sub(hunt.ticks) as f32 / INTERCEPT_TICKS as f32;
+    let toward = (end.0 - launch.0, end.1 - launch.1);
+    let length = toward.0.hypot(toward.1).max(f32::EPSILON);
+    let head = (launch.0 + toward.0 * flown, launch.1 + toward.1 * flown);
+    let back = MISSILE_LENGTH.min(length * flown);
+    Flight {
+        launch,
+        tail: (
+            head.0 - toward.0 / length * back,
+            head.1 - toward.1 / length * back,
+        ),
+        head,
+    }
+}
 
 pub(crate) fn barrel_line(
     building: &Building,
@@ -71,17 +103,19 @@ impl BattleView {
                 mirrored: building.facing == Facing::Left,
             };
             self.draw_sprite(d, id, &placement);
-            let (pivot, tip) = barrel_line(building, frame.effects.turret_aim(building.id));
-            let outline = BARREL_THICKNESS * zoom + 2.0;
-            let edge = color(theme().background);
-            draw_segment(d, on_screen(pivot), on_screen(tip), outline, edge);
-            draw_segment(
-                d,
-                on_screen(pivot),
-                on_screen(tip),
-                BARREL_THICKNESS * zoom,
-                color(theme().text),
-            );
+            if building.kind == BuildingKind::Turret {
+                let (pivot, tip) = barrel_line(building, frame.effects.turret_aim(building.id));
+                let outline = BARREL_THICKNESS * zoom + 2.0;
+                let edge = color(theme().background);
+                draw_segment(d, on_screen(pivot), on_screen(tip), outline, edge);
+                draw_segment(
+                    d,
+                    on_screen(pivot),
+                    on_screen(tip),
+                    BARREL_THICKNESS * zoom,
+                    color(theme().text),
+                );
+            }
             let scale = frame.scale.max(1);
             let gap = zoom.round() as i32;
             let width = (building.rect().width() as f32 * zoom).round() as i32;
@@ -91,10 +125,15 @@ impl BattleView {
             let filled = width * building.hp.max(0) / building.kind.max_hp().max(1);
             d.draw_rectangle(origin.0, top, filled, bar, color(self.team_color(player)));
             let mut roof = top;
-            for (text, tint) in [
-                (building.hp.to_string(), self.team_color(player)),
-                (building.charges.to_string(), theme().text),
-            ] {
+            let stocked = building.kind == BuildingKind::Interceptor;
+            if stocked {
+                draw_range_ring(d, (building.center(), building.radius()), zoom, to_screen);
+                roof = draw_stock(d, building, (origin.0, top), width, zoom);
+            }
+            let counter = (!stocked).then(|| (building.charges.to_string(), theme().text));
+            for (text, tint) in
+                std::iter::once((building.hp.to_string(), self.team_color(player))).chain(counter)
+            {
                 let size = (ui.text_width(&text, scale), ui.text_size(scale));
                 let label = hp_label_rect((origin.0, roof), width, None, size, gap);
                 labels.push(outlined(label, scale));
@@ -102,15 +141,76 @@ impl BattleView {
                 roof = label.y;
             }
         }
+        for projectile in game.projectiles() {
+            let Some(hunt) = projectile.hunted else {
+                continue;
+            };
+            let Some(tower) = game
+                .buildings()
+                .iter()
+                .find(|building| building.id == hunt.building)
+            else {
+                continue;
+            };
+            let flight = missile_flight(tower, hunt, projectile.pos.floor());
+            let trail = TRAIL_THICKNESS * zoom;
+            let body = MISSILE_THICKNESS * zoom;
+            let smoke = color(theme().text_dim);
+            draw_segment(
+                d,
+                on_screen(flight.launch),
+                on_screen(flight.tail),
+                trail,
+                smoke,
+            );
+            let edge = color(theme().background);
+            let fire = color(theme().accent);
+            draw_segment(
+                d,
+                on_screen(flight.tail),
+                on_screen(flight.head),
+                body + 2.0,
+                edge,
+            );
+            draw_segment(
+                d,
+                on_screen(flight.tail),
+                on_screen(flight.head),
+                body,
+                fire,
+            );
+        }
     }
+}
+
+fn draw_stock(
+    d: &mut impl RaylibDraw,
+    building: &Building,
+    (left, top): (i32, i32),
+    width: i32,
+    zoom: f32,
+) -> i32 {
+    let slots = i32::from(building.kind.max_charges()).max(1);
+    let gap = (STOCK_GAP_CELLS * zoom).round().max(1.0) as i32;
+    let slot = ((width - gap * (slots - 1)) / slots).max(2);
+    let tall = (2 * slot).max(4);
+    let y = top - tall - gap;
+    for index in 0..slots {
+        let x = left + index * (slot + gap);
+        let tint = if index < i32::from(building.charges) {
+            theme().accent
+        } else {
+            theme().background
+        };
+        d.draw_rectangle(x, y + slot / 2, slot, tall - slot / 2, color(tint));
+        d.draw_rectangle(x + slot / 4, y, (slot / 2).max(1), slot / 2, color(tint));
+    }
+    y
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_core::IVec2;
-    use sf_game::BuildingKind;
-
     fn turret(facing: Facing) -> Building {
         Building {
             id: 0,
@@ -126,6 +226,18 @@ mod tests {
             grounded: true,
             struck: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_missile_leaves_the_tower_and_reaches_its_prey() {
+        let tower = turret(Facing::Right);
+        let hunt = |ticks| Hunt { building: 0, ticks };
+        let prey = IVec2 { x: 105, y: 0 };
+        let launch = missile_flight(&tower, hunt(INTERCEPT_TICKS), prey);
+        let close = missile_flight(&tower, hunt(1), prey);
+        assert_eq!(launch.launch, (105.5, 50.0));
+        assert!(launch.head.1 > close.head.1);
+        assert_eq!(close.head, (105.5, 0.5));
     }
 
     #[test]

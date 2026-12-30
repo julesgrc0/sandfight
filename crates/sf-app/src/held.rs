@@ -89,6 +89,7 @@ pub fn grip(weapon: WeaponKind) -> Grip {
         | WeaponKind::Turret
         | WeaponKind::Stairs
         | WeaponKind::Fort
+        | WeaponKind::Interceptor
         | WeaponKind::Sheep => Grip::Device,
         WeaponKind::Fist => Grip::Fist,
         WeaponKind::Drill => Grip::Drill,
@@ -122,7 +123,9 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
         WeaponKind::Bat => (7.0, 9.0),
         WeaponKind::MachineGun | WeaponKind::GrenadeLauncher => (9.0, 9.0),
         WeaponKind::Girder => (7.0, 13.0),
-        WeaponKind::Turret | WeaponKind::Stairs | WeaponKind::Fort => (5.0, 13.0),
+        WeaponKind::Turret | WeaponKind::Stairs | WeaponKind::Fort | WeaponKind::Interceptor => {
+            (5.0, 13.0)
+        }
         WeaponKind::Sheep => (7.0, 12.0),
     }
 }
@@ -437,6 +440,7 @@ mod tests {
             (W::Turret, Device),
             (W::Stairs, Device),
             (W::Fort, Device),
+            (W::Interceptor, Device),
         ];
         assert_eq!(expected.len(), W::COUNT);
         for (weapon, held) in expected {

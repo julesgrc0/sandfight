@@ -77,7 +77,7 @@ const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const BOUNCING_MIDDLE_AIM: i32 = 40;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 31] = [
+const PLAN_ORDER: [WeaponKind; 32] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -109,6 +109,7 @@ const PLAN_ORDER: [WeaponKind; 31] = [
     WeaponKind::Turret,
     WeaponKind::Stairs,
     WeaponKind::Fort,
+    WeaponKind::Interceptor,
 ];
 
 struct Destination {
@@ -1620,6 +1621,7 @@ impl Planner<'_> {
                 fuse: None,
                 load: Load::Weapon,
                 homing: None,
+                hunted: None,
             };
             if let Some(at) = self.land(falling) {
                 blasts.push(Blast::of(weapon, at));

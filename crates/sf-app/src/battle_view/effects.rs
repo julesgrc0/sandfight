@@ -8,7 +8,7 @@ pub struct BubbleFace<'a> {
     pub alpha: f32,
 }
 
-pub(super) fn draw_range_ring(
+pub(crate) fn draw_range_ring(
     d: &mut impl RaylibDraw,
     (center, radius): (IVec2, i32),
     zoom: f32,

@@ -38,6 +38,7 @@ pub enum WeaponKind {
     Turret,
     Stairs,
     Fort,
+    Interceptor,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -114,7 +115,7 @@ impl WeaponCategory {
                 W::Teleporter,
                 W::TimePill,
             ],
-            WeaponCategory::Buildings => &[W::Turret, W::Stairs, W::Fort],
+            WeaponCategory::Buildings => &[W::Turret, W::Stairs, W::Fort, W::Interceptor],
         }
     }
 }
@@ -498,11 +499,20 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         false,
     ),
     spec("Fort", Aiming::None, false, 1, 1, (0, 0, Fx::ZERO), false),
+    spec(
+        "Missile de défense",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 33;
-    pub const ALL: [WeaponKind; 33] = [
+    pub const COUNT: usize = 34;
+    pub const ALL: [WeaponKind; 34] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -536,6 +546,7 @@ impl WeaponKind {
         WeaponKind::Turret,
         WeaponKind::Stairs,
         WeaponKind::Fort,
+        WeaponKind::Interceptor,
     ];
 
     pub fn index(self) -> usize {
@@ -578,7 +589,10 @@ impl WeaponKind {
             | WeaponKind::Grapple
             | WeaponKind::Teleporter
             | WeaponKind::TimePill => WeaponCategory::Tools,
-            WeaponKind::Turret | WeaponKind::Stairs | WeaponKind::Fort => WeaponCategory::Buildings,
+            WeaponKind::Turret
+            | WeaponKind::Stairs
+            | WeaponKind::Fort
+            | WeaponKind::Interceptor => WeaponCategory::Buildings,
         }
     }
 
@@ -620,6 +634,7 @@ impl WeaponKind {
             WeaponKind::Turret => Behavior::Build(BuildingKind::Turret),
             WeaponKind::Stairs => Behavior::Stairs,
             WeaponKind::Fort => Behavior::Fort,
+            WeaponKind::Interceptor => Behavior::Build(BuildingKind::Interceptor),
         }
     }
 }

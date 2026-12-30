@@ -44,12 +44,13 @@ pub enum Goal {
     Reach(IRect),
     AtLeast(IRect, Material, u32),
     See(Signal, Option<IRect>),
+    Outlast,
 }
 
 impl Goal {
     pub(crate) fn area(self) -> Option<IRect> {
         match self {
-            Goal::Destroy => None,
+            Goal::Destroy | Goal::Outlast => None,
             Goal::Reach(area) | Goal::AtLeast(area, ..) => Some(area),
             Goal::See(_, area) => area,
         }
@@ -74,6 +75,22 @@ pub enum Role {
     Target,
     Walker { ticks: u32 },
     Guide,
+    Gunner(Salvo),
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Salvo {
+    Rocket { degrees: i32, charge: u32 },
+    Strike,
+}
+
+impl Salvo {
+    pub(crate) fn weapon(self) -> WeaponKind {
+        match self {
+            Salvo::Rocket { .. } => WeaponKind::Rocket,
+            Salvo::Strike => WeaponKind::Airstrike,
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -96,6 +113,7 @@ pub struct Mission {
     pub seconds: u32,
     pub(crate) vehicle: Option<(VehicleKind, Spot)>,
     pub(crate) also: Option<WeaponKind>,
+    pub(crate) health: Option<i32>,
     pub(crate) start: Spot,
     pub(crate) others: &'static [Actor],
     pub(crate) relief: &'static [(i32, i32)],

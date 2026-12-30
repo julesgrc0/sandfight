@@ -507,6 +507,7 @@ fn a_grave_never_blocks_units_or_shots() {
         fuse: None,
         load: Load::Bullet,
         homing: None,
+        hunted: None,
     };
     for _ in 0..4 {
         let step = step_projectile(&mut shot, &terrain, game.units(), 0);

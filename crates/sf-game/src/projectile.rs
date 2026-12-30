@@ -1,4 +1,4 @@
-use crate::building::{Building, Kit};
+use crate::building::{Building, Hunt, Kit};
 use crate::path::line_walk;
 use crate::tuning::{
     GIRDER_MAX_FLIGHT_TICKS, GIRDER_MIN_FLIGHT_TICKS, GIRDER_THROW_SPEED, GIRDER_UNFOLD_TICKS,
@@ -24,6 +24,7 @@ pub struct Projectile {
     pub fuse: Option<u32>,
     pub load: Load,
     pub homing: Option<IVec2>,
+    pub hunted: Option<Hunt>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -109,6 +110,7 @@ fn lobbed(
         fuse: Some(flight + unfold),
         load,
         homing: Some(target),
+        hunted: None,
     }
 }
 

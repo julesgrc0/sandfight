@@ -258,6 +258,7 @@ mod tests {
             fuse: None,
             load: Load::Shard,
             homing: None,
+            hunted: None,
         }
     }
 

@@ -64,6 +64,7 @@ pub(crate) fn shell(tank: &Vehicle, gunner: u8) -> Projectile {
         fuse: None,
         load: Load::Shell,
         homing: None,
+        hunted: None,
     }
 }
 

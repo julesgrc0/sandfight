@@ -1,7 +1,9 @@
+mod interceptor;
 mod kit;
 mod structure;
 mod turret;
 
+pub use interceptor::Hunt;
 pub use kit::Kit;
 pub(crate) use turret::Sightings;
 
@@ -209,6 +211,8 @@ impl Game {
         if let Some(before) = before {
             self.step_turrets(&before);
         }
+        self.step_interceptors();
+        self.expire_spent_buildings();
         self.wreck_buildings();
     }
 
@@ -281,6 +285,32 @@ impl Game {
                 });
             }
             !lost
+        });
+        self.release_orphan_hunts();
+    }
+
+    fn expire_spent_buildings(&mut self) {
+        let events = &mut self.events;
+        let projectiles = &self.projectiles;
+        self.buildings.retain(|building| {
+            let chasing = projectiles.iter().any(|projectile| {
+                projectile
+                    .hunted
+                    .is_some_and(|hunt| hunt.building == building.id)
+            });
+            let spent = building.kind.max_charges() > 0
+                && building.charges == 0
+                && building.hp > 0
+                && !chasing;
+            if spent {
+                let at = building.center();
+                events.push(GameEvent::BuildingExpired {
+                    x: at.x,
+                    y: at.y,
+                    kind: building.kind,
+                });
+            }
+            !spent
         });
     }
 

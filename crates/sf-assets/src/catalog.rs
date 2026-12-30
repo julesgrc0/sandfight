@@ -129,6 +129,7 @@ pub enum SpriteId {
     WeaponTurret,
     WeaponStairs,
     WeaponFort,
+    WeaponInterceptor,
     CardRocket,
     CardGrenade,
     CardRifle,
@@ -162,6 +163,7 @@ pub enum SpriteId {
     CardTurret,
     CardStairs,
     CardFort,
+    CardInterceptor,
     ProjRocket,
     ProjMissile,
     ProjDynamiteLit,
@@ -294,11 +296,13 @@ pub enum SpriteId {
     HeldTurret,
     HeldStairs,
     HeldFort,
+    HeldInterceptor,
     BuildingTurret,
+    BuildingInterceptor,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 207] = [
+    pub const ALL: [SpriteId; 211] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -340,6 +344,7 @@ impl SpriteId {
         SpriteId::WeaponTurret,
         SpriteId::WeaponStairs,
         SpriteId::WeaponFort,
+        SpriteId::WeaponInterceptor,
         SpriteId::CardRocket,
         SpriteId::CardGrenade,
         SpriteId::CardRifle,
@@ -373,6 +378,7 @@ impl SpriteId {
         SpriteId::CardTurret,
         SpriteId::CardStairs,
         SpriteId::CardFort,
+        SpriteId::CardInterceptor,
         SpriteId::ProjRocket,
         SpriteId::ProjMissile,
         SpriteId::ProjDynamiteLit,
@@ -505,7 +511,9 @@ impl SpriteId {
         SpriteId::HeldTurret,
         SpriteId::HeldStairs,
         SpriteId::HeldFort,
+        SpriteId::HeldInterceptor,
         SpriteId::BuildingTurret,
+        SpriteId::BuildingInterceptor,
     ];
 
     pub fn density(self) -> i32 {
@@ -572,6 +580,7 @@ impl SpriteId {
             SpriteId::WeaponTurret => "weapon_turret",
             SpriteId::WeaponStairs => "weapon_stairs",
             SpriteId::WeaponFort => "weapon_fort",
+            SpriteId::WeaponInterceptor => "weapon_interceptor",
             SpriteId::CardRocket => "card_rocket",
             SpriteId::CardGrenade => "card_grenade",
             SpriteId::CardRifle => "card_rifle",
@@ -605,6 +614,7 @@ impl SpriteId {
             SpriteId::CardTurret => "card_turret",
             SpriteId::CardStairs => "card_stairs",
             SpriteId::CardFort => "card_fort",
+            SpriteId::CardInterceptor => "card_interceptor",
             SpriteId::ProjRocket => "proj_rocket",
             SpriteId::ProjMissile => "proj_missile",
             SpriteId::ProjDynamiteLit => "proj_dynamite_lit",
@@ -724,7 +734,9 @@ impl SpriteId {
             SpriteId::HeldTurret => "held_turret",
             SpriteId::HeldStairs => "held_stairs",
             SpriteId::HeldFort => "held_fort",
+            SpriteId::HeldInterceptor => "held_interceptor",
             SpriteId::BuildingTurret => "building_turret",
+            SpriteId::BuildingInterceptor => "building_interceptor",
         }
     }
 }

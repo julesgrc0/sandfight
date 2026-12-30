@@ -81,6 +81,7 @@ const PLAIN: Mission = Mission {
     seconds: 180,
     vehicle: None,
     also: None,
+    health: None,
     start: spot(280, 0),
     others: &[],
     relief: FLAT,

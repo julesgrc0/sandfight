@@ -224,7 +224,7 @@ impl TutorialProgress {
 
 pub fn cast_skin(role: Role) -> Skin {
     match role {
-        Role::Target | Role::Walker { .. } => TARGET_SKIN,
+        Role::Target | Role::Walker { .. } | Role::Gunner(_) => TARGET_SKIN,
         Role::Guide => GUIDE_SKIN,
     }
 }
@@ -232,6 +232,7 @@ pub fn cast_skin(role: Role) -> Skin {
 pub fn goal_icon(step: &Step) -> Icon {
     match step.goal {
         Goal::Destroy => Icon::Target,
+        Goal::Outlast => Icon::Target,
         Goal::Reach(_) | Goal::See(Signal::Boarded | Signal::Landed, _) => Icon::Flag,
         Goal::See(_, None) => Icon::Target,
         Goal::AtLeast(..) | Goal::See(_, Some(_)) => Icon::Crosshair,
@@ -444,7 +445,7 @@ mod tests {
     #[test]
     fn levels_are_counted_by_category_and_over_the_whole_page() {
         let mut progress = TutorialProgress::default();
-        assert_eq!(progress.page_count(), (0, 115));
+        assert_eq!(progress.page_count(), (0, 118));
         progress.finish(weapon(WeaponKind::Rocket), Level::Easy);
         progress.finish(weapon(WeaponKind::Rocket), Level::Hard);
         progress.finish(Subject::Vehicle(VehicleKind::Tank), Level::Medium);
@@ -453,7 +454,7 @@ mod tests {
         assert_eq!(progress.vehicle_levels_done(), 1);
         assert_eq!(progress.levels_done_in(WeaponCategory::Shots), 2);
         assert_eq!(progress.levels_done(), 3);
-        assert_eq!(progress.page_count(), (4, 115));
+        assert_eq!(progress.page_count(), (4, 118));
     }
 
     #[test]
@@ -576,7 +577,7 @@ mod tests {
             [content.primary, content.others[0], content.others[1]].map(|button| button.action)
         };
         let level = end_content(Outcome::Won, 7, true, "Tir en cloche");
-        assert_eq!(level.note, "7 / 105 missions");
+        assert_eq!(level.note, "7 / 108 missions");
         assert_eq!(level.primary.label, "Niveau suivant");
         assert_eq!(
             actions(&level),

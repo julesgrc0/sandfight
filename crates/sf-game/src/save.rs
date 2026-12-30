@@ -527,6 +527,7 @@ impl Game {
             && self.walkers_consistent()
             && self.vehicles_consistent()
             && self.buildings_consistent()
+            && self.hunts_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -735,6 +736,10 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
         hasher.write_i32(target.x);
         hasher.write_i32(target.y);
     }
+    if let Some(hunt) = projectile.hunted {
+        hasher.write_u8(hunt.building);
+        hasher.write_u32(hunt.ticks);
+    }
 }
 
 fn write_load(hasher: &mut StateHasher, load: Load) {
@@ -934,6 +939,7 @@ mod tests {
             fuse: None,
             load: Load::Weapon,
             homing: None,
+            hunted: None,
         });
         assert!(Game::load(&game.save()).is_ok());
         game.projectiles[0].owner = unknown_unit(&game);
@@ -952,6 +958,7 @@ mod tests {
             fuse: None,
             load: Load::Shard,
             homing: None,
+            hunted: None,
         });
         assert!(Game::load(&game.save()).is_ok());
         let mut armed = game.clone();
@@ -1261,6 +1268,7 @@ mod tests {
             fuse: None,
             load: Load::Weapon,
             homing: Some(IVec2 { x: 3, y: 4 }),
+            hunted: None,
         });
         let loaded = Game::load(&game.save()).expect("missile");
         assert_eq!(loaded.projectiles, game.projectiles);
@@ -1291,6 +1299,7 @@ mod tests {
             fuse: Some(GIRDER_LAST_FUSE),
             load: Load::Girder(GirderLean::Flat),
             homing: Some(IVec2 { x: 3, y: 4 }),
+            hunted: None,
         });
         Game::load(&game.save()).expect("girder ball");
         let changes: [fn(&mut Projectile); 7] = [
@@ -1358,6 +1367,7 @@ mod tests {
             fuse: None,
             load: Load::Weapon,
             homing: None,
+            hunted: None,
         });
         game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
         game.walkers.push(walker());

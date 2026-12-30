@@ -71,8 +71,9 @@ mod rope;
 mod units;
 mod weapon_menu;
 
+pub(crate) use effects::draw_range_ring;
 pub use effects::{BubbleFace, fog_shift, marker_points};
-use effects::{draw_range_ring, draw_wall_preview, fog_image};
+use effects::{draw_wall_preview, fog_image};
 pub(crate) use flyovers::team_of;
 use flyovers::{canopy_origin, opened_rows, screen_point};
 pub use flyovers::{

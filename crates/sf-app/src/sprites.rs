@@ -162,13 +162,15 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Turret => SpriteId::CardTurret,
         WeaponKind::Stairs => SpriteId::CardStairs,
         WeaponKind::Fort => SpriteId::CardFort,
+        WeaponKind::Interceptor => SpriteId::CardInterceptor,
     }
 }
 
 pub fn building_sprite(kind: BuildingKind) -> Option<SpriteId> {
     match kind {
         BuildingKind::Turret => Some(SpriteId::BuildingTurret),
-        BuildingKind::Interceptor | BuildingKind::Tesla | BuildingKind::Fan => None,
+        BuildingKind::Interceptor => Some(SpriteId::BuildingInterceptor),
+        BuildingKind::Tesla | BuildingKind::Fan => None,
     }
 }
 
@@ -207,6 +209,7 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Turret => SpriteId::HeldTurret,
         WeaponKind::Stairs => SpriteId::HeldStairs,
         WeaponKind::Fort => SpriteId::HeldFort,
+        WeaponKind::Interceptor => SpriteId::HeldInterceptor,
     }
 }
 
@@ -245,6 +248,7 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Turret => SpriteId::WeaponTurret,
         WeaponKind::Stairs => SpriteId::WeaponStairs,
         WeaponKind::Fort => SpriteId::WeaponFort,
+        WeaponKind::Interceptor => SpriteId::WeaponInterceptor,
     }
 }
 
@@ -792,6 +796,7 @@ mod tests {
             fuse: None,
             load,
             homing: None,
+            hunted: None,
         }
     }
 

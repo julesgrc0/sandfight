@@ -183,6 +183,7 @@ fn thrown(unit: &Unit, weapon: WeaponKind, direction: FxVec2, speed: Fx) -> Proj
         fuse: None,
         load: Load::Weapon,
         homing: None,
+        hunted: None,
     }
 }
 
@@ -196,6 +197,7 @@ pub(crate) fn banana_pieces(owner: u8, at: IVec2) -> impl Iterator<Item = Projec
         fuse: None,
         load: Load::Banana,
         homing: None,
+        hunted: None,
     })
 }
 
@@ -209,6 +211,7 @@ pub(crate) fn shards(owner: u8, at: IVec2) -> impl Iterator<Item = Projectile> {
         fuse: None,
         load: Load::Shard,
         homing: None,
+        hunted: None,
     })
 }
 
@@ -896,6 +899,7 @@ impl Game {
             fuse: Some(DYNAMITE_FUSE_TICKS),
             load: Load::Weapon,
             homing: None,
+            hunted: None,
         });
         self.finish_shot(index, self.selected_weapon);
     }
@@ -1858,6 +1862,7 @@ mod tests {
             fuse: None,
             load: Load::Weapon,
             homing: None,
+            hunted: None,
         };
         game.world.clear_bodies();
         game.detonate(&bomb, at);

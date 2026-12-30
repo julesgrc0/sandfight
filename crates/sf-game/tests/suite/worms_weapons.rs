@@ -777,7 +777,7 @@ fn the_third_worms_weapons_match_the_design() {
             WeaponCategory::Shots,
         ),
     ];
-    assert_eq!(WeaponKind::COUNT, 33);
+    assert_eq!(WeaponKind::COUNT, 34);
     for (index, (weapon, name, aiming, blast, behavior, category)) in rows.into_iter().enumerate() {
         let spec = weapon.spec();
         assert_eq!(weapon.index(), 27 + index);
@@ -966,6 +966,7 @@ fn missile(vel: FxVec2, target: IVec2) -> Projectile {
         fuse: None,
         load: Load::Weapon,
         homing: Some(target),
+        hunted: None,
     }
 }
 

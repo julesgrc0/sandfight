@@ -235,6 +235,11 @@ pub enum GameEvent {
         y: i32,
         kind: BuildingKind,
     },
+    Intercepted {
+        x: i32,
+        y: i32,
+        building: u8,
+    },
     BuildRefused {
         unit: u8,
     },

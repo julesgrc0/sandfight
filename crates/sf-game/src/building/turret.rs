@@ -50,7 +50,6 @@ impl Game {
                 self.fire_turret(index);
             }
         }
-        self.expire_turrets();
     }
 
     fn foes<'a>(&'a self, building: &'a Building) -> impl Iterator<Item = (Mark, IRect)> + 'a {
@@ -156,23 +155,6 @@ impl Game {
             }
             Mark::Vehicle(target) => self.damage_vehicle(target, TURRET_DAMAGE),
         }
-    }
-
-    fn expire_turrets(&mut self) {
-        let events = &mut self.events;
-        self.buildings.retain(|building| {
-            let spent =
-                building.kind == BuildingKind::Turret && building.charges == 0 && building.hp > 0;
-            if spent {
-                let at = building.center();
-                events.push(GameEvent::BuildingExpired {
-                    x: at.x,
-                    y: at.y,
-                    kind: building.kind,
-                });
-            }
-            !spent
-        });
     }
 }
 
