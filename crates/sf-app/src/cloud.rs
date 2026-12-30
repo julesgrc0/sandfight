@@ -1,7 +1,5 @@
 use sf_assets::{Catalog, SpriteId, Team};
-use sf_core::{Angle, FxVec2, IVec2};
-use sf_game::{Facing, Load, Projectile};
-use sf_sim::World;
+use sf_game::{Load, Projectile};
 use std::sync::LazyLock;
 
 pub const PROJECTILE_WAKE_RADIUS: f32 = 5.0;
@@ -184,37 +182,11 @@ pub fn projectile_wakes(projectiles: &[Projectile], ticks: u64) -> impl Iterator
     })
 }
 
-pub fn bullet_wake(world: &World, from: IVec2, facing: Facing, aim_degrees: i32) -> Wake {
-    let aim = Angle::from_degrees(aim_degrees);
-    let dir = match facing {
-        Facing::Right => aim,
-        Facing::Left => aim.mirrored(),
-    }
-    .dir();
-    let start = FxVec2::from_ints(from.x, from.y);
-    let mut end = from;
-    for step in 1..=world.width() + world.height() {
-        let cell = (start + dir.scale(sf_core::Fx::from_int(step))).floor();
-        if !world.in_bounds(cell.x, cell.y) {
-            break;
-        }
-        end = cell;
-        if world.is_blocking(cell.x, cell.y) {
-            break;
-        }
-    }
-    Wake {
-        from: (from.x as f32 + 0.5, from.y as f32 + 0.5),
-        to: (end.x as f32 + 0.5, end.y as f32 + 0.5),
-        radius: BULLET_WAKE_RADIUS,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_core::FxVec2;
     use sf_game::WeaponKind;
-    use sf_sim::{Cell, Material};
 
     const ID: SpriteId = SpriteId::CloudLarge;
     const ORIGIN: (f32, f32) = (100.0, 50.0);
@@ -379,6 +351,7 @@ mod tests {
             fuse: None,
             load,
             homing: None,
+            hunted: None,
         };
         let wakes: Vec<Wake> = projectile_wakes(&[projectile(30, Load::Weapon)], 2).collect();
         assert_eq!(
@@ -398,16 +371,5 @@ mod tests {
         );
         let bullet = projectile_wakes(&[projectile(30, Load::Bullet)], 1).next();
         assert_eq!(bullet.map(|wake| wake.radius), Some(BULLET_WAKE_RADIUS));
-    }
-
-    #[test]
-    fn a_bullet_path_ends_at_the_first_wall() {
-        let mut world = World::new(60, 40, 1);
-        world.set(40, 20, Cell::spawn(Material::Rock, 40, 20, 1));
-        let wall = bullet_wake(&world, IVec2 { x: 10, y: 20 }, Facing::Right, 0);
-        assert_eq!(wall.to, (40.5, 20.5));
-        assert_eq!(wall.radius, BULLET_WAKE_RADIUS);
-        let open = bullet_wake(&world, IVec2 { x: 10, y: 20 }, Facing::Left, 0);
-        assert_eq!(open.to, (0.5, 20.5));
     }
 }

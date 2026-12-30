@@ -182,7 +182,7 @@ fn the_first_worms_weapons_match_the_design() {
             "Mitraillette",
             "Angle",
             3,
-            (1, 6, Fx::HALF),
+            (1, 2, Fx::from_ratio(1, 4)),
             Behavior::Burst,
         ),
         (
@@ -199,7 +199,12 @@ fn the_first_worms_weapons_match_the_design() {
         assert_eq!(weapon.index(), 21 + index);
         assert_eq!(spec.name_fr, name);
         assert_eq!(format!("{:?}", spec.aiming), aiming);
-        assert_eq!((spec.shots, spec.default_ammo), (1, ammo));
+        let shots = if weapon == WeaponKind::MachineGun {
+            40
+        } else {
+            1
+        };
+        assert_eq!((spec.shots, spec.default_ammo), (shots, ammo));
         assert_eq!((spec.radius, spec.damage, spec.knockback), blast);
         assert!(!spec.uses_fuse && !spec.wind);
         assert_eq!(weapon.behavior(), behavior);
@@ -233,26 +238,122 @@ fn the_bat_misses_out_of_reach() {
     assert_eq!(damage_to(&events, 1), 0);
 }
 
-#[test]
-fn the_machine_gun_fires_ten_bullets() {
+fn gunner() -> Game {
     let mut game = game_on(&flat_map(), SHOOTER_X + 25);
     face_victim(&mut game);
     select(&mut game, WeaponKind::MachineGun);
-    let events = fire(&mut game);
-    let bullets = events
-        .iter()
-        .filter(|event| matches!(event, GameEvent::Explosion { radius: 1, .. }))
-        .count();
-    assert_eq!(bullets, 10);
-    let fired = events
+    game.drain_events();
+    game
+}
+
+fn hold(game: &mut Game, buttons: Buttons, ticks: u32) -> Vec<GameEvent> {
+    let mut events = Vec::new();
+    for _ in 0..ticks {
+        game.step(&held(buttons));
+        events.extend(game.drain_events());
+    }
+    events
+}
+
+fn bullets(events: &[GameEvent]) -> usize {
+    events
         .iter()
         .filter(|event| matches!(event, GameEvent::WeaponFired { .. }))
-        .count();
-    assert_eq!(fired, 1);
+        .count()
+}
+
+fn paths(events: &[GameEvent]) -> Vec<(IVec2, IVec2)> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::ShotTraced { from, to, .. } => Some((from, to)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_held_trigger_empties_the_clip_for_a_single_ammo() {
+    let mut game = gunner();
+    let events = hold(&mut game, Buttons::FIRE, 160);
+    assert_eq!(bullets(&events), 40);
+    assert_eq!(paths(&events).len(), 40);
     let damage = damage_to(&events, 1);
-    assert!((20..=60).contains(&damage), "{damage}");
+    assert!((20..=80).contains(&damage), "{damage}");
     assert_eq!(game.ammo(0, WeaponKind::MachineGun), 2);
+    assert_eq!(game.shots_left(), 0);
     assert_eq!(game.phase(), Phase::Retreat);
+}
+
+#[test]
+fn a_bullet_leaves_on_the_press_then_every_four_ticks() {
+    let mut game = gunner();
+    assert_eq!(bullets(&hold(&mut game, Buttons::FIRE, 1)), 1);
+    hold(&mut game, Buttons::FIRE, 3);
+    let settled = game.shots_left();
+    assert_eq!(bullets(&hold(&mut game, Buttons::FIRE, 40)), 10);
+    assert_eq!(game.shots_left(), settled - 10);
+}
+
+#[test]
+fn releasing_the_trigger_pauses_the_clip() {
+    let mut game = gunner();
+    hold(&mut game, Buttons::FIRE, 20);
+    let left = game.shots_left();
+    assert!(left > 0 && left < 40);
+    assert_eq!(bullets(&hold(&mut game, Buttons::empty(), 60)), 0);
+    assert_eq!(game.shots_left(), left);
+    assert_eq!(game.phase(), Phase::Action);
+    assert_eq!(bullets(&hold(&mut game, Buttons::FIRE, 1)), 1);
+    assert_eq!(game.ammo(0, WeaponKind::MachineGun), 2);
+}
+
+#[test]
+fn aiming_during_the_burst_moves_the_next_bullets() {
+    let mut game = gunner();
+    let level = paths(&hold(&mut game, Buttons::FIRE, 32));
+    let raised = paths(&hold(&mut game, Buttons::FIRE | Buttons::UP, 60));
+    let last = raised.last().expect("raised bullet");
+    let rise = |(from, to): (IVec2, IVec2)| (from.y - to.y) * 100 / (to.x - from.x).abs().max(1);
+    assert!(rise(*last) > rise(level[0]) + 50, "{level:?} {last:?}");
+}
+
+#[test]
+fn choosing_the_gun_with_the_trigger_held_fires_nothing() {
+    let mut game = game_on(&flat_map(), SHOOTER_X + 25);
+    game.step(&TickInput {
+        buttons: Buttons::FIRE,
+        commands: vec![Command::SelectWeapon(WeaponKind::MachineGun)],
+    });
+    assert_ne!(game.selected_weapon(), WeaponKind::MachineGun);
+    let mut game = gunner();
+    game.step(&TickInput {
+        buttons: Buttons::FIRE,
+        commands: vec![Command::SelectWeapon(WeaponKind::MachineGun)],
+    });
+    assert_eq!(bullets(&game.drain_events()), 0);
+    assert_eq!(bullets(&hold(&mut game, Buttons::FIRE, 12)), 0);
+}
+
+#[test]
+fn the_clock_ends_a_turn_with_a_started_clip() {
+    let mut game = gunner();
+    hold(&mut game, Buttons::FIRE, 20);
+    let turn = game.turns_played();
+    assert!(step_until(&mut game, 8_000, |game| game.turns_played() > turn));
+    assert_eq!(game.ammo(0, WeaponKind::MachineGun), 2);
+}
+
+#[test]
+fn a_game_saved_mid_burst_goes_on_alike() {
+    let mut game = gunner();
+    hold(&mut game, Buttons::FIRE, 30);
+    let mut restored = Game::load(&game.save()).expect("burst save");
+    assert_eq!(restored.checksum(), game.checksum());
+    hold(&mut game, Buttons::FIRE, 90);
+    hold(&mut restored, Buttons::FIRE, 90);
+    assert_eq!(restored.shots_left(), game.shots_left());
+    assert_eq!(restored.checksum(), game.checksum());
 }
 
 #[test]
@@ -676,7 +777,7 @@ fn the_third_worms_weapons_match_the_design() {
             WeaponCategory::Shots,
         ),
     ];
-    assert_eq!(WeaponKind::COUNT, 29);
+    assert_eq!(WeaponKind::COUNT, 36);
     for (index, (weapon, name, aiming, blast, behavior, category)) in rows.into_iter().enumerate() {
         let spec = weapon.spec();
         assert_eq!(weapon.index(), 27 + index);
@@ -695,6 +796,7 @@ fn the_third_worms_weapons_match_the_design() {
         shots[2..],
         [
             WeaponKind::MachineGun,
+            WeaponKind::GrenadeLauncher,
             WeaponKind::HomingMissile,
             WeaponKind::XRay
         ]
@@ -864,6 +966,7 @@ fn missile(vel: FxVec2, target: IVec2) -> Projectile {
         fuse: None,
         load: Load::Weapon,
         homing: Some(target),
+        hunted: None,
     }
 }
 

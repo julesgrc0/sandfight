@@ -1,0 +1,120 @@
+use super::{PLAIN, area, guide, lava, rock, spot, step, target};
+use crate::tutorial::level::Subject;
+use crate::tutorial::mission::{Goal, Mission, Signal, Step, Tip};
+use crate::vehicle::VehicleKind;
+
+const BOARD: &[Tip] = &[Tip::Move, Tip::Board];
+const ROLL: &[Tip] = &[Tip::Move, Tip::Board, Tip::Drive];
+const SHELL: &[Tip] = &[Tip::Move, Tip::Board, Tip::Aim, Tip::Fire, Tip::Drive];
+const FLY: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly];
+const STRAFE: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly, Tip::Fire];
+const LAND: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly, Tip::Leave];
+
+const fn board() -> Step {
+    step("Monter à bord", Goal::See(Signal::Boarded, None), BOARD)
+}
+
+const TANK: Mission = Mission {
+    subject: Subject::Vehicle(VehicleKind::Tank),
+    title: "Char",
+    start: spot(290, 0),
+    vehicle: Some((VehicleKind::Tank, spot(250, 0))),
+    ..PLAIN
+};
+
+const HELICOPTER: Mission = Mission {
+    subject: Subject::Vehicle(VehicleKind::Helicopter),
+    title: "Hélicoptère",
+    start: spot(290, 0),
+    vehicle: Some((VehicleKind::Helicopter, spot(244, 0))),
+    ..PLAIN
+};
+
+pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
+    (
+        TANK.subject,
+        [
+            Mission {
+                steps: &[board(), step("Détruire la cible", Goal::Destroy, SHELL)],
+                others: &[target(356, 0, 15)],
+                ..TANK
+            },
+            Mission {
+                steps: &[
+                    board(),
+                    step(
+                        "Rouler jusqu'à la zone",
+                        Goal::Reach(area(318, 104, 348, 132)),
+                        ROLL,
+                    ),
+                    step("Détruire les deux cibles", Goal::Destroy, SHELL),
+                ],
+                others: &[target(376, 0, 15), target(396, 0, 15)],
+                blocks: &[rock(290, 126, 295, 129)],
+                landmark: area(290, 126, 295, 129),
+                ..TANK
+            },
+            Mission {
+                steps: &[board(), step("Détruire la cible", Goal::Destroy, SHELL)],
+                others: &[target(400, 0, 15)],
+                relief: &[(0, 130), (290, 130), (312, 116), (328, 116), (350, 130)],
+                landmark: area(290, 108, 362, 130),
+                wind: -5,
+                turns: Some(3),
+                unhurt: true,
+                ..TANK
+            },
+        ],
+    ),
+    (
+        HELICOPTER.subject,
+        [
+            Mission {
+                steps: &[
+                    board(),
+                    step(
+                        "Voler jusqu'à la zone",
+                        Goal::Reach(area(340, 60, 372, 92)),
+                        FLY,
+                    ),
+                ],
+                others: &[guide(390, 0)],
+                blocks: &[rock(300, 130, 336, 140), lava(304, 130, 332, 136)],
+                landmark: area(304, 130, 332, 136),
+                ..HELICOPTER
+            },
+            Mission {
+                steps: &[
+                    board(),
+                    step(
+                        "Passer le défilé",
+                        Goal::Reach(area(336, 68, 362, 106)),
+                        FLY,
+                    ),
+                    step("Cribler la cible", Goal::Destroy, STRAFE),
+                ],
+                others: &[target(376, 0, 15)],
+                blocks: &[rock(308, 48, 320, 72), rock(308, 108, 320, 129)],
+                landmark: area(308, 48, 320, 129),
+                ..HELICOPTER
+            },
+            Mission {
+                steps: &[
+                    board(),
+                    step("Cribler les deux cibles", Goal::Destroy, STRAFE),
+                    step(
+                        "Se poser dans la zone",
+                        Goal::See(Signal::Landed, Some(area(354, 108, 394, 132))),
+                        LAND,
+                    ),
+                ],
+                start: spot(232, 0),
+                others: &[target(286, 0, 15), target(336, 0, 15)],
+                blocks: &[rock(304, 80, 316, 129)],
+                landmark: area(304, 80, 316, 129),
+                turns: Some(1),
+                ..HELICOPTER
+            },
+        ],
+    ),
+];

@@ -1,5 +1,6 @@
 pub mod arsenal;
 pub mod bot;
+mod bot_buildings;
 mod bot_facts;
 mod bot_forecast;
 mod bot_grapple;
@@ -16,6 +17,7 @@ mod bot_weapons;
 mod bot_worms;
 pub mod brain;
 pub mod brain_graph;
+pub mod building;
 pub mod devtools;
 pub mod drill;
 pub mod duel;
@@ -29,6 +31,7 @@ pub mod map_options;
 pub mod mapgen;
 pub mod objects;
 pub mod path;
+mod per_weapon;
 pub mod projectile;
 pub mod rope;
 pub mod save;
@@ -61,6 +64,7 @@ pub use brain::{BrainError, Brains, LevelBrain, PersonaBrain, PersonalityTable, 
 pub use brain_graph::{
     Block, CodeStep, Compare, Dial, Fact, Graph, GraphError, Node, Policy, SourceRef, Walked,
 };
+pub use building::{Building, BuildingKind, Hunt, Kit};
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;
 pub use event::GameEvent;

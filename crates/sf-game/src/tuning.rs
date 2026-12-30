@@ -109,7 +109,16 @@ pub const SHARD_DAMAGE: i32 = 20;
 pub const SHARD_KNOCKBACK: Fx = Fx::ONE;
 pub const SHARD_GRACE_TICKS: u32 = 8;
 pub const WALL_THICKNESS: i32 = 2;
-pub const BURST_FAN_TENTHS: [i32; 10] = [-40, -31, -22, -13, -4, 4, 13, 22, 31, 40];
+pub const LAUNCHER_SALVO: [(i32, i32); 6] = [
+    (-60, 92),
+    (-35, 104),
+    (-12, 96),
+    (12, 108),
+    (35, 94),
+    (60, 102),
+];
+pub const BURST_INTERVAL_TICKS: u32 = 4;
+pub const BURST_SPREAD_TENTHS: [i32; 8] = [0, 12, -8, 18, -15, 6, -20, 10];
 pub const GIRDER_LENGTH: i32 = 28;
 pub const GIRDER_THICKNESS: i32 = 4;
 pub const GIRDER_RANGE: i32 = 120;
@@ -251,3 +260,55 @@ pub const TANK_FINE_TICKS: u8 = 15;
 pub const TANK_COARSE_TENTHS: i32 = 10;
 pub const VERTICAL_DEGREES: i32 = 90;
 pub const VEHICLE_MAX_SPEED: Fx = Fx::from_int(16);
+
+pub const MAX_BUILDINGS: usize = 8;
+pub const BUILD_RANGE: i32 = 60;
+pub const STAIRS_RANGE: i32 = 90;
+pub const STAIRS_STEPS: i32 = 12;
+pub const STAIRS_STEP_WIDTH: i32 = 3;
+pub const STAIRS_STEP_RISE: i32 = 2;
+pub const STAIRS_STEP_DEPTH: i32 = 3;
+pub const STAIRS_POST_EVERY: i32 = 4;
+pub const STAIRS_POST_WIDTH: i32 = 2;
+pub const STAIRS_UNFOLD_TICKS: u32 = 8;
+pub const FORT_WIDTH: i32 = 27;
+pub const FORT_HEIGHT: i32 = 22;
+pub const FORT_WALL: i32 = 4;
+pub const FORT_POST: i32 = 3;
+pub const FORT_CRENEL_ROWS: i32 = 3;
+pub const FORT_FLOOR_ROWS: i32 = 3;
+pub const FORT_LIFT: i32 = 19;
+pub const FORT_HEADROOM: i32 = 2;
+pub const FORT_FOOTING: i32 = 12;
+pub const BUILD_LIFT_MAX: i32 = 8;
+pub const BUILDING_FALL_TICKS: u64 = 2;
+pub const BUILDING_CORROSION_DAMAGE: i32 = 5;
+pub const TURRET_SIZE: (i32, i32) = (11, 12);
+pub const TURRET_HP: i32 = 60;
+pub const TURRET_ROUNDS: u16 = 80;
+pub const TURRET_RANGE: i32 = 110;
+pub const TURRET_INTERVAL_TICKS: u32 = 5;
+pub const TURRET_DAMAGE: i32 = 2;
+pub const TURRET_ALERT_TICKS: u32 = 30;
+pub const TURRET_MUZZLE: (i32, i32) = (5, 3);
+pub const INTERCEPTOR_SIZE: (i32, i32) = (11, 13);
+pub const INTERCEPTOR_HP: i32 = 50;
+pub const INTERCEPTOR_MISSILES: u16 = 5;
+pub const INTERCEPTOR_RADIUS: i32 = 80;
+pub const INTERCEPT_TICKS: u32 = 6;
+pub const TESLA_SIZE: (i32, i32) = (9, 20);
+pub const TESLA_HP: i32 = 50;
+pub const TESLA_TURNS: u8 = 6;
+pub const TESLA_RADIUS: i32 = 45;
+pub const TESLA_INTERVAL_TICKS: u32 = 15;
+pub const TESLA_DAMAGE: i32 = 12;
+pub const TESLA_WATER_CELLS: usize = 6000;
+pub const TESLA_WATER_SPARKS: usize = 64;
+pub const SHOCK_TICKS: u32 = 120;
+pub const WIND_MACHINE_SIZE: (i32, i32) = (12, 14);
+pub const WIND_MACHINE_HP: i32 = 50;
+pub const WIND_MACHINE_TURNS: u8 = 6;
+pub const WIND_MACHINE_REACH: i32 = 70;
+pub const WIND_MACHINE_BAND: i32 = 10;
+pub const WIND_MACHINE_SHOVE: Fx = Fx::from_ratio(1, 4);
+pub const WIND_MACHINE_GUST: Fx = Fx::from_ratio(6, 100);

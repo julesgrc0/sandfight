@@ -290,6 +290,7 @@ impl Game {
             fuse: None,
             load: Load::Weapon,
             homing: None,
+            hunted: None,
         });
     }
 
@@ -339,6 +340,7 @@ impl Game {
                     fuse: None,
                     load: Load::Weapon,
                     homing: None,
+                    hunted: None,
                 });
             }
         }

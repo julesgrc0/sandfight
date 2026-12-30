@@ -205,7 +205,8 @@ pub fn judged(weapon: WeaponKind) -> bool {
         | WeaponKind::Banana
         | WeaponKind::Napalm
         | WeaponKind::Sheep
-        | WeaponKind::HomingMissile => true,
+        | WeaponKind::HomingMissile
+        | WeaponKind::GrenadeLauncher => true,
         WeaponKind::Drill
         | WeaponKind::SandBomb
         | WeaponKind::WaterBomb
@@ -215,7 +216,13 @@ pub fn judged(weapon: WeaponKind) -> bool {
         | WeaponKind::Grapple
         | WeaponKind::TimePill
         | WeaponKind::Bubble
-        | WeaponKind::Girder => false,
+        | WeaponKind::Girder
+        | WeaponKind::Turret
+        | WeaponKind::Stairs
+        | WeaponKind::Fort
+        | WeaponKind::Interceptor
+        | WeaponKind::Tesla
+        | WeaponKind::Fan => false,
     }
 }
 

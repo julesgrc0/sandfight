@@ -1,14 +1,20 @@
 use crate::reactions::Mood;
+use raylib::prelude::{Rectangle, Vector2};
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
 use sf_game::tuning::TICKS_PER_SECOND;
-use sf_game::{Aiming, CrateKind, Facing, Game, Load, Motion, Phase, Projectile, Unit, WeaponKind};
+use sf_game::{
+    Aiming, BuildingKind, CrateKind, Facing, Game, Load, Motion, Phase, Projectile, Unit,
+    WeaponKind,
+};
 
 pub const ANIMATION_TICKS: u64 = 8;
 pub const GIRDER_SPIN_TICKS: u64 = 4;
 pub const HURT_TICKS: u64 = 6;
 pub const MOVING_TICKS: u64 = 6;
 pub const CROSSHAIR_DISTANCE: i32 = 16;
+pub const PLANE_TICKS: u64 = 6;
+const PLANE_PREFIX: &str = "plane_";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitPose {
@@ -36,17 +42,37 @@ fn seconds_since(at: u64, tick: u64, alpha: f32) -> f32 {
     (tick.saturating_sub(at) as f32 + alpha) / TICKS_PER_SECOND as f32
 }
 
-pub fn animation_frame(tick: u64, frames: usize) -> usize {
-    ((tick / ANIMATION_TICKS) % frames.max(1) as u64) as usize
-}
-
-pub fn projectile_frame(id: SpriteId, tick: u64, frames: usize) -> usize {
-    let ticks = if id == SpriteId::ProjGirder {
+pub fn usual_ticks(name: &str) -> u64 {
+    if name == SpriteId::ProjGirder.name() {
         GIRDER_SPIN_TICKS
+    } else if name.starts_with(PLANE_PREFIX) {
+        PLANE_TICKS
     } else {
         ANIMATION_TICKS
-    };
-    ((tick / ticks) % frames.max(1) as u64) as usize
+    }
+}
+
+pub fn timed_frame(tick: u64, timing: &[u8], frames: usize, usual: u64) -> usize {
+    let total: u64 = timing.iter().map(|&ticks| u64::from(ticks)).sum();
+    if timing.len() != frames || total == 0 {
+        return ((tick / usual.max(1)) % frames.max(1) as u64) as usize;
+    }
+    let mut left = tick % total;
+    for (frame, &ticks) in timing.iter().enumerate() {
+        match left.checked_sub(u64::from(ticks)) {
+            Some(after) => left = after,
+            None => return frame,
+        }
+    }
+    0
+}
+
+pub fn animation_frame(tick: u64, timing: &[u8], frames: usize) -> usize {
+    timed_frame(tick, timing, frames, ANIMATION_TICKS)
+}
+
+pub fn projectile_frame(id: SpriteId, tick: u64, timing: &[u8], frames: usize) -> usize {
+    timed_frame(tick, timing, frames, usual_ticks(id.name()))
 }
 
 pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
@@ -132,6 +158,22 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Napalm => SpriteId::CardNapalm,
         WeaponKind::Sheep => SpriteId::CardSheep,
         WeaponKind::HomingMissile => SpriteId::CardHomingMissile,
+        WeaponKind::GrenadeLauncher => SpriteId::CardGrenadeLauncher,
+        WeaponKind::Turret => SpriteId::CardTurret,
+        WeaponKind::Stairs => SpriteId::CardStairs,
+        WeaponKind::Fort => SpriteId::CardFort,
+        WeaponKind::Interceptor => SpriteId::CardInterceptor,
+        WeaponKind::Tesla => SpriteId::CardTesla,
+        WeaponKind::Fan => SpriteId::CardFan,
+    }
+}
+
+pub fn building_sprite(kind: BuildingKind) -> Option<SpriteId> {
+    match kind {
+        BuildingKind::Turret => Some(SpriteId::BuildingTurret),
+        BuildingKind::Interceptor => Some(SpriteId::BuildingInterceptor),
+        BuildingKind::Tesla => Some(SpriteId::BuildingTesla),
+        BuildingKind::Fan => Some(SpriteId::BuildingFan),
     }
 }
 
@@ -166,6 +208,13 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Napalm => SpriteId::HeldNapalm,
         WeaponKind::Sheep => SpriteId::HeldSheep,
         WeaponKind::HomingMissile => SpriteId::HeldHomingMissile,
+        WeaponKind::GrenadeLauncher => SpriteId::HeldGrenadeLauncher,
+        WeaponKind::Turret => SpriteId::HeldTurret,
+        WeaponKind::Stairs => SpriteId::HeldStairs,
+        WeaponKind::Fort => SpriteId::HeldFort,
+        WeaponKind::Interceptor => SpriteId::HeldInterceptor,
+        WeaponKind::Tesla => SpriteId::HeldTesla,
+        WeaponKind::Fan => SpriteId::HeldFan,
     }
 }
 
@@ -200,6 +249,13 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Napalm => SpriteId::WeaponNapalm,
         WeaponKind::Sheep => SpriteId::WeaponSheep,
         WeaponKind::HomingMissile => SpriteId::WeaponHomingMissile,
+        WeaponKind::GrenadeLauncher => SpriteId::WeaponGrenadeLauncher,
+        WeaponKind::Turret => SpriteId::WeaponTurret,
+        WeaponKind::Stairs => SpriteId::WeaponStairs,
+        WeaponKind::Fort => SpriteId::WeaponFort,
+        WeaponKind::Interceptor => SpriteId::WeaponInterceptor,
+        WeaponKind::Tesla => SpriteId::WeaponTesla,
+        WeaponKind::Fan => SpriteId::WeaponFan,
     }
 }
 
@@ -209,7 +265,7 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         Load::Shell => return SpriteId::ProjShell,
         Load::Bullet => return SpriteId::ProjBullet,
         Load::Banana => return SpriteId::ProjBanana,
-        Load::Girder(_) => return SpriteId::ProjGirder,
+        Load::Girder(_) | Load::Kit(_) => return SpriteId::ProjGirder,
         Load::Weapon => {}
     }
     match weapon {
@@ -222,13 +278,86 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         WeaponKind::Napalm => SpriteId::ProjNapalm,
         WeaponKind::Sheep => SpriteId::ProjSheep,
         WeaponKind::HomingMissile => SpriteId::ProjHomingMissile,
+        WeaponKind::GrenadeLauncher => SpriteId::ProjGrenadeLauncher,
         other => weapon_sprite(other),
     }
 }
 
-pub fn mirrors_to_the_left(projectile: &Projectile) -> bool {
-    (projectile.load == Load::Shell || projectile.weapon == WeaponKind::HomingMissile)
-        && projectile.vel.x.signum() < 0
+#[derive(Clone, Copy, PartialEq)]
+enum Nose {
+    Right,
+    Down,
+}
+
+fn nose(projectile: &Projectile) -> Option<Nose> {
+    match (projectile.load, projectile.weapon) {
+        (Load::Shell, _) => Some(Nose::Right),
+        (Load::Weapon, WeaponKind::Rocket | WeaponKind::HomingMissile) => Some(Nose::Right),
+        (Load::Weapon, WeaponKind::Airstrike) => Some(Nose::Down),
+        _ => None,
+    }
+}
+
+fn velocity(projectile: &Projectile) -> (f32, f32) {
+    (projectile.vel.x.to_f32(), projectile.vel.y.to_f32())
+}
+
+pub fn projectile_degrees(projectile: &Projectile) -> f32 {
+    let (x, y) = velocity(projectile);
+    let Some(nose) = nose(projectile).filter(|_| x != 0.0 || y != 0.0) else {
+        return 0.0;
+    };
+    let heading = y.atan2(x).to_degrees();
+    match nose {
+        Nose::Right => heading,
+        Nose::Down => heading - 90.0,
+    }
+}
+
+pub fn projectile_turn(projectile: &Projectile) -> (f32, bool) {
+    let flipped = nose(projectile) == Some(Nose::Right) && velocity(projectile).0 < 0.0;
+    (projectile_degrees(projectile), flipped)
+}
+
+pub struct Turned {
+    pub dest: Rectangle,
+    pub pivot: Vector2,
+    pub degrees: f32,
+    pub mirrored: bool,
+}
+
+pub fn turned_about(
+    origin: (i32, i32),
+    size: (f32, f32),
+    (degrees, flipped): (f32, bool),
+) -> Turned {
+    let half = Vector2::new(size.0 / 2.0, size.1 / 2.0);
+    Turned {
+        dest: Rectangle::new(
+            origin.0 as f32 + half.x,
+            origin.1 as f32 + half.y,
+            size.0,
+            size.1,
+        ),
+        pivot: half,
+        degrees: if flipped { degrees + 180.0 } else { degrees },
+        mirrored: flipped,
+    }
+}
+
+pub fn projectile_tail(projectile: &Projectile, cells: (i32, i32)) -> (f32, f32) {
+    let at = (projectile.pos.x.to_f32(), projectile.pos.y.to_f32());
+    let (x, y) = velocity(projectile);
+    let speed = x.hypot(y);
+    let Some(nose) = nose(projectile).filter(|_| speed > 0.0) else {
+        return at;
+    };
+    let length = match nose {
+        Nose::Right => cells.0,
+        Nose::Down => cells.1,
+    } as f32;
+    let reach = length / 2.0 / speed;
+    (at.0 - x * reach, at.1 - y * reach)
 }
 
 pub fn crate_sprite(kind: CrateKind) -> SpriteId {
@@ -356,11 +485,41 @@ mod tests {
 
     #[test]
     fn animation_advances_every_eight_ticks() {
-        assert_eq!(animation_frame(0, 4), 0);
-        assert_eq!(animation_frame(7, 4), 0);
-        assert_eq!(animation_frame(8, 4), 1);
-        assert_eq!(animation_frame(32, 4), 0);
-        assert_eq!(animation_frame(100, 0), 0);
+        assert_eq!(animation_frame(0, &[], 4), 0);
+        assert_eq!(animation_frame(7, &[], 4), 0);
+        assert_eq!(animation_frame(8, &[], 4), 1);
+        assert_eq!(animation_frame(32, &[], 4), 0);
+        assert_eq!(animation_frame(100, &[], 0), 0);
+    }
+
+    #[test]
+    fn timed_frames_follow_their_durations_and_loop() {
+        let durations = [8, 4, 8];
+        let shown: Vec<usize> = [0, 7, 8, 11, 12, 19, 20, 28]
+            .into_iter()
+            .map(|tick| timed_frame(tick, &durations, 3, ANIMATION_TICKS))
+            .collect();
+        assert_eq!(shown, [0, 0, 1, 1, 2, 2, 0, 1]);
+        assert_eq!(timed_frame(12, &[], 3, ANIMATION_TICKS), 1);
+        assert_eq!(timed_frame(12, &[], 3, PLANE_TICKS), 2);
+        assert_eq!(timed_frame(12, &durations, 2, ANIMATION_TICKS), 1);
+        assert_eq!(timed_frame(12, &[], 0, ANIMATION_TICKS), 0);
+    }
+
+    #[test]
+    fn timing_drives_animations_and_projectiles() {
+        assert_eq!(animation_frame(8, &[20, 4], 2), 0);
+        assert_eq!(animation_frame(21, &[20, 4], 2), 1);
+        assert_eq!(projectile_frame(SpriteId::ProjGirder, 5, &[], 2), 1);
+        assert_eq!(projectile_frame(SpriteId::ProjGirder, 5, &[9, 9], 2), 0);
+    }
+
+    #[test]
+    fn usual_cadences_depend_on_the_sprite() {
+        assert_eq!(usual_ticks("unit_walk"), 8);
+        assert_eq!(usual_ticks("proj_girder"), 4);
+        assert_eq!(usual_ticks("plane_jet"), 6);
+        assert_eq!(usual_ticks("plane_bomber_open"), 6);
     }
 
     #[test]
@@ -632,6 +791,116 @@ mod tests {
             projectile_sprite(WeaponKind::Rifle, Load::Bullet),
             SpriteId::ProjBullet
         );
+    }
+
+    fn flying(weapon: WeaponKind, load: Load, vel: (i32, i32)) -> Projectile {
+        Projectile {
+            weapon,
+            owner: 0,
+            pos: sf_core::FxVec2::from_ints(100, 50),
+            vel: sf_core::FxVec2::from_ints(vel.0, vel.1),
+            age: 1,
+            fuse: None,
+            load,
+            homing: None,
+            hunted: None,
+        }
+    }
+
+    fn close(value: f32, expected: f32) {
+        assert!((value - expected).abs() < 0.01, "{value} != {expected}");
+    }
+
+    #[test]
+    fn pointed_shots_follow_their_path() {
+        let shots = [
+            (WeaponKind::Rocket, Load::Weapon),
+            (WeaponKind::Rocket, Load::Shell),
+            (WeaponKind::HomingMissile, Load::Weapon),
+        ];
+        let headings = [
+            ((1, 0), 0.0),
+            ((0, 1), 90.0),
+            ((-1, 0), 180.0),
+            ((1, -1), -45.0),
+            ((0, 0), 0.0),
+        ];
+        for (weapon, load) in shots {
+            for (vel, expected) in headings {
+                close(projectile_degrees(&flying(weapon, load, vel)), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn the_strike_missile_is_drawn_nose_down() {
+        let missile = |vel| flying(WeaponKind::Airstrike, Load::Weapon, vel);
+        close(projectile_degrees(&missile((0, 1))), 0.0);
+        close(projectile_degrees(&missile((1, 0))), -90.0);
+        close(projectile_degrees(&missile((0, 0))), 0.0);
+        assert!(!projectile_turn(&missile((-1, 1))).1);
+    }
+
+    #[test]
+    fn round_shots_never_turn() {
+        let shots = [
+            (WeaponKind::Grenade, Load::Weapon),
+            (WeaponKind::AtomicBomb, Load::Weapon),
+            (WeaponKind::FragGrenade, Load::Shard),
+            (WeaponKind::Rifle, Load::Bullet),
+            (WeaponKind::Girder, Load::Girder(sf_game::GirderLean::Flat)),
+        ];
+        for (weapon, load) in shots {
+            let turn = projectile_turn(&flying(weapon, load, (-3, 2)));
+            assert_eq!(turn, (0.0, false), "{weapon:?} {load:?}");
+        }
+    }
+
+    #[test]
+    fn a_shot_heading_left_keeps_its_belly_down() {
+        let turn = |vel| projectile_turn(&flying(WeaponKind::Rocket, Load::Weapon, vel));
+        assert!(!turn((1, 1)).1);
+        assert!(!turn((0, 1)).1);
+        assert!(turn((-1, 1)).1);
+        close(turn((-1, 0)).0, 180.0);
+    }
+
+    #[test]
+    fn a_turned_shot_stays_on_its_center() {
+        for turn in [(0.0, false), (37.0, false), (180.0, true)] {
+            let turned = turned_about((10, 20), (24.0, 12.0), turn);
+            close(
+                turned.dest.x - turned.pivot.x + turned.dest.width / 2.0,
+                22.0,
+            );
+            close(
+                turned.dest.y - turned.pivot.y + turned.dest.height / 2.0,
+                26.0,
+            );
+            close(turned.dest.x, 22.0);
+            close(turned.dest.y, 26.0);
+        }
+        let upright = turned_about((0, 0), (24.0, 12.0), (30.0, false));
+        assert!(!upright.mirrored);
+        close(upright.degrees, 30.0);
+        let flipped = turned_about((0, 0), (24.0, 12.0), (180.0, true));
+        assert!(flipped.mirrored);
+        close(flipped.degrees, 360.0);
+    }
+
+    #[test]
+    fn smoke_leaves_from_the_tail() {
+        let tail = |weapon, load, vel| projectile_tail(&flying(weapon, load, vel), (6, 3));
+        let rocket = tail(WeaponKind::Rocket, Load::Weapon, (5, 0));
+        close(rocket.0, 97.0);
+        close(rocket.1, 50.0);
+        let falling = projectile_tail(&flying(WeaponKind::Airstrike, Load::Weapon, (0, 2)), (3, 6));
+        close(falling.0, 100.0);
+        close(falling.1, 47.0);
+        let grenade = tail(WeaponKind::Grenade, Load::Weapon, (5, 0));
+        close(grenade.0, 100.0);
+        let still = tail(WeaponKind::Rocket, Load::Weapon, (0, 0));
+        close(still.0, 100.0);
     }
 
     #[test]

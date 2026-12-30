@@ -59,7 +59,9 @@ const FLARE_COLORS: [Rgba; 2] = [RED, ORANGE];
 pub fn shot_fx(weapon: WeaponKind) -> ShotFx {
     match weapon {
         WeaponKind::Rifle | WeaponKind::MachineGun => ShotFx::Gunshot,
-        WeaponKind::Rocket | WeaponKind::HomingMissile => ShotFx::Launcher,
+        WeaponKind::Rocket | WeaponKind::HomingMissile | WeaponKind::GrenadeLauncher => {
+            ShotFx::Launcher
+        }
         WeaponKind::Grenade
         | WeaponKind::FragGrenade
         | WeaponKind::BlessedGrenade
@@ -77,7 +79,15 @@ pub fn shot_fx(weapon: WeaponKind) -> ShotFx {
         | WeaponKind::Bubble
         | WeaponKind::TimePill => ShotFx::Energy,
         WeaponKind::Fist | WeaponKind::Bat => ShotFx::Swing,
-        WeaponKind::Drill | WeaponKind::RockWall | WeaponKind::Girder => ShotFx::Dust,
+        WeaponKind::Drill
+        | WeaponKind::RockWall
+        | WeaponKind::Girder
+        | WeaponKind::Turret
+        | WeaponKind::Stairs
+        | WeaponKind::Fort
+        | WeaponKind::Interceptor
+        | WeaponKind::Tesla
+        | WeaponKind::Fan => ShotFx::Dust,
         WeaponKind::Airstrike | WeaponKind::Napalm | WeaponKind::AtomicBomb => ShotFx::Flare,
         WeaponKind::Grapple => ShotFx::Quiet,
     }
@@ -112,10 +122,22 @@ pub fn unit_muzzle(unit: &Unit) -> Muzzle {
     }
 }
 
+pub fn muzzle_toward(from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
+    let along = (to.0 - from.0, to.1 - from.1);
+    let length = along.0.hypot(along.1);
+    if length <= MUZZLE_REACH {
+        return to;
+    }
+    let share = MUZZLE_REACH / length;
+    (from.0 + along.0 * share, from.1 + along.1 * share)
+}
+
 pub fn trail_of(weapon: WeaponKind, load: Load) -> Trail {
     match load {
         Load::Shell => return Trail::Bomb,
-        Load::Shard | Load::Bullet | Load::Banana | Load::Girder(_) => return Trail::None,
+        Load::Shard | Load::Bullet | Load::Banana | Load::Girder(_) | Load::Kit(_) => {
+            return Trail::None;
+        }
         Load::Weapon => {}
     }
     match weapon {

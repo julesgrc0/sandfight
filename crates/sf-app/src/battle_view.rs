@@ -18,6 +18,7 @@ use crate::hud::{
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, Rect as ViewRect};
+use crate::lightning::shock_look;
 use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;
 use crate::parachute::{
@@ -39,7 +40,7 @@ use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
 use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cells,
-    held_sprite, mirrors_to_the_left, projectile_frame, projectile_sprite, unit_sprite,
+    held_sprite, projectile_frame, projectile_sprite, projectile_turn, turned_about, unit_sprite,
 };
 use crate::stack_text::StackText;
 use crate::theme::theme;
@@ -55,9 +56,9 @@ use sf_assets::{
 use sf_core::IVec2;
 use sf_game::{
     BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
-    FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase, Season,
-    UNIT_HEIGHT, Unit, Vehicle, WalkerKind, WallPreview, WeaponCategory, WeaponKind, cargo_bay_row,
-    cargo_top, rope_center,
+    FlyoverKind, GIRDER_RANGE, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
+    Season, UNIT_HEIGHT, Unit, Vehicle, WalkerKind, WallPreview, WeaponCategory, WeaponKind,
+    cargo_bay_row, cargo_top, rope_center,
 };
 use sf_profile::Name;
 use sf_sim::{Material, RenderPalette};
@@ -71,8 +72,9 @@ mod rope;
 mod units;
 mod weapon_menu;
 
+pub(crate) use effects::draw_range_ring;
 pub use effects::{BubbleFace, fog_shift, marker_points};
-use effects::{draw_girder_ring, draw_wall_preview, fog_image};
+use effects::{draw_wall_preview, fog_image};
 pub(crate) use flyovers::team_of;
 use flyovers::{canopy_origin, opened_rows, screen_point};
 pub use flyovers::{
@@ -128,6 +130,8 @@ const HOOK_CELLS: f32 = 3.0;
 const HOOK_MIN_SIDE: f32 = 4.0;
 const BEAM_HALO_CELLS: f32 = 3.0;
 const BEAM_HALO_ALPHA: f32 = 0.4;
+const AIR_EDGE_CELLS: f32 = 0.2;
+const AIR_EDGE_GAIN: f32 = 1.6;
 const CLONE_TINT: Rgba = Rgba {
     r: 120,
     g: 200,
@@ -209,6 +213,7 @@ pub struct WorldFrame<'a> {
     pub guide: Option<&'a GuideShape>,
     pub wall_preview: Option<&'a WallPreview>,
     pub girder_ring: Option<IVec2>,
+    pub building_rings: Vec<(IVec2, i32)>,
     pub reticle: Option<IVec2>,
     pub palette: &'a RenderPalette,
     pub marks: &'a PowerMarks,
@@ -345,7 +350,7 @@ impl BattleView {
     }
 
     pub(crate) fn animation(&self, id: SpriteId, tick: u64) -> usize {
-        animation_frame(tick, self.frames(id, 0).len())
+        animation_frame(tick, self.catalog.timing(id), self.frames(id, 0).len())
     }
 
     pub fn draw_world(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &WorldFrame) {
@@ -372,6 +377,7 @@ impl BattleView {
         self.draw_warps(d, frame.effects, zoom, &to_screen);
         scratch.overheads.clear();
         scratch.labels.clear();
+        self.draw_buildings(d, ui, frame, &mut scratch.labels, &to_screen);
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
             if !unit.exposed() {
@@ -401,7 +407,9 @@ impl BattleView {
                 seconds: frame.seconds,
                 animated: frame.animations,
             };
+            let shock = (unit.alive && unit.shocked()).then(|| shock_look(tick, frame.animations));
             let held = carried_weapon(game, unit, buoy.is_some())
+                .filter(|_| shock.is_none())
                 .map(|weapon| (weapon, held_pose(&held_input(game, unit, weapon, &moment))));
             let mut id = unit_sprite(&pose);
             let body_frame = held
@@ -410,6 +418,10 @@ impl BattleView {
                     id = held.body;
                     held.body_frame
                 });
+            let skeleton = shock.and_then(|shock| shock.skeleton);
+            if skeleton.is_some() {
+                id = SpriteId::UnitShocked;
+            }
             let (width, height) = self.sprite_size(id);
             let center_x = (rect.min_x + rect.max_x + 1) / 2;
             let lead = frame.blend.map_or((0.0, 0.0), |blend| {
@@ -451,13 +463,16 @@ impl BattleView {
             let mirrored = unit.facing == Facing::Left;
             let pose_frame = match swing {
                 Some(swing) if id == SpriteId::UnitFall => load_frame(swing.frame, mirrored),
-                _ => body_frame.unwrap_or_else(|| self.animation(id, tick)),
+                _ => skeleton
+                    .or(body_frame)
+                    .unwrap_or_else(|| self.animation(id, tick)),
             };
+            let tremor = shock.map_or(0, |shock| shock.jitter) * zoom.round() as i32;
             let placement = Placement {
                 team,
                 frame: pose_frame,
                 at: (
-                    origin.0 + (shake.0 * zoom).round() as i32,
+                    origin.0 + (shake.0 * zoom).round() as i32 + tremor,
                     origin.1 + (shake.1 * zoom).round() as i32,
                 ),
                 zoom,
@@ -500,7 +515,11 @@ impl BattleView {
             if let Some((weapon, held)) = in_hand.filter(|_| behind) {
                 self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
             }
-            self.draw_unit(d, id, unit.player, &placement, &look);
+            if shock.is_some() {
+                self.draw_tinted(d, id, &placement, look.tint);
+            } else {
+                self.draw_unit(d, id, unit.player, &placement, &look);
+            }
             if let Some((weapon, held)) = in_hand.filter(|_| !behind) {
                 self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
             }
@@ -573,24 +592,23 @@ impl BattleView {
             });
             let base = to_screen((cell.x - width / 2, cell.y - height / 2));
             let origin = (base.0 + ahead.0, base.1 + ahead.1);
-            let placement = Placement {
-                mirrored: mirrors_to_the_left(projectile),
-                ..Placement::neutral(
-                    projectile_frame(id, tick, self.frames(id, 0).len()),
-                    origin,
-                    zoom,
-                )
-            };
-            self.draw_sprite(d, id, &placement);
+            let frame_index =
+                projectile_frame(id, tick, self.catalog.timing(id), self.frames(id, 0).len());
+            let placement = Placement::neutral(frame_index, origin, zoom);
+            self.draw_turned(d, id, &placement, projectile_turn(projectile));
         }
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);
+        self.draw_air_trails(d, frame.effects, zoom, &to_screen);
         self.draw_beams(d, frame.effects, zoom, &to_screen);
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
         }
         if let Some(center) = frame.girder_ring {
-            draw_girder_ring(d, center, zoom, &to_screen);
+            draw_range_ring(d, (center, GIRDER_RANGE), zoom, &to_screen);
+        }
+        for &ring in &frame.building_rings {
+            draw_range_ring(d, ring, zoom, &to_screen);
         }
         if let Some(preview) = frame.wall_preview {
             draw_wall_preview(d, preview, frame, &to_screen);

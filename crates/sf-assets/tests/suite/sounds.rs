@@ -55,6 +55,9 @@ const FINGERPRINTS: [(&str, u64); Sfx::ALL.len()] = [
     ("blessing", 0xc9b0e67718d5973a),
     ("napalm", 0xb81988ec84f771a3),
     ("sheep", 0x37e28e244abdb2c0),
+    ("grenade_launcher", 0x7f87e6b0871a3d48),
+    ("electric", 0x9837c2443a40b6ac),
+    ("gust", 0x13347267a7c90522),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -190,6 +193,7 @@ fn new_sounds_stay_short() {
         (Sfx::Blessing, 1.0),
         (Sfx::Napalm, 0.7),
         (Sfx::Sheep, 0.4),
+        (Sfx::GrenadeLauncher, 0.4),
     ];
     for (sfx, limit) in limits {
         let seconds = duration_s(&sfx.params());

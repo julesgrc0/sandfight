@@ -2,10 +2,13 @@ use crate::layout::Rect;
 use crate::theme::theme;
 use sf_assets::Rgba;
 use sf_core::IVec2;
+#[cfg(test)]
 use sf_game::tuning::GIRDER_RANGE;
+use sf_game::tuning::STAIRS_RANGE;
 use sf_game::{
-    AimGuide, Aiming, CRATE_AMMO, CRATE_HEAL, CrateKind, Game, POWER_TICKS, Phase, Trajectory,
-    VehicleKind, WallPreview, WeaponKind, aim_trajectory, sight_line, wall_preview,
+    AimGuide, Aiming, BUILD_RANGE, Behavior, BuildingKind, CRATE_AMMO, CRATE_HEAL, CrateKind, Game,
+    POWER_TICKS, Phase, Trajectory, VehicleKind, WallPreview, WeaponKind, aim_trajectory,
+    sight_line, wall_preview,
 };
 use sf_lang::{fill, tr};
 use sf_sim::{Cell, Material, RenderPalette};
@@ -156,7 +159,12 @@ struct WallKey {
 impl WallKey {
     fn of(game: &Game, hovered: Option<IVec2>) -> Option<WallKey> {
         let weapon = game.selected_weapon();
-        if !matches!(weapon, WeaponKind::RockWall | WeaponKind::Girder) {
+        let previewed = matches!(weapon, WeaponKind::RockWall | WeaponKind::Girder)
+            || matches!(
+                weapon.behavior(),
+                Behavior::Build(_) | Behavior::Stairs | Behavior::Fort
+            );
+        if !previewed {
             return None;
         }
         let unit = game.units().get(usize::from(game.active_unit()?))?;
@@ -225,8 +233,43 @@ pub fn girder_ring(game: &Game, local_turn: bool) -> Option<IVec2> {
     (unit.alive && game.vehicle_of(unit.id).is_none()).then(|| unit.center())
 }
 
-pub fn ring_cells(center: IVec2) -> impl Iterator<Item = IVec2> {
-    let radius = GIRDER_RANGE as f32;
+pub fn building_rings(game: &Game, local_turn: bool, hovered: Option<IVec2>) -> Vec<(IVec2, i32)> {
+    let kind = match game.selected_weapon().behavior() {
+        Behavior::Build(kind) => Some(kind),
+        Behavior::Stairs => None,
+        _ => return Vec::new(),
+    };
+    if !local_turn || game.phase() != Phase::Action {
+        return Vec::new();
+    }
+    let builder = game
+        .active_unit()
+        .and_then(|id| game.units().get(usize::from(id)))
+        .filter(|unit| unit.alive && game.vehicle_of(unit.id).is_none());
+    let Some(unit) = builder else {
+        return Vec::new();
+    };
+    let Some(kind) = kind else {
+        return vec![(unit.center(), STAIRS_RANGE)];
+    };
+    let reach = (unit.center(), BUILD_RANGE);
+    let ringed = game
+        .target()
+        .or(hovered)
+        .filter(|_| kind != BuildingKind::Fan);
+    let site = ringed.map(|foot| {
+        let rect = kind.site(foot);
+        let center = IVec2 {
+            x: (rect.min_x + rect.max_x + 1) / 2,
+            y: (rect.min_y + rect.max_y + 1) / 2,
+        };
+        (center, kind.radius())
+    });
+    std::iter::once(reach).chain(site).collect()
+}
+
+pub fn ring_cells(center: IVec2, radius: i32) -> impl Iterator<Item = IVec2> {
+    let radius = radius as f32;
     let count = (std::f32::consts::TAU * radius / RING_SPACING).round() as u32;
     (0..count).map(move |index| {
         let angle = std::f32::consts::TAU * index as f32 / count as f32;
@@ -511,6 +554,20 @@ mod tests {
     }
 
     #[test]
+    fn a_building_site_is_previewed_under_the_pointer() {
+        let mut game = battle(AimGuide::Full);
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(WeaponKind::Turret)],
+        });
+        assert_eq!(game.selected_weapon(), WeaponKind::Turret);
+        let hovered = Some(IVec2 { x: 100, y: 50 });
+        let mut cache = WallPreviewCache::default();
+        let preview = cache.refresh(&game, true, hovered).expect("preview");
+        assert_eq!(preview.cells.len(), 11 * 12);
+    }
+
+    #[test]
     fn the_crosshair_gives_way_to_the_wall_preview_only() {
         let mut game = holding_a_wall(AimGuide::Full);
         let mut cache = WallPreviewCache::default();
@@ -739,7 +796,7 @@ mod tests {
     #[test]
     fn the_range_ring_is_a_dotted_circle() {
         let center = IVec2 { x: 200, y: 100 };
-        let cells: Vec<IVec2> = ring_cells(center).collect();
+        let cells: Vec<IVec2> = ring_cells(center, GIRDER_RANGE).collect();
         assert_eq!(cells.len(), 188);
         for cell in cells {
             let distance = ((cell.x - center.x) as f32).hypot((cell.y - center.y) as f32);

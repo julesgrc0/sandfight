@@ -1,6 +1,6 @@
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{IRect, IVec2};
-use sf_game::tuning::MAX_HP;
+use sf_game::tuning::{MAX_HP, RIFLE_RANGE};
 use sf_game::{
     Behavior, Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
     TickInput, VehicleKind, WeaponKind, teleport_rect, wall_preview,
@@ -296,8 +296,13 @@ fn every_power_weapon_charges_and_fires() {
             assert_eq!(game.walkers().len(), 1);
             assert!(game.projectiles().is_empty());
         } else {
-            assert_eq!(game.projectiles().len(), 1, "{weapon:?}");
-            assert_eq!(game.projectiles()[0].weapon, weapon);
+            let thrown = if weapon.behavior() == Behavior::Launcher {
+                6
+            } else {
+                1
+            };
+            assert_eq!(game.projectiles().len(), thrown, "{weapon:?}");
+            assert!(game.projectiles().iter().all(|shot| shot.weapon == weapon));
         }
         assert_eq!(game.phase(), Phase::Retreat, "{weapon:?}");
     }
@@ -490,6 +495,70 @@ fn rifle_fires_two_instant_shots() {
     assert_eq!(game.phase(), Phase::Retreat);
     assert!(game.projectiles().is_empty());
     assert_eq!(explosions, 2);
+}
+
+fn traced(events: &[GameEvent]) -> Vec<(IVec2, IVec2, WeaponKind)> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::ShotTraced { from, to, weapon } => Some((from, to, weapon)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_shot_that_hits_is_traced_to_the_struck_cell() {
+    let mut game = action_game(duel_settings());
+    select(&mut game, WeaponKind::Rifle);
+    hold_for(&mut game, Buttons::DOWN, 30);
+    game.drain_events();
+    let shooter = game.units()[usize::from(active_unit(&game))].center();
+    game.step(&held(Buttons::FIRE));
+    let events = game.drain_events();
+    let struck = events
+        .iter()
+        .find_map(|event| match *event {
+            GameEvent::Explosion { x, y, .. } => Some(IVec2 { x, y }),
+            _ => None,
+        })
+        .expect("explosion");
+    assert_eq!(traced(&events), [(shooter, struck, WeaponKind::Rifle)]);
+}
+
+#[test]
+fn a_shot_that_misses_is_traced_to_the_end_of_its_range() {
+    let mut game = action_game(duel_settings());
+    select(&mut game, WeaponKind::Rifle);
+    hold_for(&mut game, Buttons::UP, 120);
+    game.drain_events();
+    let shooter = game.units()[usize::from(active_unit(&game))].center();
+    game.step(&held(Buttons::FIRE));
+    let events = game.drain_events();
+    let end = IVec2 {
+        x: shooter.x,
+        y: shooter.y - RIFLE_RANGE,
+    };
+    assert_eq!(traced(&events), [(shooter, end, WeaponKind::Rifle)]);
+}
+
+#[test]
+fn every_bullet_of_a_burst_is_traced() {
+    let mut settings = duel_settings();
+    settings.ammo[WeaponKind::MachineGun.index()] = 1;
+    let mut game = action_game(settings);
+    select(&mut game, WeaponKind::MachineGun);
+    let mut shots = Vec::new();
+    for _ in 0..160 {
+        game.step(&held(Buttons::FIRE));
+        shots.extend(traced(&game.drain_events()));
+    }
+    assert_eq!(shots.len(), 40);
+    assert!(
+        shots
+            .iter()
+            .all(|&(_, _, weapon)| weapon == WeaponKind::MachineGun)
+    );
 }
 
 #[test]

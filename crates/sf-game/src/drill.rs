@@ -289,6 +289,7 @@ mod tests {
             fuse: Some(1),
             load: Load::Weapon,
             homing: None,
+            hunted: None,
         });
         game.drain_events();
         for _ in 0..5 {

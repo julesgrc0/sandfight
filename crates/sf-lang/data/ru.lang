@@ -1,3 +1,24 @@
+Brûler les deux cabanes
+Сожгите обе хижины
+
+Difficile
+Сложно
+
+Facile
+Легко
+
+Moyen
+Средне
+
+Percer le plafond à l'acide
+Прожгите потолок кислотой
+
+Plus de munitions
+Боеприпасы кончились
+
+Poser un mur pour monter
+Поставьте стену, чтобы подняться
+
 {0} : {1}
 {0}: {1}
 
@@ -108,6 +129,9 @@ Coup de circuit
 
 Cribler la cible
 Изрешетите цель
+
+Maintenir le tir pour cribler la cible
+Удерживайте огонь, чтобы изрешетить цель
 
 Envoyer la cible dans la lave
 Отправьте цель в лаву
@@ -2157,3 +2181,189 @@ Zoom avant
 
 Zut !
 Эх!
+
+Lance-grenades
+Гранатомет
+
+Grêle
+Град
+
+Toucher les trois cibles groupées
+Поразите три цели в группе
+
+Derrière la butte
+За холмом
+
+Arroser les cibles derrière la butte
+Накройте цели за холмом
+
+Averse dispersée
+Рассеянный ливень
+
+Abattre les trois cibles dispersées
+Уничтожьте три разбросанные цели
+
+Bâtiments
+Здания
+
+Tourelle
+Турель
+
+Pas la place
+Нет места
+
+La sentinelle
+Часовой
+
+Poser la tourelle à portée du marcheur
+Поставь турель рядом с путником
+
+Couvrir les deux marcheurs avec une tourelle
+Прикрой обоих путников одной турелью
+
+Détruire la tourelle ennemie sans tomber
+Уничтожь вражескую турель и выживи
+
+Véhicules
+Техника
+
+Niveau suivant
+Следующий уровень
+
+Sans contrainte
+Без ограничений
+
+1 munition
+1 выстрел
+
+{0} munitions
+Выстрелов: {0}
+
+Monter à bord
+Сядьте в машину
+
+Détruire la cible
+Уничтожьте цель
+
+Rouler jusqu'à la zone
+Доедьте до зоны
+
+Détruire les deux cibles
+Уничтожьте обе цели
+
+Voler jusqu'à la zone
+Долетите до зоны
+
+Passer le défilé
+Пролетите ущелье
+
+Cribler les deux cibles
+Изрешетите обе цели
+
+Se poser dans la zone
+Сядьте в зоне
+
+Conduire
+Вести
+
+Piloter
+Управлять
+
+Véhicule détruit
+Техника уничтожена
+
+1 tour
+1 ход
+
+{0} tours
+Ходов: {0}
+
+Plus de tours
+Ходы закончились
+
+Escalier
+Лестница
+
+Fort
+Форт
+
+Poser un escalier de bois
+Поставить деревянную лестницу
+
+Monter sur la corniche
+Подняться на выступ
+
+Poser un escalier au-dessus de la lave
+Поставить лестницу над лавой
+
+Enchaîner deux escaliers
+Соединить две лестницы
+
+Dresser un fort face à la tourelle
+Возвести форт против турели
+
+Dresser le fort
+Возвести форт
+
+Atteindre la cible cachée depuis le haut
+Поразить скрытую цель сверху
+
+Monter sur la butte et dresser le fort
+Подняться на холм и возвести форт
+
+Rejoindre l'instructeur sur les hauteurs
+Добраться до инструктора наверху
+
+L'escalier
+Лестница
+
+Le fort
+Форт
+
+Missile de défense
+Ракета ПВО
+
+La défense
+Оборона
+
+Arrêter la roquette avec la défense
+Остановите ракету обороной
+
+Arrêter la frappe aérienne
+Остановите авиаудар
+
+Survivre à la roquette et à la frappe
+Переживите ракету и авиаудар
+
+Tesla
+Башня Теслы
+
+La tesla
+Тесла
+
+Attirer le marcheur près de la tesla
+Заманить ходока к тесле
+
+Électrocuter la cible par l'eau
+Ударить цель током через воду
+
+Sortir de l'eau
+Выйти из воды
+
+Électrocuter la cible sans se mouiller
+Ударить цель током, не намокнув
+
+Soufflerie
+Ветродуй
+
+La soufflerie
+Ветродуй
+
+Toucher la cible hors de portée grâce au souffle
+Порази дальнюю цель с помощью ветра
+
+Franchir la fosse grâce au souffle
+Перепрыгни яму с помощью ветра
+
+Détourner la roquette
+Отклони ракету

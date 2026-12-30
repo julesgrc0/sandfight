@@ -1,14 +1,18 @@
 #[cfg(test)]
 use crate::bot::BotLevel;
+use crate::bot_buildings::enemy_building_value;
 use crate::bot_memory::TRACKED_PLAYERS;
 use crate::bot_planner::damage_score;
 use crate::bot_terrain::{Environment, Walk};
+use crate::bot_weapons::Blast;
 #[cfg(test)]
 use crate::brain::Brains;
 use crate::brain::Tuning;
+use crate::building::Building;
 use crate::explosion::{damage_units, falloff};
 use crate::game::Game;
 use crate::input::Buttons;
+use crate::projectile::Surroundings;
 use crate::trajectory::projectile_trajectory;
 use crate::tuning::{
     HELICOPTER_ACCELERATION, SHELL_DAMAGE, SHELL_KNOCKBACK, SHELL_RADIUS, TANK_AIM_MAX,
@@ -126,6 +130,7 @@ pub(crate) struct Gunnery {
     weights: Weights,
     units: Vec<Unit>,
     vehicles: Vec<Vehicle>,
+    buildings: Vec<Building>,
     wind: i32,
     gunner: u8,
     player: u8,
@@ -156,6 +161,7 @@ impl Gunnery {
             weights,
             units,
             vehicles: game.vehicles().to_vec(),
+            buildings: game.buildings().to_vec(),
             wind: game.wind(),
             gunner,
             player,
@@ -175,14 +181,12 @@ impl Gunnery {
             *mounted = tank.clone();
             mounted.driver = Some(self.gunner);
         }
-        let flight = projectile_trajectory(
-            terrain,
-            &self.units,
-            &vehicles,
-            self.wind,
-            shell(tank, self.gunner),
-            u32::MAX,
-        );
+        let around = Surroundings {
+            vehicles: &vehicles,
+            buildings: &self.buildings,
+            ..Surroundings::open(terrain, &self.units, self.wind)
+        };
+        let flight = projectile_trajectory(&around, shell(tank, self.gunner), u32::MAX);
         self.spent += flight.points.len() as u32;
         let landing = flight
             .points
@@ -206,6 +210,13 @@ impl Gunnery {
             SHELL_DAMAGE,
         )
         .map_or(0, |(_, dealt)| dealt);
+        let blast = Blast {
+            at: impact,
+            radius: SHELL_RADIUS,
+            damage: SHELL_DAMAGE,
+            knockback: SHELL_KNOCKBACK,
+        };
+        let razed = enemy_building_value(&self.buildings, &self.units, self.player, &[blast]);
         let score = damage_score(
             &self.units,
             &after,
@@ -213,7 +224,7 @@ impl Gunnery {
             &self.priorities,
             hull,
             self.weights,
-        );
+        ) + razed;
         (score, landing)
     }
 }

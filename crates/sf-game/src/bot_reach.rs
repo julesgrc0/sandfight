@@ -3,6 +3,7 @@ use crate::bot_terrain::{
     ESCAPE_MARGIN, Environment, MIN_DESTINATION_SPACING, Posture, Reach, Retreat, Threat,
     TimedBlast, Walk, distance,
 };
+use crate::building::Building;
 use crate::game::Game;
 use crate::objects::{Mine, SupplyCrate};
 use crate::unit::{Facing, Unit};
@@ -12,6 +13,7 @@ pub(crate) struct Scene {
     units: Vec<Unit>,
     mines: Vec<Mine>,
     crates: Vec<SupplyCrate>,
+    buildings: Vec<Building>,
     unit_hp: i32,
     lava_level: i32,
     flood: i32,
@@ -30,6 +32,7 @@ impl Scene {
             units: environment.units.to_vec(),
             mines: environment.mines.to_vec(),
             crates: environment.crates.to_vec(),
+            buildings: environment.buildings.to_vec(),
             unit_hp: environment.unit_hp,
             lava_level: environment.lava_level,
             flood: environment.flood,
@@ -48,6 +51,7 @@ impl Scene {
             units: &self.units,
             mines: &self.mines,
             crates: &self.crates,
+            buildings: &self.buildings,
             unit_hp: self.unit_hp,
             lava_level: self.lava_level,
             flood: self.flood,

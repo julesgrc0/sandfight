@@ -8,9 +8,9 @@ pub struct BubbleFace<'a> {
     pub alpha: f32,
 }
 
-pub(super) fn draw_girder_ring(
+pub(crate) fn draw_range_ring(
     d: &mut impl RaylibDraw,
-    center: IVec2,
+    (center, radius): (IVec2, i32),
     zoom: f32,
     to_screen: &impl Fn((i32, i32)) -> (i32, i32),
 ) {
@@ -19,7 +19,7 @@ pub(super) fn draw_girder_ring(
         a: RING_ALPHA,
         ..theme().text
     });
-    for cell in ring_cells(center) {
+    for cell in ring_cells(center, radius) {
         let at = to_screen((cell.x, cell.y));
         d.draw_rectangle(at.0, at.1, dot, dot, tint);
     }
@@ -130,6 +130,30 @@ impl BattleView {
             let halo = faded(theme().accent, beam.alpha * BEAM_HALO_ALPHA);
             draw_segment(d, from, to, BEAM_HALO_CELLS * zoom, color(halo));
             draw_segment(d, from, to, zoom, color(faded(theme().text, beam.alpha)));
+        }
+    }
+
+    pub(super) fn draw_air_trails(
+        &self,
+        d: &mut impl RaylibDraw,
+        effects: &Effects,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let edge = (zoom * AIR_EDGE_CELLS).max(1.0);
+        for trail in effects.air_trails() {
+            let [from, to] = [trail.from, trail.to].map(|at| screen_point(at, zoom, to_screen));
+            let haze = color(faded(theme().text, trail.alpha));
+            draw_segment(d, from, to, trail.width * zoom, haze);
+            let (dx, dy) = (to.x - from.x, to.y - from.y);
+            let length = dx.hypot(dy).max(1.0);
+            let reach = trail.width * zoom / 2.0;
+            let (side_x, side_y) = (-dy / length * reach, dx / length * reach);
+            let rim = color(faded(theme().text, trail.alpha * AIR_EDGE_GAIN));
+            for sign in [-1.0, 1.0] {
+                let shift = |at: Vector2| Vector2::new(at.x + side_x * sign, at.y + side_y * sign);
+                draw_segment(d, shift(from), shift(to), edge, rim);
+            }
         }
     }
 

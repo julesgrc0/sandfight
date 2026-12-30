@@ -98,7 +98,7 @@ sequenceDiagram
 
 ## Déroulé d'une partie
 
-`Game::step(&TickInput)` tourne à 60 ticks par seconde ; seule l'intention du joueur actif entre dans `TickInput`. `SAVE_VERSION` vaut 14.
+`Game::step(&TickInput)` tourne à 60 ticks par seconde ; seule l'intention du joueur actif entre dans `TickInput`. `SAVE_VERSION` vaut 15.
 
 ```mermaid
 stateDiagram-v2
@@ -203,9 +203,17 @@ flowchart LR
 
 ## Projectiles, explosions et clusters
 
-`WeaponKind` compte 29 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+`WeaponKind` compte 36 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
 
+- Lance-grenades (`Behavior::Launcher`) : un tir lâche six petites grenades dans la même image (`LAUNCHER_SALVO`, écarts d'angle et de vitesse) qui explosent au contact, sans vent ; la visée montre la trajectoire centrale.
 - Poutre : le tir lance une boule (`Load::Girder`) qui vole jusqu'à la cible sans collision ni vent puis déploie la barre depuis son centre en 8 tics, autour des unités, caisses et engins présents.
+- Bâtiments (`building/`, `Behavior::Build`) : la cible, à 60 cellules au plus, est le milieu du bas ; une boule (`Load::Kit`) y vole puis le bâtiment (11 x 12 pour la tourelle) apparaît et tombe d'une cellule toutes les 2 images. Une place occupée est refusée sans perdre la munition ; 8 bâtiments au plus. Il arrête balles et projectiles, subit explosions, coups et corrosion, et `resolved()` attend qu'il soit posé.
+- Escalier (`building/structure.rs`, `Behavior::Stairs`) : terrain de bois seulement. La cible, à 90 cellules au plus, est le pied ; une boule (`Load::Kit`) y vole puis 12 marches de 3 x 2 se déplient en 8 images dans le sens du regard, avec un poteau toutes les 4 marches. Mêmes cellules ouvertes que la poutre ; refusé si une unité, une caisse, un véhicule ou un bâtiment est sous les marches.
+- Fort (`Behavior::Fort`) : posé d'un coup autour d'une unité au sol, 27 x 22 en roche et bois, murs prolongés de 12 cellules au plus ; l'unité est portée 19 cellules plus haut. Refusé sans perte si la place d'arrivée n'est pas libre ou si l'emprise est occupée.
+- Tourelle : en Action et Retreat, un ennemi visible qui bouge à 110 cellules l'alerte 30 images ; elle tire alors sur l'ennemi visible le plus proche une balle de 2 PV toutes les 5 images, jusqu'à épuiser ses 80 balles. Les positions comparées avant et après les unités et les véhicules ne sont pas sauvegardées.
+- Missile de défense (`building/interceptor.rs`) : dans un rayon de 80, chaque gros projectile d'un autre camp (roquettes, grenades, bananes, frappe, napalm, bombe atomique, obus) coûte un de ses 5 missiles et reçoit `Projectile::hunted` ; 6 images plus tard il est retiré sans dégât ni trou, sauf s'il a touché avant ou si la défense est détruite. Il agit dans toutes les phases et disparaît après sa dernière interception.
+- Tesla (`building/tesla.rs`) : 9 x 20, 50 points de vie, 6 tours. En Action et Retreat, toutes les 15 images, chaque unité exposée d'un autre camp à 45 cellules ou moins et pas encore frappée ce tour perd 12 points et reste électrisée 120 images (`Unit::shocked_ticks`) : ni marche, ni saut, ni visée, ni tir, charge annulée, la gravité agit toujours ; la bulle protège. Si une unité non frappée touche de l'eau, un parcours en largeur des cellules d'eau reliées à celles du rayon (6000 au plus) frappe toutes les unités au contact, camp du propriétaire compris.
+- Soufflerie (`building/fan.rs`) : 12 x 14, 50 points de vie, 6 tours, sans dégât, tournée comme le tireur. La zone part de sa face, sur 70 colonnes, 10 cellules au-dessus et au-dessous de son centre, et s'arrête à la première colonne entièrement bloquée. Dans toutes les phases, `Surroundings` y ajoute 1/4 à `vel.x` de chaque projectile (sauf balles et boules de construction) et la prévision des bots passe par la même fonction ; une unité en l'air ou en parachute gagne 6/100 par image, sauf si la cellule voisine dans le sens du souffle est pleine. Les unités au sol, les caisses et les marcheurs ne bougent pas.
 - Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
 - Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.
 - Armes à cible à la manette : le stick déplace le réticule, Croix pose la cible (puis charge le missile), la croix directionnelle garde marche et visée.
@@ -304,10 +312,15 @@ flowchart LR
 
 ## Tutoriel
 
-Une mission par arme (`crates/sf-game/src/tutorial/`) et une leçon par élément ; données dans `weapons.rs` et `elements.rs`.
+Trois missions par sujet et une leçon par élément (`crates/sf-game/src/tutorial/`) ; données dans `missions/` (un fichier par catégorie d'armes, plus `vehicles.rs`) et dans `elements.rs`.
 
-- `Course` joue la mission : `Goal` (Destroy, Reach, AtLeast, See) puis `Won` ou `Lost` ; l'élève est le joueur 0, munitions infinies.
-- `Workshop` joue une leçon (le but doit tenir 20 pas) ; chaque mission a une solution jouée aux commandes dans les tests.
+- Sujet (`Subject`) : une arme ou un véhicule (Tank, Helicopter). Niveau (`Level`) : Facile, Moyen, Difficile, tous ouverts d'emblée. `Mission::of(sujet, niveau)` désigne la mission.
+- `Course` joue la mission : `Goal` (Destroy, Reach, AtLeast, See) puis `Won` ou `Lost` ; l'élève est le joueur 0.
+- Une mission fixe au besoin les munitions (sinon infinies), le vent, la durée du tour, un nombre de tours, et l'obligation de rester indemne.
+- Défaites : élève mort ou blessé, instructeur perdu, munitions épuisées une fois les effets du dernier tir finis (une mine posée ou la bulle levée font patienter), véhicule détruit, tours écoulés.
+- Véhicules : à pied, l'élève ne peut ni tirer ni changer d'arme ; le véhicule est le seul moyen de finir la mission.
+- Progression (réglages, `tutorial`) : `levels`, liste de couples sujet et niveau terminés, et `elements`, les leçons finies. L'ancienne liste `weapons` est relue comme des niveaux Facile ; une entrée inconnue est ignorée sans perdre le reste.
+- `Workshop` joue une leçon (le but doit tenir 20 pas) ; chaque mission a une solution jouée aux commandes dans les tests (`tests/suite/tutorial*.rs`).
 
 ## Bots
 
@@ -356,10 +369,11 @@ stateDiagram-v2
 - Un bloc Test lit un fait de la partie et choisit une de ses deux sorties ; un bloc Réglage multiplie un poids (état, danger, arme, caprice). Les faits sur les tirs n'existent qu'entre Plan et Choose, et les poids déjà consommés par la planification y sont refusés.
 - `BotState` (Collect, Reposition, etc.) qualifie un plan, pas une étape du diagramme. Conduire un engin est `BotTask::Pilot`, la pilule `PillStep`, et `TimeChoice` a son choisisseur.
 - Planificateur (`bot_planner.rs`) : chaque destination est simulée sur une copie ; `shot_is_safe` écarte les tirs contre son camp.
+- Bâtiments (`bot_buildings.rs`) : depuis la position de départ seulement, tourelle si un site permis voit un ennemi à portée, tesla si un ennemi est à moins de 45 cellules d'un site et aucune de ses unités ne trempe, missile de défense sous 50 points de vie, fort sous les yeux de deux ennemis. Un plan de bâtiment est retiré dès qu'un tir vaut autant ; il n'y en a pas si le camp en a déjà un de ce type, si l'arme figure parmi les derniers tirs ou après deux tours sans résultat. Escalier et soufflerie ne sont jamais planifiés, et Faible a toute la catégorie interdite. Un tir compte en plus un tiers des dégâts faits aux bâtiments ennemis.
 - Prévision (`bot_forecast.rs`) : tir et retraite joués sur une copie, par tranches ; un tir refusé est banni, 4 replanifications au plus.
 - Niveaux : Moyen et Fort ne creusent pas pour se cacher quand ils sont repérés, cèdent peu au caprice et préfèrent le cocktail de lave ; Moyen décote les tirs que sa propre erreur ferait manquer ; tous deux passent leur tour quand le feu va les achever. Faible n'a rien de cela.
 - Un changement de comportement écrit dans le code passe par un champ de `Tuning`, dont l'ancienne valeur est dans `crates/sf-game/tests/data/bots-reference.json` : les deux camps d'un duel partagent le même code.
-- Armes à part (`bot_worms.rs`), simulées avec les fonctions du jeu : la batte cherche la lave, l'acide, l'eau ou le bas de la carte, la mitraillette tire à courte portée en vue directe, la poutre abrite d'un tir ou franchit un trou, le missile guidé sert surtout quand la ligne droite est coupée. Grenade bénie, banane et napalm comptent leur grand rayon, leurs morceaux et leur feu.
+- Armes à part (`bot_worms.rs`), simulées avec les fonctions du jeu : la batte cherche la lave, l'acide, l'eau ou le bas de la carte, la mitraillette tire à courte portée en vue directe en gardant la détente tenue jusqu'au chargeur vide, la poutre abrite d'un tir ou franchit un trou, le missile guidé sert surtout quand la ligne droite est coupée. Grenade bénie, banane et napalm comptent leur grand rayon, leurs morceaux et leur feu.
 - Mouton : envisagé depuis la position de départ seulement (son parcours coûte cher) ; l'instant de l'explosion est choisi au lâcher, puis FEU est pressé une seule fois dès qu'aucune unité amie n'est à portée.
 - Engin ou tir : face à un engin, un tir d'une arme à munitions limitées perd `SCARCE_AMMO_VALUE` divisé par le stock restant ; arme illimitée et tir qui élimine ne perdent rien.
 - En Faible : ni mine, téléporteur, foreuse, grappin, pilule, bulle, poutre, mouton ni missile guidé, hors cas de secours.
@@ -388,7 +402,7 @@ sequenceDiagram
     H->>C: Resync si écart
 ```
 
-- `PROTOCOL_VERSION` vaut 18 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
+- `PROTOCOL_VERSION` vaut 19 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
 - Signalisation `sf-signal` : `--max-per-address` borne les connexions par adresse (64 par défaut, 0 pour désactiver, nécessaire derrière un proxy inverse qui masque les adresses).
 - Deux canaux : fiable (id 0, fragments de 16 000 octets, LZ4) pour salon et réparations ; rapide (id 1, sans ordre) pour le journal.
 - L'hôte reprend l'écriture si celui qui écrit est muet 2 s ou en retard de 900 ticks, et ne la rend pas avant 10 s ; un client sans nouvelle de l'hôte 15 s quitte.
@@ -520,7 +534,7 @@ stateDiagram-v2
 `sf-profile` enregistre où passe le temps dans les builds de débogage et avec la feature `profile` ; sinon `ENABLED` est faux et les appels sont vides.
 
 - Quatre mesures : portée, intervalle, compteur, marque ; les noms sont fermés dans `catalogue.rs`, une mesure neuve s'y ajoute d'abord.
-- `cargo xtask profile record` joue une partie de bots (`tools/sf-stress`, scénarios de `sf_game::stress`) ; la même graine rejoue la même partie.
+- `cargo xtask profile record` joue une partie de bots (`tools/sf-stress`, scénarios de `sf_game::stress`, dont `tout` pose aussi les quatre bâtiments actifs) ; la même graine rejoue la même partie.
 - Lecture : `report`, `frame`, `diff` (échoue si un poste ralentit de plus de 10 %), `view` (page HTML), `export` (Perfetto) ; F9 écrit la boîte noire.
 
 ## Applications mobiles

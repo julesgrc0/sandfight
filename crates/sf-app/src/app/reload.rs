@@ -81,7 +81,7 @@ impl App {
         self.join_name.push_str(&revival.join_name);
         match revival.play {
             Play::None => {}
-            Play::Mission(weapon) => self.start_mission(weapon),
+            Play::Mission(subject, level) => self.start_mission(subject, level),
             Play::Lesson(element) => self.start_lesson(element),
             Play::Build(build) => {
                 let settings = self.setup.settings.sanitized();

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use sf_assets::skin::{Canopy, Headgear, Outfit, Visor};
 use sf_assets::{FONT_CHARS, Team, chat_data};
-use sf_game::tutorial::{Defeat, LESSONS, Mission, Tip};
+use sf_game::tutorial::{Defeat, LESSONS, Level, Mission, Tip};
 use sf_game::{AimGuide, MapSize, TerrainMode, WeaponCategory, WeaponKind};
 use sf_lang::{Lang, set, tr};
 use sf_sim::Material;
@@ -24,7 +24,8 @@ use crate::screens::{DEV_ITEMS, menu_items, online_items, play_items};
 use crate::settings_screen::SETTINGS_TABS;
 use crate::setup::{LocalSetup, RULE_FIELDS, SetupField, SetupTab};
 use crate::time_view::BUTTON_LABELS;
-use crate::tutorial::defeat_text;
+use crate::tutorial::{VEHICLES, defeat_text, subjects, vehicle_name};
+use crate::ui::VEHICLES_TAB;
 
 const CATALOG: &str = include_str!("../../../sf-lang/data/en.lang");
 
@@ -294,9 +295,6 @@ fn every_game_table_is_in_the_catalogue() {
     let mut texts: Vec<&str> = Vec::new();
     for weapon in WeaponKind::ALL {
         texts.push(weapon.spec().name_fr);
-        let mission = Mission::of(weapon);
-        texts.push(mission.title);
-        texts.extend(mission.steps.iter().map(|step| step.text));
         for tip in [
             Tip::Move,
             Tip::Jump,
@@ -309,10 +307,22 @@ fn every_game_table_is_in_the_catalogue() {
             Tip::Reel,
             Tip::Release,
             Tip::Compare,
+            Tip::Board,
+            Tip::Drive,
+            Tip::Fly,
+            Tip::Leave,
         ] {
             texts.push(label(tip, weapon));
         }
     }
+    for subject in subjects() {
+        for level in Level::ALL {
+            let mission = Mission::of(subject, level);
+            texts.push(mission.title);
+            texts.extend(mission.steps.iter().map(|step| step.text));
+        }
+    }
+    texts.extend(Level::ALL.map(Level::name_fr));
     for lesson in &LESSONS {
         texts.extend([lesson.title, lesson.fact]);
         texts.extend(lesson.tasks.iter().map(|task| task.text));
@@ -390,9 +400,30 @@ fn every_screen_label_is_in_the_catalogue() {
             .map(|(_, label)| label),
     );
     texts.extend(DEV_ITEMS.map(|(_, label)| label));
-    texts.extend([Defeat::Dead, Defeat::Hurt, Defeat::Stuck].map(defeat_text));
+    texts.extend(
+        [
+            Defeat::Dead,
+            Defeat::Hurt,
+            Defeat::Stuck,
+            Defeat::Empty,
+            Defeat::OutOfTurns,
+            Defeat::Wrecked,
+        ]
+        .map(defeat_text),
+    );
     texts.extend(BUTTON_LABELS.iter().copied().filter(|text| worded(text)));
     texts.extend(["Futur 1", "Futur 2"]);
+    texts.extend(Level::ALL.map(Level::name_fr));
+    texts.extend(VEHICLES.map(vehicle_name));
+    texts.extend([
+        VEHICLES_TAB,
+        "Niveau suivant",
+        "Sans contrainte",
+        "1 munition",
+        "{0} munitions",
+        "1 tour",
+        "{0} tours",
+    ]);
     for material in Material::paintable() {
         let (title, fact) = tool_text(Tool::Paint(material));
         texts.extend([title, fact]);

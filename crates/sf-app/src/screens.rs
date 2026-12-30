@@ -1,7 +1,8 @@
 use crate::access::Access;
 use serde::{Deserialize, Serialize};
 use sf_assets::Icon;
-use sf_game::{Phase, WeaponKind};
+use sf_game::Phase;
+use sf_game::tutorial::{Level, Subject};
 use sf_sim::Material;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,8 +22,8 @@ pub enum Screen {
     RoundEnd,
     MatchEnd,
     Tutorial,
-    Mission(WeaponKind),
-    MissionEnd(WeaponKind),
+    Mission(Subject, Level),
+    MissionEnd(Subject, Level),
     Lesson(Material),
     LessonEnd(Material),
     Dev,
@@ -72,7 +73,7 @@ pub enum ScreenEvent {
     BuildDone,
     RoundOver,
     MatchOver,
-    StartMission(WeaponKind),
+    StartMission(Subject, Level),
     MissionOver,
     StartLesson(Material),
     LessonOver,
@@ -229,16 +230,20 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::Battle | Screen::RoundEnd, ScreenEvent::MatchOver) => Some(Screen::MatchEnd),
         (Screen::MatchEnd, ScreenEvent::Continue) => Some(Screen::Menu),
         (Screen::Tutorial, ScreenEvent::Back) => Some(Screen::PlayMenu),
-        (Screen::Tutorial | Screen::MissionEnd(_), ScreenEvent::StartMission(weapon)) => {
-            Some(Screen::Mission(*weapon))
+        (Screen::Tutorial | Screen::MissionEnd(..), ScreenEvent::StartMission(subject, level)) => {
+            Some(Screen::Mission(*subject, *level))
         }
-        (Screen::Paused(previous), ScreenEvent::StartMission(weapon))
-            if matches!(**previous, Screen::Mission(_)) =>
+        (Screen::Paused(previous), ScreenEvent::StartMission(subject, level))
+            if matches!(**previous, Screen::Mission(..)) =>
         {
-            Some(Screen::Mission(*weapon))
+            Some(Screen::Mission(*subject, *level))
         }
-        (Screen::Mission(weapon), ScreenEvent::MissionOver) => Some(Screen::MissionEnd(*weapon)),
-        (Screen::MissionEnd(_) | Screen::LessonEnd(_), ScreenEvent::Back) => Some(Screen::Tutorial),
+        (Screen::Mission(subject, level), ScreenEvent::MissionOver) => {
+            Some(Screen::MissionEnd(*subject, *level))
+        }
+        (Screen::MissionEnd(..) | Screen::LessonEnd(_), ScreenEvent::Back) => {
+            Some(Screen::Tutorial)
+        }
         (Screen::Tutorial | Screen::LessonEnd(_), ScreenEvent::StartLesson(element)) => {
             Some(Screen::Lesson(*element))
         }
@@ -248,13 +253,13 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
             Screen::Build
             | Screen::Battle
             | Screen::RoundEnd
-            | Screen::Mission(_)
+            | Screen::Mission(..)
             | Screen::Lesson(_),
             ScreenEvent::Pause,
         ) => Some(Screen::Paused(Box::new(current.clone()))),
         (Screen::Paused(previous), ScreenEvent::Resume) => Some((**previous).clone()),
         (Screen::Paused(previous), ScreenEvent::Abandon) => Some(match **previous {
-            Screen::Mission(_) | Screen::Lesson(_) => Screen::Tutorial,
+            Screen::Mission(..) | Screen::Lesson(_) => Screen::Tutorial,
             _ => Screen::Menu,
         }),
         _ => None,
@@ -546,21 +551,20 @@ mod tests {
 
     #[test]
     fn a_mission_starts_ends_and_returns_to_the_tutorial() {
-        let rocket = WeaponKind::Rocket;
-        let mine = WeaponKind::Mine;
-        let playing = Screen::Mission(rocket);
-        let ended = Screen::MissionEnd(rocket);
-        assert_eq!(
-            go(Screen::Tutorial, ScreenEvent::StartMission(rocket)),
-            Some(playing.clone())
-        );
+        use sf_game::WeaponKind;
+        let rocket = Subject::Weapon(WeaponKind::Rocket);
+        let mine = Subject::Weapon(WeaponKind::Mine);
+        let start = |subject| ScreenEvent::StartMission(subject, Level::Easy);
+        let playing = Screen::Mission(rocket, Level::Easy);
+        let ended = Screen::MissionEnd(rocket, Level::Easy);
+        assert_eq!(go(Screen::Tutorial, start(rocket)), Some(playing.clone()));
         assert_eq!(
             go(playing.clone(), ScreenEvent::MissionOver),
             Some(ended.clone())
         );
         assert_eq!(
-            go(ended.clone(), ScreenEvent::StartMission(mine)),
-            Some(Screen::Mission(mine))
+            go(ended.clone(), start(mine)),
+            Some(Screen::Mission(mine, Level::Easy))
         );
         assert_eq!(go(ended, ScreenEvent::Back), Some(Screen::Tutorial));
         assert_eq!(
@@ -573,13 +577,10 @@ mod tests {
             go(paused.clone(), ScreenEvent::Resume),
             Some(playing.clone())
         );
-        assert_eq!(
-            go(paused.clone(), ScreenEvent::StartMission(rocket)),
-            Some(playing)
-        );
+        assert_eq!(go(paused.clone(), start(rocket)), Some(playing));
         assert_eq!(go(paused, ScreenEvent::Abandon), Some(Screen::Tutorial));
         let battle = Screen::Paused(Box::new(Screen::Battle));
-        assert_eq!(go(battle, ScreenEvent::StartMission(rocket)), None);
+        assert_eq!(go(battle, start(rocket)), None);
     }
 
     #[test]

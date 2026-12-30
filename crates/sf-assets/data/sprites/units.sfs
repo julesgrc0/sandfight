@@ -384,3 +384,25 @@ kBBCCCCk
 kBCCCCDk
 kDDDDDDk
 kkk..kkk
+
+sprite unit_shocked 8 10 2
+..kkkk..
+.kwwwwk.
+.kwkkwk.
+.kkwwkk.
+kwwwwwwk
+wkkwwkkw
+wkwwwwkw
+kkkwwkkk
+.kwwwwk.
+.wk..kw.
+w.kkkk.w
+wkwwwwkw
+kwwkkwwk
+kkwwwwkk
+kkkwwkkk
+kwwwwwwk
+kkkwwkkk
+kkwwwwkk
+.kwkkwk.
+kw....wk

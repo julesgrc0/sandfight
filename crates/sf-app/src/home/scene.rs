@@ -2,11 +2,11 @@ use crate::home::Home;
 use crate::home::drop::{PARACHUTE_OPEN_CELLS, PLANE_HEIGHT, SupplyKind};
 use crate::home::people::{Doing, Mode, Person};
 use crate::reactions::{Emote, Mood};
-use crate::sprites::{UnitPose, unit_sprite};
+use crate::sprites::{ANIMATION_TICKS, UnitPose, timed_frame, unit_sprite};
 use sf_assets::look::Look as SpriteLook;
 use sf_assets::{Catalog, SpriteId};
 use sf_core::hash32;
-use sf_game::tuning::SEA_MARGIN;
+use sf_game::tuning::{SEA_MARGIN, TICKS_PER_SECOND};
 use sf_game::{CARGO_TOP, CRATE_SIZE, JET_TOP, Motion};
 use sf_sim::World;
 
@@ -54,6 +54,18 @@ pub struct Placed {
     pub x: i32,
     pub y: i32,
     pub mirrored: bool,
+    pub ticks: Option<u64>,
+}
+
+impl Placed {
+    pub fn shown_frame(&self, timing: &[u8], frames: usize) -> usize {
+        match self.ticks {
+            Some(ticks) if !timing.is_empty() => {
+                timed_frame(ticks, timing, frames, ANIMATION_TICKS)
+            }
+            _ => self.frame % frames.max(1),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +98,10 @@ impl SpriteSizes {
 
 fn frame_of(clock: f32, offset: f32, step: f32) -> usize {
     ((clock + offset).max(0.0) / step) as usize
+}
+
+fn ticks_of(clock: f32, step: f32) -> u64 {
+    (clock.max(0.0) * TICKS_PER_SECOND as f32 * (FRAME_SECONDS / step)).round() as u64
 }
 
 fn pose_of(person: &Person) -> UnitPose {
@@ -143,6 +159,7 @@ fn person_items(
         x: left,
         y: top,
         mirrored: person.dir < 0.0,
+        ticks: animated.then(|| ticks_of(clock, step)),
     });
     if !animated || pose.is_none() {
         return;
@@ -157,6 +174,7 @@ fn person_items(
             x: person.col() + side * HELD_REACH - held_width / 2,
             y: top + height - held_height - HELD_LIFT,
             mirrored: person.dir < 0.0,
+            ticks: None,
         });
     }
     if person.doing == Doing::Cheer {
@@ -176,6 +194,7 @@ fn person_items(
             x: corner.0,
             y: corner.1,
             mirrored: false,
+            ticks: None,
         });
         items.push(Placed {
             id: SpriteId::EmoteIcon,
@@ -184,6 +203,7 @@ fn person_items(
             x: corner.0 + ICON_INSET.0,
             y: corner.1 + ICON_INSET.1,
             mirrored: false,
+            ticks: None,
         });
     }
 }
@@ -211,6 +231,7 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
                 y: CARGO_TOP + PLANE_HEIGHT - crate_height
                     + (progress * crate_height as f32).round() as i32,
                 mirrored: false,
+                ticks: None,
             });
         }
         let id = if plane.bay_open() {
@@ -225,6 +246,7 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
             x: (plane.x - width as f32 / 2.0).round() as i32,
             y: CARGO_TOP,
             mirrored: plane.vx < 0.0,
+            ticks: Some(ticks_of(clock, FRAME_SECONDS)),
         });
     }
     if let Some(supply) = home.cargo.supply() {
@@ -237,6 +259,7 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
             x: supply.x + (CRATE_SIZE - width) / 2,
             y: supply.y.floor() as i32 + CRATE_SIZE - height,
             mirrored: false,
+            ticks: None,
         });
         let opened = supply.y - (CARGO_TOP + PLANE_HEIGHT) as f32 >= PARACHUTE_OPEN_CELLS;
         if !supply.grounded && opened {
@@ -248,6 +271,7 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
                 x: supply.x + (CRATE_SIZE - chute_width) / 2,
                 y: supply.y.floor() as i32 - chute_height,
                 mirrored: false,
+                ticks: None,
             });
         }
     }
@@ -260,6 +284,7 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
             x: (jet.x - width as f32 / 2.0).round() as i32,
             y: JET_TOP,
             mirrored: !jet.facing_right(),
+            ticks: Some(ticks_of(clock, FRAME_SECONDS)),
         });
     }
     for missile in home.raid.missiles() {
@@ -271,6 +296,7 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
             x: missile.x.floor() as i32 - width / 2,
             y: missile.y.floor() as i32 - height / 2,
             mirrored: false,
+            ticks: Some(ticks_of(clock, FRAME_SECONDS)),
         });
     }
 }
@@ -342,6 +368,7 @@ pub fn decor_items<'a>(home: &'a Home, plan: &'a DecorPlan) -> impl Iterator<Ite
             x: column - width / 2,
             y: row + 1 - height,
             mirrored: column % 2 == 0,
+            ticks: None,
         })
     })
 }
@@ -362,6 +389,7 @@ pub fn sun_item(
         x: view.0 + view.2 / SUN_DIVISOR.0 - width / 2,
         y: view.1 + view.3 / SUN_DIVISOR.1 - height / 2,
         mirrored: false,
+        ticks: None,
     })
 }
 
@@ -379,6 +407,33 @@ pub fn placements(home: &Home, animated: bool) -> Vec<Placed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn item(frame: usize, ticks: Option<u64>) -> Placed {
+        Placed {
+            id: SpriteId::PlaneJet,
+            frame,
+            team: 0,
+            x: 0,
+            y: 0,
+            mirrored: false,
+            ticks,
+        }
+    }
+
+    #[test]
+    fn durations_drive_the_home_animations_only_when_present() {
+        assert_eq!(item(5, Some(30)).shown_frame(&[], 3), 2);
+        assert_eq!(item(1, Some(19)).shown_frame(&[20, 4], 2), 0);
+        assert_eq!(item(1, Some(20)).shown_frame(&[20, 4], 2), 1);
+        assert_eq!(item(1, Some(24)).shown_frame(&[20, 4], 2), 0);
+        assert_eq!(item(1, None).shown_frame(&[20, 4], 2), 1);
+    }
+
+    #[test]
+    fn home_clocks_count_game_ticks_and_runners_go_twice_as_fast() {
+        assert_eq!(ticks_of(1.0, FRAME_SECONDS), 60);
+        assert_eq!(ticks_of(1.0, FRAME_SECONDS / 2.0), 120);
+    }
 
     #[test]
     fn decor_follows_the_look() {

@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 14] = [
+const SPRITE_FILES: [(&str, &str); 15] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -60,6 +60,10 @@ const SPRITE_FILES: [(&str, &str); 14] = [
     (
         "data/sprites/vehicles.sfs",
         include_str!("../data/sprites/vehicles.sfs"),
+    ),
+    (
+        "data/sprites/buildings.sfs",
+        include_str!("../data/sprites/buildings.sfs"),
     ),
 ];
 
@@ -121,6 +125,11 @@ pub enum SpriteId {
     WeaponNapalm,
     WeaponSheep,
     WeaponHomingMissile,
+    WeaponGrenadeLauncher,
+    WeaponTurret,
+    WeaponStairs,
+    WeaponFort,
+    WeaponInterceptor,
     CardRocket,
     CardGrenade,
     CardRifle,
@@ -150,6 +159,11 @@ pub enum SpriteId {
     CardNapalm,
     CardSheep,
     CardHomingMissile,
+    CardGrenadeLauncher,
+    CardTurret,
+    CardStairs,
+    CardFort,
+    CardInterceptor,
     ProjRocket,
     ProjMissile,
     ProjDynamiteLit,
@@ -247,6 +261,7 @@ pub enum SpriteId {
     ProjSheep,
     ProjHomingMissile,
     ProjGirder,
+    ProjGrenadeLauncher,
     ParachuteLarge,
     HeldRocket,
     HeldGrenade,
@@ -277,10 +292,26 @@ pub enum SpriteId {
     HeldNapalm,
     HeldSheep,
     HeldHomingMissile,
+    HeldGrenadeLauncher,
+    HeldTurret,
+    HeldStairs,
+    HeldFort,
+    HeldInterceptor,
+    BuildingTurret,
+    BuildingInterceptor,
+    WeaponTesla,
+    CardTesla,
+    HeldTesla,
+    BuildingTesla,
+    UnitShocked,
+    WeaponFan,
+    CardFan,
+    HeldFan,
+    BuildingFan,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 193] = [
+    pub const ALL: [SpriteId; 220] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -318,6 +349,11 @@ impl SpriteId {
         SpriteId::WeaponNapalm,
         SpriteId::WeaponSheep,
         SpriteId::WeaponHomingMissile,
+        SpriteId::WeaponGrenadeLauncher,
+        SpriteId::WeaponTurret,
+        SpriteId::WeaponStairs,
+        SpriteId::WeaponFort,
+        SpriteId::WeaponInterceptor,
         SpriteId::CardRocket,
         SpriteId::CardGrenade,
         SpriteId::CardRifle,
@@ -347,6 +383,11 @@ impl SpriteId {
         SpriteId::CardNapalm,
         SpriteId::CardSheep,
         SpriteId::CardHomingMissile,
+        SpriteId::CardGrenadeLauncher,
+        SpriteId::CardTurret,
+        SpriteId::CardStairs,
+        SpriteId::CardFort,
+        SpriteId::CardInterceptor,
         SpriteId::ProjRocket,
         SpriteId::ProjMissile,
         SpriteId::ProjDynamiteLit,
@@ -444,6 +485,7 @@ impl SpriteId {
         SpriteId::ProjSheep,
         SpriteId::ProjHomingMissile,
         SpriteId::ProjGirder,
+        SpriteId::ProjGrenadeLauncher,
         SpriteId::ParachuteLarge,
         SpriteId::HeldRocket,
         SpriteId::HeldGrenade,
@@ -474,6 +516,22 @@ impl SpriteId {
         SpriteId::HeldNapalm,
         SpriteId::HeldSheep,
         SpriteId::HeldHomingMissile,
+        SpriteId::HeldGrenadeLauncher,
+        SpriteId::HeldTurret,
+        SpriteId::HeldStairs,
+        SpriteId::HeldFort,
+        SpriteId::HeldInterceptor,
+        SpriteId::BuildingTurret,
+        SpriteId::BuildingInterceptor,
+        SpriteId::WeaponTesla,
+        SpriteId::CardTesla,
+        SpriteId::HeldTesla,
+        SpriteId::BuildingTesla,
+        SpriteId::UnitShocked,
+        SpriteId::WeaponFan,
+        SpriteId::CardFan,
+        SpriteId::HeldFan,
+        SpriteId::BuildingFan,
     ];
 
     pub fn density(self) -> i32 {
@@ -536,6 +594,11 @@ impl SpriteId {
             SpriteId::WeaponNapalm => "weapon_napalm",
             SpriteId::WeaponSheep => "weapon_sheep",
             SpriteId::WeaponHomingMissile => "weapon_homing_missile",
+            SpriteId::WeaponGrenadeLauncher => "weapon_grenade_launcher",
+            SpriteId::WeaponTurret => "weapon_turret",
+            SpriteId::WeaponStairs => "weapon_stairs",
+            SpriteId::WeaponFort => "weapon_fort",
+            SpriteId::WeaponInterceptor => "weapon_interceptor",
             SpriteId::CardRocket => "card_rocket",
             SpriteId::CardGrenade => "card_grenade",
             SpriteId::CardRifle => "card_rifle",
@@ -565,6 +628,11 @@ impl SpriteId {
             SpriteId::CardNapalm => "card_napalm",
             SpriteId::CardSheep => "card_sheep",
             SpriteId::CardHomingMissile => "card_homing_missile",
+            SpriteId::CardGrenadeLauncher => "card_grenade_launcher",
+            SpriteId::CardTurret => "card_turret",
+            SpriteId::CardStairs => "card_stairs",
+            SpriteId::CardFort => "card_fort",
+            SpriteId::CardInterceptor => "card_interceptor",
             SpriteId::ProjRocket => "proj_rocket",
             SpriteId::ProjMissile => "proj_missile",
             SpriteId::ProjDynamiteLit => "proj_dynamite_lit",
@@ -649,6 +717,7 @@ impl SpriteId {
             SpriteId::ProjSheep => "proj_sheep",
             SpriteId::ProjHomingMissile => "proj_homing_missile",
             SpriteId::ProjGirder => "proj_girder",
+            SpriteId::ProjGrenadeLauncher => "proj_grenade_launcher",
             SpriteId::ParachuteLarge => "parachute_large",
             SpriteId::HeldRocket => "held_rocket",
             SpriteId::HeldGrenade => "held_grenade",
@@ -679,6 +748,22 @@ impl SpriteId {
             SpriteId::HeldNapalm => "held_napalm",
             SpriteId::HeldSheep => "held_sheep",
             SpriteId::HeldHomingMissile => "held_homing_missile",
+            SpriteId::HeldGrenadeLauncher => "held_grenade_launcher",
+            SpriteId::HeldTurret => "held_turret",
+            SpriteId::HeldStairs => "held_stairs",
+            SpriteId::HeldFort => "held_fort",
+            SpriteId::HeldInterceptor => "held_interceptor",
+            SpriteId::BuildingTurret => "building_turret",
+            SpriteId::BuildingInterceptor => "building_interceptor",
+            SpriteId::WeaponTesla => "weapon_tesla",
+            SpriteId::CardTesla => "card_tesla",
+            SpriteId::HeldTesla => "held_tesla",
+            SpriteId::BuildingTesla => "building_tesla",
+            SpriteId::UnitShocked => "unit_shocked",
+            SpriteId::WeaponFan => "weapon_fan",
+            SpriteId::CardFan => "card_fan",
+            SpriteId::HeldFan => "held_fan",
+            SpriteId::BuildingFan => "building_fan",
         }
     }
 }
@@ -715,6 +800,10 @@ impl Catalog {
 
     pub fn sprite(&self, id: SpriteId) -> &SheetSprite {
         &self.sprites[id as usize]
+    }
+
+    pub fn timing(&self, id: SpriteId) -> &[u8] {
+        &self.sprite(id).timing
     }
 
     pub fn render(&self, id: SpriteId, frame: usize, team: Team) -> RgbaImage {

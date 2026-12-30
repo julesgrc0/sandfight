@@ -1,4 +1,6 @@
 use crate::anim::ease_out_cubic;
+use sf_core::IVec2;
+use sf_game::tuning::SHOCK_TICKS;
 use sf_game::{UNIT_HEIGHT, UNIT_WIDTH};
 
 pub const RING_SECONDS: f32 = 0.2;
@@ -11,8 +13,12 @@ pub const DAMAGE_MERGE_SECONDS: f32 = 0.6;
 pub const LARGE_DAMAGE: i32 = 40;
 pub const RECOIL_SECONDS: f32 = 0.25;
 pub const RECOIL_CELLS: f32 = 2.0;
+const LIVE_WATER_SECONDS: f32 = SHOCK_TICKS as f32 / 60.0;
 pub const WRECK_SHAKE: f32 = 6.0;
 const FLOATER_FADE_START: f32 = 0.6;
+const AIR_TRAIL_SECONDS: f32 = 0.5;
+const AIR_TRAIL_ALPHA: f32 = 0.35;
+const AIR_TRAIL_CELLS: (f32, f32) = (0.5, 1.5);
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
 const SHAKE_VERTICAL_HZ: f32 = 15.0;
 pub const BEAM_SECONDS: f32 = 0.4;
@@ -250,6 +256,28 @@ struct Ray {
 }
 
 #[derive(Clone, Copy)]
+struct Draft {
+    from: (f32, f32),
+    to: (f32, f32),
+    strength: f32,
+    age: f32,
+}
+
+impl Draft {
+    fn lifetime(&self) -> f32 {
+        AIR_TRAIL_SECONDS * self.strength
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AirTrail {
+    pub from: (f32, f32),
+    pub to: (f32, f32),
+    pub width: f32,
+    pub alpha: f32,
+}
+
+#[derive(Clone, Copy)]
 struct Burst {
     x: i32,
     y: i32,
@@ -304,12 +332,15 @@ pub struct Effects {
     shake_amplitude: f32,
     shake_age: f32,
     rays: Vec<Ray>,
+    drafts: Vec<Draft>,
     arrivals: Vec<Arrival>,
     flash_age: f32,
     rope_age: f32,
     shells: Vec<Shell>,
     pops: Vec<Pop>,
     recoils: Vec<Recoil>,
+    turret_aims: Vec<(u8, (i32, i32))>,
+    live_water: Vec<(Vec<IVec2>, f32)>,
 }
 
 impl Default for Effects {
@@ -326,12 +357,15 @@ impl Effects {
             shake_amplitude: 0.0,
             shake_age: SHAKE_SECONDS,
             rays: Vec::new(),
+            drafts: Vec::new(),
             arrivals: Vec::new(),
             flash_age: FLASH_SECONDS,
             rope_age: ROPE_THROW_SECONDS,
             shells: Vec::new(),
             pops: Vec::new(),
             recoils: Vec::new(),
+            turret_aims: Vec::new(),
+            live_water: Vec::new(),
         }
     }
 
@@ -369,6 +403,27 @@ impl Effects {
                 alpha: 1.0 - ray.age / BEAM_SECONDS,
             })
             .collect()
+    }
+
+    pub fn air_trail(&mut self, from: (f32, f32), to: (f32, f32), strength: f32) {
+        self.drafts.push(Draft {
+            from,
+            to,
+            strength,
+            age: 0.0,
+        });
+    }
+
+    pub fn air_trails(&self) -> impl Iterator<Item = AirTrail> + '_ {
+        self.drafts.iter().map(|draft| {
+            let spent = draft.age / draft.lifetime();
+            AirTrail {
+                from: draft.from,
+                to: draft.to,
+                width: AIR_TRAIL_CELLS.0 + (AIR_TRAIL_CELLS.1 - AIR_TRAIL_CELLS.0) * spent,
+                alpha: AIR_TRAIL_ALPHA * draft.strength * (1.0 - spent),
+            }
+        })
     }
 
     pub fn teleport(&mut self, unit: Option<u8>, x: i32, y: i32, animated: bool) {
@@ -431,6 +486,26 @@ impl Effects {
     pub fn recoil(&mut self, vehicle: u8) {
         self.recoils.retain(|recoil| recoil.vehicle != vehicle);
         self.recoils.push(Recoil { vehicle, age: 0.0 });
+    }
+
+    pub fn aim_turret(&mut self, id: u8, target: (i32, i32)) {
+        self.turret_aims.retain(|&(known, _)| known != id);
+        self.turret_aims.push((id, target));
+    }
+
+    pub fn turret_aim(&self, id: u8) -> Option<(i32, i32)> {
+        self.turret_aims
+            .iter()
+            .find(|&&(known, _)| known == id)
+            .map(|&(_, target)| target)
+    }
+
+    pub fn charge_water(&mut self, cells: &[IVec2]) {
+        self.live_water.push((cells.to_vec(), 0.0));
+    }
+
+    pub fn live_water(&self) -> impl Iterator<Item = &[IVec2]> {
+        self.live_water.iter().map(|(cells, _)| cells.as_slice())
     }
 
     pub fn recoil_of(&self, vehicle: u8) -> f32 {
@@ -568,6 +643,10 @@ impl Effects {
             ray.age += dt;
         }
         self.rays.retain(|ray| ray.age < BEAM_SECONDS);
+        for draft in &mut self.drafts {
+            draft.age += dt;
+        }
+        self.drafts.retain(|draft| draft.age < draft.lifetime());
         for arrival in &mut self.arrivals {
             arrival.age += dt;
         }
@@ -585,6 +664,10 @@ impl Effects {
             pop.age += dt;
         }
         self.pops.retain(|pop| pop.age < BUBBLE_POP_SECONDS);
+        for (_, age) in &mut self.live_water {
+            *age += dt;
+        }
+        self.live_water.retain(|&(_, age)| age < LIVE_WATER_SECONDS);
     }
 
     pub fn rings(&self) -> Vec<Ring> {
@@ -769,6 +852,39 @@ mod tests {
     }
 
     #[test]
+    fn an_air_trail_widens_fades_and_leaves() {
+        for rate in [30, 60, 144] {
+            let mut effects = Effects::new();
+            effects.air_trail((1.5, 2.5), (30.5, 40.5), 1.0);
+            let first = effects.air_trails().next().expect("trail");
+            assert_eq!((first.from, first.to), ((1.5, 2.5), (30.5, 40.5)));
+            assert_eq!((first.alpha, first.width), (0.35, 0.5));
+            let mut previous = first;
+            for _ in 0..4 {
+                run(&mut effects, 0.1, rate);
+                let now = effects.air_trails().next().expect("trail");
+                assert!(now.alpha < previous.alpha, "{rate}");
+                assert!(now.width > previous.width && now.width <= 1.5, "{rate}");
+                previous = now;
+            }
+            run(&mut effects, 0.15, rate);
+            assert_eq!(effects.air_trails().count(), 0, "{rate}");
+        }
+    }
+
+    #[test]
+    fn a_weak_air_trail_is_fainter_and_shorter() {
+        let mut effects = Effects::new();
+        effects.air_trail((0.0, 0.0), (10.0, 0.0), 0.4);
+        let trail = effects.air_trails().next().expect("trail");
+        assert!((trail.alpha - 0.14).abs() < 0.001);
+        run(&mut effects, 0.15, 60);
+        assert_eq!(effects.air_trails().count(), 1);
+        run(&mut effects, 0.1, 60);
+        assert_eq!(effects.air_trails().count(), 0);
+    }
+
+    #[test]
     fn the_beam_fades_out() {
         for rate in [30, 60, 144] {
             let mut effects = Effects::new();
@@ -842,6 +958,16 @@ mod tests {
         assert_eq!(effects.materialising(2), Some(1.0));
         run(&mut effects, 0.15, 60);
         assert_eq!(effects.materialising(2), None);
+    }
+
+    #[test]
+    fn electrified_water_sparks_for_as_long_as_a_shock() {
+        let mut effects = Effects::new();
+        effects.charge_water(&[IVec2 { x: 3, y: 4 }]);
+        effects.advance(LIVE_WATER_SECONDS - 0.1);
+        assert_eq!(effects.live_water().count(), 1);
+        effects.advance(0.2);
+        assert_eq!(effects.live_water().count(), 0);
     }
 
     #[test]

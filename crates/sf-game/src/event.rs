@@ -1,3 +1,4 @@
+use crate::building::BuildingKind;
 use crate::flyover::FlyoverKind;
 use crate::game::Phase;
 use crate::objects::CrateKind;
@@ -204,5 +205,57 @@ pub enum GameEvent {
         x: i32,
         y: i32,
         cells: u32,
+    },
+    ShotTraced {
+        from: IVec2,
+        to: IVec2,
+        weapon: WeaponKind,
+    },
+    BuildingPlaced {
+        id: u8,
+        x: i32,
+        y: i32,
+    },
+    BuildingFired {
+        id: u8,
+        from: IVec2,
+        to: IVec2,
+    },
+    BuildingDamaged {
+        id: u8,
+        amount: i32,
+    },
+    BuildingDestroyed {
+        x: i32,
+        y: i32,
+        kind: BuildingKind,
+    },
+    BuildingExpired {
+        x: i32,
+        y: i32,
+        kind: BuildingKind,
+    },
+    Intercepted {
+        x: i32,
+        y: i32,
+        building: u8,
+    },
+    BuildRefused {
+        unit: u8,
+    },
+    StairsUnfolded {
+        x: i32,
+        y: i32,
+    },
+    FortRaised {
+        unit: u8,
+    },
+    Electrified {
+        building: u8,
+        unit: u8,
+        through_water: bool,
+    },
+    WaterCharged {
+        cells: Vec<IVec2>,
     },
 }

@@ -1,4 +1,6 @@
-use super::mission::{Goal, Mission, Role, Signal, Spot, Step, Tip};
+use super::level::{Level, Subject};
+use super::mission::{Goal, Mission, Role, Salvo, Signal, Spot, Step, Tip};
+use crate::building::{Building, BuildingKind};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
@@ -6,6 +8,7 @@ use crate::objects::Mine;
 use crate::time_split::TimeStage;
 use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
+use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion};
 use crate::weapon::{Aiming, WeaponKind};
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
@@ -15,12 +18,17 @@ const COURSE_SEED: u64 = 1;
 const STAGE_SIDE: i32 = 24;
 const STAGE_SKY: i32 = 26;
 const STAGE_GROUND: i32 = 12;
+const EMPTY_QUIET_TICKS: u32 = 30;
+const EMPTY_SETTLE_TICKS: u32 = 600;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Defeat {
     Dead,
     Hurt,
     Stuck,
+    Empty,
+    OutOfTurns,
+    Wrecked,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -47,16 +55,20 @@ pub struct Mark {
 #[derive(Clone)]
 pub struct Course {
     mission: &'static Mission,
+    level: Level,
     game: Game,
     stage: IRect,
     step: usize,
     outcome: Option<Outcome>,
     ended_ticks: u32,
     heading: Buttons,
+    quiet: u32,
+    acting: bool,
+    turns_begun: u8,
 }
 
-fn standing(world: &World, spot: Spot) -> IVec2 {
-    let blocked = |y| world.rect_blocked(IRect::from_pos_size(spot.x, y, UNIT_WIDTH, UNIT_HEIGHT));
+fn standing(world: &World, spot: Spot, (width, height): (i32, i32)) -> IVec2 {
+    let blocked = |y| world.rect_blocked(IRect::from_pos_size(spot.x, y, width, height));
     let y = (spot.y..world.height())
         .find(|&y| blocked(y + 1))
         .unwrap_or(spot.y);
@@ -69,12 +81,13 @@ fn staged(mission: &Mission) -> Game {
     let players = mission.others.len() + 1;
     let hp = settings.unit_hp;
     let mut game = Game::with_spawns(settings, players, &world, COURSE_SEED, &[]);
-    let cast = std::iter::once((mission.start, hp))
+    let cast = std::iter::once((mission.start, mission.health.unwrap_or(hp)))
         .chain(mission.others.iter().map(|actor| (actor.spot, actor.hp)));
     game.units = cast
         .enumerate()
         .map(|(id, (spot, hp))| {
-            let mut unit = Unit::new(id as u8, id as u8, standing(&world, spot), hp);
+            let feet = standing(&world, spot, (UNIT_WIDTH, UNIT_HEIGHT));
+            let mut unit = Unit::new(id as u8, id as u8, feet, hp);
             unit.motion = Motion::Grounded;
             if spot.x > mission.start.x {
                 unit.facing = Facing::Left;
@@ -95,9 +108,33 @@ fn staged(mission: &Mission) -> Game {
             fuse: None,
         })
         .collect();
+    if let Some((kind, spot)) = mission.vehicle
+        && game
+            .spawn_vehicle(kind, standing(&world, spot, kind.size()))
+            .is_some()
+    {
+        for vehicle in &mut game.vehicles {
+            vehicle.motion = VehicleMotion::Grounded;
+        }
+    }
+    for &(kind, spot) in mission.buildings {
+        let top_left = standing(&world, spot, kind.size());
+        game.add_building(kind, 1, top_left, Facing::Left);
+    }
+    for building in &mut game.buildings {
+        building.grounded = true;
+    }
     game.last_player = Some(players as u8 - 1);
-    game.player_weapons[usize::from(PUPIL)] = mission.weapon;
+    game.player_weapons[usize::from(PUPIL)] = mission.weapon();
     game.start_turn();
+    for (index, actor) in mission.others.iter().enumerate() {
+        if let Role::Gunner(salvo) = actor.role {
+            let gunner = index + 1;
+            game.player_weapons[gunner] = salvo.weapon();
+            game.ammo[gunner][salvo.weapon().index()] = 1;
+        }
+    }
+    game.wind = mission.wind;
     game.enter_action();
     game
 }
@@ -108,6 +145,8 @@ fn stage_of(mission: &Mission, game: &Game) -> IRect {
         .units()
         .iter()
         .map(Unit::rect)
+        .chain(game.buildings().iter().map(Building::rect))
+        .chain(game.vehicles().iter().map(Vehicle::rect))
         .chain(goals)
         .chain(std::iter::once(mission.landmark))
         .fold(IRect::EMPTY, |whole, part| whole.union(&part));
@@ -121,22 +160,33 @@ fn stage_of(mission: &Mission, game: &Game) -> IRect {
 }
 
 impl Course {
-    pub fn new(weapon: WeaponKind) -> Course {
-        let mission = Mission::of(weapon);
+    pub fn new(subject: Subject, level: Level) -> Course {
+        Course::over(Mission::of(subject, level), level)
+    }
+
+    fn over(mission: &'static Mission, level: Level) -> Course {
         let game = staged(mission);
         Course {
             mission,
+            level,
+            quiet: 0,
             stage: stage_of(mission, &game),
             game,
             step: 0,
             outcome: None,
             ended_ticks: 0,
             heading: Buttons::empty(),
+            acting: true,
+            turns_begun: 1,
         }
     }
 
     pub fn mission(&self) -> &'static Mission {
         self.mission
+    }
+
+    pub fn level(&self) -> Level {
+        self.level
     }
 
     pub fn game(&self) -> &Game {
@@ -178,12 +228,36 @@ impl Course {
         let fresh = self.game.events[seen..].to_vec();
         self.pass_idle_turns();
         self.hand_back_the_weapon();
+        self.count_turns();
+        self.game.wind = self.mission.wind;
         self.game
             .events
             .retain(|event| !matches!(event, GameEvent::RoundOver { .. }));
         if self.outcome.is_none() {
             self.outcome = self.judge(&fresh);
         }
+    }
+
+    fn count_turns(&mut self) {
+        let acting = self.game.phase() == Phase::Action && self.game.active_player() == Some(PUPIL);
+        if acting && !self.acting {
+            self.turns_begun = self.turns_begun.saturating_add(1);
+        }
+        self.acting = acting;
+    }
+
+    pub fn turns_left(&self) -> Option<u8> {
+        self.mission
+            .turns
+            .map(|turns| (turns + 1).saturating_sub(self.turns_begun))
+    }
+
+    fn out_of_turns(&self) -> bool {
+        self.turns_left() == Some(0)
+    }
+
+    fn wrecked(&self) -> bool {
+        self.mission.vehicle.is_some() && self.game.vehicles().is_empty()
     }
 
     pub fn role(&self, player: u8) -> Option<Role> {
@@ -196,14 +270,16 @@ impl Course {
             return TickInput::default();
         };
         if player == PUPIL {
-            return human;
+            return self.allowed(human);
         }
-        let Some(Role::Walker { ticks }) = self.role(player) else {
-            return TickInput::default();
-        };
         if self.game.phase() != Phase::Action {
             return TickInput::default();
         }
+        let ticks = match self.role(player) {
+            Some(Role::Walker { ticks }) => ticks,
+            Some(Role::Gunner(salvo)) => return self.fire_salvo(salvo),
+            _ => return TickInput::default(),
+        };
         if self.game.phase_elapsed == 0 {
             self.heading = self.next_heading(player);
         }
@@ -217,6 +293,47 @@ impl Course {
             buttons: Buttons::empty(),
             commands: vec![Command::SkipTurn],
         }
+    }
+
+    fn fire_salvo(&self, salvo: Salvo) -> TickInput {
+        let elapsed = self.game.phase_elapsed;
+        let mut input = TickInput::default();
+        match salvo {
+            Salvo::Rocket { charge, .. } if (1..=charge).contains(&elapsed) => {
+                input.buttons = Buttons::FIRE;
+            }
+            Salvo::Strike if elapsed == 0 => {
+                input
+                    .commands
+                    .push(Command::SetTarget(self.pupil().center()));
+            }
+            Salvo::Strike if elapsed == 1 => input.buttons = Buttons::FIRE,
+            _ => {}
+        }
+        input
+    }
+
+    fn armed(&self, player: u8) -> bool {
+        let Some(Role::Gunner(salvo)) = self.role(player) else {
+            return false;
+        };
+        self.game.units[usize::from(player)].alive && self.game.ammo(player, salvo.weapon()) != 0
+    }
+
+    fn under_threat(&self) -> bool {
+        (1..=self.mission.others.len() as u8).any(|player| self.armed(player))
+    }
+
+    fn allowed(&self, mut human: TickInput) -> TickInput {
+        let on_foot = matches!(self.mission.subject, Subject::Vehicle(_))
+            && self.pupil().motion != Motion::Driving;
+        if on_foot {
+            human.buttons.remove(Buttons::FIRE);
+            human.commands.retain(|command| {
+                !matches!(command, Command::SelectWeapon(_) | Command::SetTarget(_))
+            });
+        }
+        human
     }
 
     fn next_heading(&self, player: u8) -> Buttons {
@@ -235,11 +352,19 @@ impl Course {
                 return;
             }
             let player = self.game.active_player().unwrap_or(PUPIL);
-            if player == PUPIL || matches!(self.role(player), Some(Role::Walker { .. })) {
+            let acts = matches!(self.role(player), Some(Role::Walker { .. })) || self.armed(player);
+            if player == PUPIL || acts {
+                self.take_aim(player);
                 self.game.enter_action();
                 return;
             }
             self.game.start_turn();
+        }
+    }
+
+    fn take_aim(&mut self, player: u8) {
+        if let Some(Role::Gunner(Salvo::Rocket { degrees, .. })) = self.role(player) {
+            self.game.units[usize::from(player)].aim_degrees = degrees;
         }
     }
 
@@ -251,7 +376,7 @@ impl Course {
             && game.rope.is_none()
             && !game.shot_fired;
         if ready && !armed {
-            game.select_weapon(self.mission.weapon, Buttons::empty());
+            game.select_weapon(self.mission.weapon(), Buttons::empty());
         }
     }
 
@@ -263,6 +388,9 @@ impl Course {
         let settled = self.game.time_split().is_none();
         if settled && !self.pupil().alive {
             return Some(Outcome::Lost(Defeat::Dead));
+        }
+        if self.wrecked() {
+            return Some(Outcome::Lost(Defeat::Wrecked));
         }
         let hurt = |event: &GameEvent| matches!(event, GameEvent::UnitDamaged { unit, .. } if *unit == PUPIL);
         if self.mission.unhurt && fresh.iter().any(hurt) {
@@ -278,7 +406,55 @@ impl Course {
             return Some(Outcome::Won);
         }
         let stuck = self.game.phase() == Phase::RoundOver || self.guide_lost();
-        (settled && stuck).then_some(Outcome::Lost(Defeat::Stuck))
+        if settled && stuck {
+            return Some(Outcome::Lost(Defeat::Stuck));
+        }
+        match self.mission.vehicle {
+            Some(_) => self
+                .out_of_turns()
+                .then_some(Outcome::Lost(Defeat::OutOfTurns)),
+            None => self.spent().then_some(Outcome::Lost(Defeat::Empty)),
+        }
+    }
+
+    fn striker(&self) -> crate::weapon::WeaponKind {
+        self.mission.also.unwrap_or(self.mission.weapon())
+    }
+
+    pub fn ammo_left(&self) -> Option<u8> {
+        (self.mission.ammo >= 0).then(|| self.game.ammo(PUPIL, self.striker()).max(0) as u8)
+    }
+
+    fn spent(&mut self) -> bool {
+        let needs_a_shot = self
+            .current()
+            .is_some_and(|step| step.goal == Goal::Destroy || step.tips.contains(&Tip::Fire));
+        let striker = self.striker();
+        let trap_armed = striker == WeaponKind::Mine && !self.game.mines().is_empty();
+        let guarded = striker == WeaponKind::Bubble && self.pupil().shielded;
+        let idle = needs_a_shot
+            && !trap_armed
+            && !guarded
+            && self.game.ammo(PUPIL, striker) == 0
+            && self.game.time_split().is_none()
+            && !self.game.in_motion()
+            && !self.game.salvo_under_way()
+            && !self.sentry_on_watch()
+            && !self.under_threat();
+        self.quiet = if idle { self.quiet + 1 } else { 0 };
+        let settled = self.game.world().is_settled() || self.quiet >= EMPTY_SETTLE_TICKS;
+        self.quiet >= EMPTY_QUIET_TICKS && settled
+    }
+
+    fn sentry_on_watch(&self) -> bool {
+        self.game.buildings().iter().any(|building| {
+            let armed = match building.kind {
+                BuildingKind::Turret => building.charges > 0,
+                BuildingKind::Tesla => building.turns_left > 0,
+                BuildingKind::Interceptor | BuildingKind::Fan => false,
+            };
+            building.owner == PUPIL && armed
+        })
     }
 
     fn guide_lost(&self) -> bool {
@@ -306,14 +482,31 @@ impl Course {
                 self.game.time_split().is_none() && self.targets().all(|unit| !unit.alive)
             }
             Goal::Reach(area) => {
-                let unit = self.pupil();
-                let center = unit.center();
-                matches!(unit.motion, Motion::Grounded | Motion::Drilling)
-                    && area.contains(center.x, center.y)
+                let afoot = matches!(self.pupil().motion, Motion::Grounded | Motion::Drilling);
+                let aboard = self.pupil().motion == Motion::Driving;
+                let arrived = if self.mission.vehicle.is_some() {
+                    aboard
+                } else {
+                    afoot
+                };
+                arrived && self.pupil_in(area)
+            }
+            Goal::See(Signal::Landed, Some(area)) => {
+                let parked = self
+                    .game
+                    .vehicle_of(PUPIL)
+                    .is_some_and(|vehicle| vehicle.motion == VehicleMotion::Grounded);
+                parked && self.pupil_in(area)
             }
             Goal::AtLeast(area, material, cells) => self.count(area, material) >= cells,
             Goal::See(signal, area) => fresh.iter().any(|event| seen(event, signal, area)),
+            Goal::Outlast => !self.under_threat() && !self.game.in_motion(),
         }
+    }
+
+    fn pupil_in(&self, area: IRect) -> bool {
+        let center = self.pupil().center();
+        area.contains(center.x, center.y)
     }
 
     fn count(&self, area: IRect, wanted: Material) -> u32 {
@@ -331,7 +524,7 @@ impl Course {
             Goal::AtLeast(area, material, cells) => {
                 Some((self.count(area, material).min(cells), cells))
             }
-            Goal::Reach(_) | Goal::See(..) => None,
+            Goal::Reach(_) | Goal::See(..) | Goal::Outlast => None,
         }
     }
 
@@ -351,19 +544,48 @@ impl Course {
         let spec = self.game.selected_weapon().spec();
         match (self.game.phase(), self.pupil().motion) {
             (Phase::TimeChoice, _) => tip == Tip::Compare,
+            (phase, Motion::Driving) => self.helps_aboard(phase, tip),
             (_, Motion::Drilling) => tip == Tip::Dig,
             (_, Motion::Roped) => matches!(tip, Tip::Swing | Tip::Reel | Tip::Release),
             (Phase::Retreat, _) => matches!(tip, Tip::Move | Tip::Jump),
             (Phase::Action, _) => match tip {
-                Tip::Move | Tip::Jump | Tip::Fire => true,
-                Tip::Aim => matches!(
-                    spec.aiming,
-                    Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
-                ),
+                Tip::Move | Tip::Jump => true,
+                Tip::Fire => self.mission.vehicle.is_none(),
+                Tip::Board => self.game.can_board(),
+                Tip::Aim => {
+                    self.mission.vehicle.is_none()
+                        && matches!(
+                            spec.aiming,
+                            Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
+                        )
+                }
                 Tip::Fuse => spec.uses_fuse,
                 Tip::Point => spec.aiming.needs_target(),
-                Tip::Dig | Tip::Swing | Tip::Reel | Tip::Release | Tip::Compare => false,
+                Tip::Dig
+                | Tip::Swing
+                | Tip::Reel
+                | Tip::Release
+                | Tip::Compare
+                | Tip::Drive
+                | Tip::Fly
+                | Tip::Leave => false,
             },
+            _ => false,
+        }
+    }
+
+    fn helps_aboard(&self, phase: Phase, tip: Tip) -> bool {
+        let Some(vehicle) = self.game.vehicle_of(PUPIL) else {
+            return false;
+        };
+        let tank = vehicle.kind == VehicleKind::Tank;
+        let manoeuvring = matches!(phase, Phase::Action | Phase::Retreat);
+        match tip {
+            Tip::Drive => tank && manoeuvring,
+            Tip::Fly => !tank && phase == Phase::Action,
+            Tip::Aim => tank && phase == Phase::Action,
+            Tip::Fire => phase == Phase::Action && (!tank || !self.game.shot_fired),
+            Tip::Leave => manoeuvring,
             _ => false,
         }
     }
@@ -374,6 +596,16 @@ impl Course {
         };
         let mark = |area, kind| vec![Mark { area, kind }];
         match step.goal {
+            Goal::See(Signal::Boarded, _) => self
+                .game
+                .vehicles()
+                .iter()
+                .map(|vehicle| Mark {
+                    area: vehicle.rect(),
+                    kind: MarkKind::Work,
+                })
+                .collect(),
+            Goal::See(Signal::Landed, Some(area)) => mark(area, MarkKind::Zone),
             Goal::Destroy | Goal::See(_, None) => self
                 .targets()
                 .filter(|unit| unit.alive)
@@ -383,6 +615,7 @@ impl Course {
                 })
                 .collect(),
             Goal::Reach(area) => mark(area, MarkKind::Zone),
+            Goal::Outlast => mark(self.mission.landmark, MarkKind::Zone),
             Goal::AtLeast(area, ..) | Goal::See(_, Some(area)) => mark(area, MarkKind::Work),
         }
     }
@@ -395,8 +628,44 @@ fn seen(event: &GameEvent, signal: Signal, area: Option<IRect>) -> bool {
         }
         (GameEvent::ShieldHit { unit }, Signal::ShieldHeld) => *unit == PUPIL,
         (GameEvent::TimePillTaken { .. }, Signal::PillTaken) => true,
+        (GameEvent::BuildingDestroyed { .. }, Signal::BuildingWrecked) => true,
         (GameEvent::TimeRewound { stage }, Signal::FirstFutureSeen) => *stage == TimeStage::Second,
         (GameEvent::TimeRewound { stage }, Signal::SecondFutureSeen) => *stage == TimeStage::Choice,
+        (GameEvent::VehicleEntered { unit, .. }, Signal::Boarded) => *unit == PUPIL,
+        (GameEvent::FlightEnded { .. }, Signal::Landed) => true,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mission_keeps_its_wind_and_turn_length_from_turn_to_turn() {
+        let rocket = Subject::Weapon(WeaponKind::Rocket);
+        let windy: &'static Mission = Box::leak(Box::new(Mission {
+            wind: 6,
+            seconds: 60,
+            ..*Mission::of(rocket, Level::Easy)
+        }));
+        let mut course = Course::over(windy, Level::Easy);
+        let mut turns = 0;
+        for _ in 0..3000 {
+            assert_eq!(course.game().wind(), 6);
+            let acting = course.game().phase() == Phase::Action;
+            let commands = if acting && course.game().phase_elapsed == 0 {
+                turns += 1;
+                vec![Command::SkipTurn]
+            } else {
+                Vec::new()
+            };
+            course.tick(TickInput {
+                buttons: Buttons::empty(),
+                commands,
+            });
+        }
+        assert!(turns > 1);
+        assert_eq!(course.game().settings().turn_seconds, 60);
     }
 }

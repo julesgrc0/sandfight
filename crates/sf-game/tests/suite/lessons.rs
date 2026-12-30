@@ -1,7 +1,7 @@
 use sf_core::IRect;
 use sf_game::WeaponKind;
 use sf_game::tutorial::{
-    Effect, LESSON_SIZE, LESSONS, Lesson, Mark, MarkKind, Mission, Task, Workshop,
+    Effect, LESSON_SIZE, LESSONS, Lesson, Level, Mark, MarkKind, Mission, Subject, Task, Workshop,
 };
 use sf_sim::Material::{self, Acid, Dirt, Gunpowder, Ice, Lava, Oil, Rock, Sand, Water, Wood};
 
@@ -131,7 +131,7 @@ fn every_paintable_element_has_its_lesson() {
     titles.extend(
         WeaponKind::ALL
             .iter()
-            .map(|&weapon| Mission::of(weapon).title),
+            .map(|&weapon| Mission::of(Subject::Weapon(weapon), Level::Easy).title),
     );
     let count = titles.len();
     titles.sort_unstable();

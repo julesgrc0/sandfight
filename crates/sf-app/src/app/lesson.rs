@@ -652,7 +652,7 @@ impl App {
         chosen.map(|action| {
             self.play_click();
             match action {
-                EndAction::Next => ScreenEvent::StartLesson(
+                EndAction::Next | EndAction::NextLevel => ScreenEvent::StartLesson(
                     self.settings.tutorial.next_lesson_after(lesson.element),
                 ),
                 EndAction::Replay => ScreenEvent::StartLesson(lesson.element),
@@ -676,6 +676,7 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
         };
         return PanelView {
             title,
+            status: "",
             objective,
             icon,
             emblem,
@@ -689,6 +690,7 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
     let described = lesson.workshop.lesson();
     PanelView {
         title: tr(described.title),
+        status: "",
         objective: shown_task(&lesson.workshop, false).map_or("", |task| tr(task.text)),
         icon: Icon::Crosshair,
         emblem: Emblem::Element(lesson.element),

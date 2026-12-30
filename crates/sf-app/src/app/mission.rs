@@ -8,10 +8,12 @@ use crate::mission_framing::{
 use crate::mission_layout::{ChipSize, EndCard, HintChip, MissionPanel, hint_chips};
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
-use crate::tutorial::{Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon};
+use crate::tutorial::{
+    Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon, mission_status,
+};
 use crate::tutorial_layout::TutorialTab;
 use crate::ui::PanelView;
-use sf_game::tutorial::{Course, Goal, Mark, Outcome, PUPIL};
+use sf_game::tutorial::{Course, Goal, Level, Mark, Outcome, PUPIL, Subject};
 use sf_game::{BotLevel, WeaponKind};
 use sf_lang::tr;
 
@@ -64,8 +66,9 @@ pub(super) struct CameraSigns {
 }
 
 pub(super) struct MissionFrame {
-    weapon: WeaponKind,
+    emblem: Emblem,
     title: &'static str,
+    status: String,
     objective: &'static str,
     icon: Icon,
     progress: Option<(u32, u32)>,
@@ -100,9 +103,9 @@ fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {
 }
 
 impl App {
-    pub(super) fn start_mission(&mut self, weapon: WeaponKind) {
+    pub(super) fn start_mission(&mut self, subject: Subject, level: Level) {
         self.key_names = read_layout(&self.rl);
-        let course = Box::new(Course::new(weapon));
+        let course = Box::new(Course::new(subject, level));
         let actors = 1..course.game().units().len() as u8;
         let seats = std::iter::once(Seat::Human)
             .chain(actors.clone().map(|_| Seat::Bot(BotLevel::Moyen)))
@@ -116,7 +119,10 @@ impl App {
             .collect();
         let settings = course.game().settings().clone();
         let source = MatchSource::Course(course);
-        self.tutorial_tab = Some(TutorialTab::Weapons(weapon.category()));
+        self.tutorial_tab = Some(match subject {
+            Subject::Weapon(weapon) => TutorialTab::Weapons(weapon.category()),
+            Subject::Vehicle(_) => TutorialTab::Vehicles,
+        });
         self.new_run(seats, skins, settings, None, Some(source), 0);
         let Some(mut run) = self.run.take() else {
             return;
@@ -160,11 +166,10 @@ impl App {
         let measure = |line: &str| self.ui.text_width(line, scale);
         let text = self.ui.text_metrics(scale, &measure);
         let framing = mission_framing(base, course, touch, &controls, &text);
-        let weapon = course.game().selected_weapon();
         let hints = course
             .tips()
             .into_iter()
-            .map(|tip| controls.hint(tip, weapon))
+            .map(|tip| controls.mission_hint(tip, course.game()))
             .collect();
         let empty = ViewRect {
             x: 0,
@@ -251,12 +256,13 @@ impl App {
                 audio.play(if won { Sfx::Victory } else { Sfx::Defeat });
             }
             if won {
-                self.settings.tutorial.finish(course.mission().weapon);
+                let subject = course.mission().subject;
+                self.settings.tutorial.finish(subject, course.level());
                 self.save_settings();
             }
         }
-        let over =
-            matches!(self.screen, Screen::Mission(_)) && course.ended_ticks() >= MISSION_OVER_TICKS;
+        let over = matches!(self.screen, Screen::Mission(..))
+            && course.ended_ticks() >= MISSION_OVER_TICKS;
         over.then_some(ScreenEvent::MissionOver)
     }
 
@@ -266,7 +272,7 @@ impl App {
         scene: &MissionScene,
         dt: f32,
     ) -> Option<MissionFrame> {
-        let ending = matches!(self.screen, Screen::MissionEnd(_));
+        let ending = matches!(self.screen, Screen::MissionEnd(..));
         let mission = run.mission.as_mut()?;
         let course = run.source.as_ref()?.course()?;
         let scale = scene.safe.scale;
@@ -297,15 +303,17 @@ impl App {
             .collect();
         let steps = course.mission().steps;
         let step = &steps[current_step(course)];
-        let weapon = course.mission().weapon;
+        let subject = course.mission().subject;
         let end = ending.then(|| course.outcome()).flatten().map(|outcome| {
             let metrics = MenuMetrics {
                 scale,
                 coarse: self.coarse,
             };
+            let progress = &self.settings.tutorial;
             let content = end_content(
                 outcome,
-                self.settings.tutorial.done(),
+                progress.levels_done(),
+                progress.next_level(subject, course.level()).is_some(),
                 course.mission().title,
             );
             (
@@ -315,8 +323,9 @@ impl App {
             )
         });
         Some(MissionFrame {
-            weapon,
+            emblem: Emblem::from(subject),
             title: tr(course.mission().title),
+            status: mission_status(course.level(), course.ammo_left(), course.turns_left()),
             objective: tr(step.text),
             icon: goal_icon(step),
             progress: course.progress(),
@@ -336,14 +345,22 @@ impl App {
 
     pub(super) fn follow_end_card(&mut self, run: &MatchRun, action: EndAction) -> ScreenEvent {
         self.play_click();
-        let weapon = run
+        let first = (Subject::Weapon(WeaponKind::Rocket), Level::Easy);
+        let (subject, level) = run
             .source
             .as_ref()
             .and_then(MatchSource::course)
-            .map_or(WeaponKind::Rocket, |course| course.mission().weapon);
+            .map_or(first, |course| (course.mission().subject, course.level()));
         match action {
-            EndAction::Next => ScreenEvent::StartMission(self.settings.tutorial.next_after(weapon)),
-            EndAction::Replay => ScreenEvent::StartMission(weapon),
+            EndAction::NextLevel => {
+                let next = self.settings.tutorial.next_level(subject, level);
+                ScreenEvent::StartMission(subject, next.unwrap_or(level))
+            }
+            EndAction::Next => {
+                let (next, step) = self.settings.tutorial.next_after(subject, level);
+                ScreenEvent::StartMission(next, step)
+            }
+            EndAction::Replay => ScreenEvent::StartMission(subject, level),
             EndAction::List | EndAction::Experiment => ScreenEvent::Back,
         }
     }
@@ -362,9 +379,10 @@ impl MissionFrame {
         }
         let view = PanelView {
             title: self.title,
+            status: &self.status,
             objective: self.objective,
             icon: self.icon,
-            emblem: Emblem::Weapon(self.weapon),
+            emblem: self.emblem,
             progress: self.progress,
             gauge: self.gauge,
             step: self.step,
@@ -384,12 +402,6 @@ impl MissionFrame {
         scale: i32,
     ) -> Option<EndAction> {
         let (card, content) = self.end.as_ref()?;
-        ui.draw_end_card(
-            d,
-            card,
-            content,
-            (Emblem::Weapon(self.weapon), battle),
-            scale,
-        )
+        ui.draw_end_card(d, card, content, (self.emblem, battle), scale)
     }
 }

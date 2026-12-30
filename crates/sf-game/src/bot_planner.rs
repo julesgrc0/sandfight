@@ -1,5 +1,6 @@
 use crate::arsenal::{fist_targets, rifle_ray, teleport_rect};
 use crate::bot::{AIM_STEP, BotLevel, BotState, MAX_SIM_TICKS, ShotPlan, TurnPlan};
+use crate::bot_buildings::{enemy_building_value, is_construction};
 use crate::bot_grapple::Search;
 use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
@@ -17,11 +18,11 @@ use crate::bot_worms::{NAPALM_BURN_REACH, NAPALM_BURN_VALUE, NAPALM_OWN_MARGIN, 
 use crate::brain::{Brains, Tuning};
 use crate::brain_graph::{Dial, Policy};
 use crate::explosion::damage_units;
-use crate::game::{Game, aim_direction, launch_projectile};
-use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
+use crate::game::{Game, aim_direction, launch_projectile, launcher_salvo};
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile_past};
 use crate::tuning::{
-    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED, CLONE_MAX_TICKS, PLACE_OFFSET,
-    airstrike_start_y,
+    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED, CLONE_MAX_TICKS, LAUNCHER_SALVO,
+    PLACE_OFFSET, airstrike_start_y,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, can_turn, step_unit_within};
 use crate::walker::clone_ticks;
@@ -77,7 +78,7 @@ const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const BOUNCING_MIDDLE_AIM: i32 = 40;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 27] = [
+const PLAN_ORDER: [WeaponKind; 34] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -105,6 +106,13 @@ const PLAN_ORDER: [WeaponKind; 27] = [
     WeaponKind::Napalm,
     WeaponKind::Sheep,
     WeaponKind::HomingMissile,
+    WeaponKind::GrenadeLauncher,
+    WeaponKind::Turret,
+    WeaponKind::Stairs,
+    WeaponKind::Fort,
+    WeaponKind::Interceptor,
+    WeaponKind::Tesla,
+    WeaponKind::Fan,
 ];
 
 struct Destination {
@@ -160,7 +168,28 @@ fn plan_of(
     }
 }
 
-pub(crate) type Banned = [[bool; 2]; WeaponKind::COUNT];
+#[derive(Copy, Clone)]
+pub(crate) struct Banned([[bool; 2]; WeaponKind::COUNT]);
+
+impl Default for Banned {
+    fn default() -> Banned {
+        Banned([[false; 2]; WeaponKind::COUNT])
+    }
+}
+
+impl std::ops::Deref for Banned {
+    type Target = [[bool; 2]; WeaponKind::COUNT];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Banned {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
 
 #[derive(Copy, Clone)]
 pub(crate) struct PlanOptions {
@@ -499,7 +528,10 @@ impl PlanJob {
             return;
         }
         self.next += 1;
-        let (shots, fallback) = planner.finish();
+        let (mut shots, fallback) = planner.finish();
+        if destination.reach.buttons.is_empty() {
+            shots.extend(planner.construction_shots(game, &self.options.recent));
+        }
         let planner = planner.draft;
         self.simulated_ticks += planner.simulated_ticks;
         destination.fallback = fallback;
@@ -563,6 +595,7 @@ impl PlanJob {
         for shot in shots {
             let penalty = match shot.weapon {
                 WeaponKind::Teleporter | WeaponKind::Drill | WeaponKind::Grapple => 0,
+                weapon if is_construction(weapon) => 0,
                 _ => travel_penalty,
             };
             let taste = if shot.score < tuning.kill_bonus {
@@ -642,7 +675,27 @@ impl PlanJob {
         self.tunnel.is_some() && self.jump.is_none() && !self.killing()
     }
 
+    fn drop_outshot_constructions(&mut self) {
+        let best = self
+            .plans
+            .iter()
+            .filter_map(|plan| plan.shot)
+            .filter(|shot| can_kill(shot.weapon) && !is_construction(shot.weapon))
+            .map(|shot| shot.score)
+            .max();
+        let Some(best) = best else {
+            return;
+        };
+        let outshot = |shot: &ShotPlan| is_construction(shot.weapon) && shot.score <= best;
+        self.plans
+            .retain(|plan| !plan.shot.as_ref().is_some_and(outshot));
+        for destination in &mut self.destinations {
+            destination.top = destination.top.filter(|shot| !outshot(shot));
+        }
+    }
+
     pub fn finish(mut self) -> Vec<TurnPlan> {
+        self.drop_outshot_constructions();
         let sheltering = self.shelters();
         if self.tunnels()
             && let Some(plan) = self.tunnel.take()
@@ -996,7 +1049,9 @@ impl Planner<'_> {
         }
         let usable: Vec<WeaponKind> = PLAN_ORDER
             .into_iter()
-            .filter(|&weapon| self.ammo[weapon.index()] != 0 && self.usable(weapon))
+            .filter(|&weapon| {
+                self.ammo[weapon.index()] != 0 && !is_construction(weapon) && self.usable(weapon)
+            })
             .collect();
         while let Some(&weapon) = usable.get(self.progress.weapon) {
             if self.paused() {
@@ -1031,9 +1086,10 @@ impl Planner<'_> {
 
     fn plan_weapon(&mut self, weapon: WeaponKind, standing: bool) -> bool {
         match weapon.behavior() {
-            Behavior::Explosive | Behavior::Bouncing | Behavior::Payload(_) => {
-                self.plan_power_weapon(weapon)
-            }
+            Behavior::Explosive
+            | Behavior::Bouncing
+            | Behavior::Payload(_)
+            | Behavior::Launcher => self.plan_power_weapon(weapon),
             Behavior::Hitscan => self.plan_rifle(weapon),
             Behavior::Beam => self.plan_xray(weapon),
             Behavior::Atomic => self.plan_atomic(weapon),
@@ -1073,7 +1129,7 @@ impl Planner<'_> {
         self.keep(plan);
     }
 
-    fn usable(&self, weapon: WeaponKind) -> bool {
+    pub(crate) fn usable(&self, weapon: WeaponKind) -> bool {
         if weapon == WeaponKind::AtomicBomb && self.opening {
             return false;
         }
@@ -1156,6 +1212,7 @@ impl Planner<'_> {
         let reserve = match weapon {
             WeaponKind::FragGrenade | WeaponKind::Banana => MAX_SIM_TICKS + SHARD_SIM_RESERVE,
             WeaponKind::Clone => CLONE_MAX_TICKS,
+            WeaponKind::GrenadeLauncher => MAX_SIM_TICKS * LAUNCHER_SALVO.len() as u32,
             _ => MAX_SIM_TICKS,
         };
         self.simulated_ticks + reserve <= self.weapon_limit
@@ -1286,11 +1343,15 @@ impl Planner<'_> {
         power_ticks: u32,
     ) {
         let unit = self.aimed(facing, aim_degrees);
-        let Some(impact) = self.fly(&unit, weapon, power_ticks) else {
+        let impacts = self.throw_impacts(&unit, weapon, power_ticks);
+        if impacts.is_empty() {
             return;
-        };
+        }
         let player = self.shooter.player;
-        let blasts = self.blasts_from(weapon, impact, |unit| unit.player != player);
+        let mut blasts = Vec::new();
+        for impact in impacts {
+            blasts.extend(self.blasts_from(weapon, impact, |unit| unit.player != player));
+        }
         let Some(score) = self.safe_score(weapon, &blasts) else {
             return;
         };
@@ -1340,10 +1401,25 @@ impl Planner<'_> {
         self.land(projectile)
     }
 
+    fn throw_impacts(&mut self, unit: &Unit, weapon: WeaponKind, power_ticks: u32) -> Vec<IVec2> {
+        if weapon.behavior() == Behavior::Launcher {
+            return launcher_salvo(unit, power_ticks)
+                .filter_map(|grenade| self.land(grenade))
+                .collect();
+        }
+        self.fly(unit, weapon, power_ticks).into_iter().collect()
+    }
+
     pub(crate) fn land(&mut self, mut projectile: Projectile) -> Option<IVec2> {
         for _ in 0..MAX_SIM_TICKS {
             self.simulated_ticks += 1;
-            match step_projectile(&mut projectile, self.env.world, &self.units, self.wind) {
+            match step_projectile_past(
+                &mut projectile,
+                self.env.world,
+                &self.units,
+                self.env.buildings,
+                self.wind,
+            ) {
                 ProjectileStep::Flying => {}
                 ProjectileStep::Impact(at) => return Some(at),
                 ProjectileStep::Lost => return None,
@@ -1440,12 +1516,14 @@ impl Planner<'_> {
             return None;
         }
         let outcome = self.assess(&self.blasted(blasts));
+        let razed =
+            enemy_building_value(self.env.buildings, &self.units, self.shooter.player, blasts);
         let burnt = if weapon.behavior() == Behavior::Napalm {
             self.burn_value(blasts)
         } else {
             0
         };
-        Self::is_harmless_to_own(&outcome).then_some(outcome.score + burnt)
+        Self::is_harmless_to_own(&outcome).then_some(outcome.score + burnt + razed)
     }
 
     fn burn_value(&self, blasts: &[Blast]) -> i32 {
@@ -1573,6 +1651,7 @@ impl Planner<'_> {
                 fuse: None,
                 load: Load::Weapon,
                 homing: None,
+                hunted: None,
             };
             if let Some(at) = self.land(falling) {
                 blasts.push(Blast::of(weapon, at));
@@ -1874,11 +1953,16 @@ impl Planner<'_> {
     fn blasts_of(&mut self, plan: &ShotPlan) -> Vec<Blast> {
         let unit = self.aimed(plan.facing, plan.aim_degrees);
         match plan.weapon.behavior() {
-            Behavior::Explosive | Behavior::Bouncing | Behavior::Payload(_) => {
-                match self.fly(&unit, plan.weapon, plan.power_ticks) {
-                    Some(impact) => self.blasts_from(plan.weapon, impact, |_| true),
-                    None => Vec::new(),
+            Behavior::Explosive
+            | Behavior::Bouncing
+            | Behavior::Payload(_)
+            | Behavior::Launcher => {
+                let impacts = self.throw_impacts(&unit, plan.weapon, plan.power_ticks);
+                let mut blasts = Vec::new();
+                for impact in impacts {
+                    blasts.extend(self.blasts_from(plan.weapon, impact, |_| true));
                 }
+                blasts
             }
             Behavior::Hitscan => rifle_ray(
                 self.env.world,

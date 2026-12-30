@@ -204,6 +204,7 @@ pub(crate) fn category_icon(category: WeaponCategory) -> Icon {
         WeaponCategory::Materials => Icon::Wind,
         WeaponCategory::Support => Icon::Users,
         WeaponCategory::Tools => Icon::Settings,
+        WeaponCategory::Buildings => Icon::Home,
     }
 }
 
@@ -297,7 +298,8 @@ mod tests {
                 Icon::Alert,
                 Icon::Wind,
                 Icon::Users,
-                Icon::Settings
+                Icon::Settings,
+                Icon::Home
             ]
         );
     }

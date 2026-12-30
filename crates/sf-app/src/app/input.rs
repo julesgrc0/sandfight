@@ -12,6 +12,8 @@ pub(super) fn read_input(rl: &RaylibHandle) -> FrameInput {
         right_down: rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_RIGHT),
         right_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_RIGHT),
         right_released: rl.is_mouse_button_released(MouseButton::MOUSE_BUTTON_RIGHT),
+        middle_down: rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_MIDDLE),
+        middle_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_MIDDLE),
         pressed: ALL_KEYS
             .iter()
             .copied()
@@ -55,7 +57,7 @@ impl App {
             state = PadState::default();
         }
         let asking = self.link_question.is_some();
-        let battle = matches!(self.screen, Screen::Battle | Screen::Mission(_)) && !asking;
+        let battle = matches!(self.screen, Screen::Battle | Screen::Mission(..)) && !asking;
         let build = matches!(self.screen, Screen::Build | Screen::Lesson(_)) && !asking;
         let menu_open = battle
             && self
@@ -73,7 +75,7 @@ impl App {
                 | Screen::PlayMenu
                 | Screen::OnlineMenu
                 | Screen::Tutorial
-                | Screen::MissionEnd(_)
+                | Screen::MissionEnd(..)
                 | Screen::LessonEnd(_)
                 | Screen::Dev
                 | Screen::DevSprites

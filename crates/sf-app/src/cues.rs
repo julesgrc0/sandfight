@@ -1,8 +1,10 @@
 use crate::setup::Seat;
 use sf_assets::Sfx;
 use sf_core::IVec2;
+use sf_game::tuning::BURST_INTERVAL_TICKS;
 use sf_game::{
-    FlyoverKind, Game, GameEvent, Phase, Vehicle, VehicleKind, VehicleMotion, WeaponKind,
+    BuildingKind, FlyoverKind, Game, GameEvent, Phase, Vehicle, VehicleKind, VehicleMotion,
+    WeaponKind,
 };
 
 pub const LARGE_EXPLOSION_RADIUS: i32 = 14;
@@ -11,6 +13,7 @@ const TICKS_PER_SECOND: u32 = 60;
 const ENGINE_TICKS: u64 = 12;
 const ROLLING_TICKS: u64 = 6;
 const ROTOR_TICKS: u64 = 15;
+const GUST_TICKS: u64 = 45;
 
 pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
@@ -25,6 +28,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             WeaponKind::Rocket | WeaponKind::HomingMissile => Some(Sfx::RocketLaunch),
             WeaponKind::Bat => Some(Sfx::BatSwing),
             WeaponKind::MachineGun => Some(Sfx::MachineGun),
+            WeaponKind::GrenadeLauncher => Some(Sfx::GrenadeLauncher),
             WeaponKind::Napalm => Some(Sfx::Napalm),
             _ => Some(Sfx::Shoot),
         },
@@ -49,7 +53,16 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::AtomicImpact { .. } => Some(Sfx::AtomicBlast),
         GameEvent::Fragmented { .. } => Some(Sfx::FragBurst),
         GameEvent::Blessing { .. } => Some(Sfx::Blessing),
-        GameEvent::GirderUnfolded { .. } => Some(Sfx::Girder),
+        GameEvent::GirderUnfolded { .. }
+        | GameEvent::StairsUnfolded { .. }
+        | GameEvent::BuildingPlaced { .. }
+        | GameEvent::FortRaised { .. } => Some(Sfx::Girder),
+        GameEvent::BuildingFired { .. } => Some(Sfx::MachineGun),
+        GameEvent::Intercepted { .. } => Some(Sfx::ExplosionSmall),
+        GameEvent::Electrified { .. } => Some(Sfx::Electric),
+        GameEvent::BuildingDamaged { .. } => Some(Sfx::GrenadeBounce),
+        GameEvent::BuildingDestroyed { .. } => Some(Sfx::Wreck),
+        GameEvent::BuildingExpired { .. } => Some(Sfx::Land),
         GameEvent::UnitDamaged { .. } => Some(Sfx::Hurt),
         GameEvent::UnitDied { .. } => Some(Sfx::Death),
         GameEvent::UnitJumped { .. } => Some(Sfx::Jump),
@@ -110,6 +123,7 @@ pub struct VehicleHum {
     rolling_until: u64,
     engine_at: u64,
     rotor_at: u64,
+    gust_at: u64,
 }
 
 fn beat(next: &mut u64, tick: u64, period: u64) -> bool {
@@ -149,6 +163,26 @@ impl VehicleHum {
         if airborne && beat(&mut self.rotor_at, tick, ROTOR_TICKS) {
             cues.push(Sfx::Rotor);
         }
+        let blowing = game
+            .buildings()
+            .iter()
+            .any(|building| building.kind == BuildingKind::Fan);
+        if blowing && beat(&mut self.gust_at, tick, GUST_TICKS) {
+            cues.push(Sfx::Gust);
+        }
+        cues
+    }
+}
+
+#[derive(Default)]
+pub struct GunRattle {
+    next: u64,
+}
+
+impl GunRattle {
+    pub fn spaced(&mut self, mut cues: Vec<Sfx>, tick: u64) -> Vec<Sfx> {
+        let period = u64::from(BURST_INTERVAL_TICKS);
+        cues.retain(|&cue| cue != Sfx::MachineGun || beat(&mut self.next, tick, period));
         cues
     }
 }
@@ -336,6 +370,18 @@ mod tests {
     fn other_events_are_silent() {
         assert_eq!(cue_for(&GameEvent::PhaseChanged(Phase::Action)), None);
         assert_eq!(cue_for(&GameEvent::ProjectileLost), None);
+    }
+
+    #[test]
+    fn a_gun_is_heard_at_most_once_every_four_ticks() {
+        let mut rattle = GunRattle::default();
+        let shot = || vec![Sfx::MachineGun, Sfx::ExplosionSmall];
+        let heard: Vec<u64> = (100..112)
+            .filter(|&tick| rattle.spaced(shot(), tick).contains(&Sfx::MachineGun))
+            .collect();
+        assert_eq!(heard, [100, 104, 108]);
+        assert_eq!(rattle.spaced(shot(), 109), [Sfx::ExplosionSmall]);
+        assert_eq!(rattle.spaced(shot(), 20), shot());
     }
 
     #[test]

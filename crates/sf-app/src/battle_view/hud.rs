@@ -1,5 +1,5 @@
 use super::*;
-use crate::hud::{weapon_card_icon, weapon_card_text};
+use crate::hud::{clip_label, weapon_card_icon, weapon_card_text};
 use sf_lang::tr;
 
 pub(super) struct Overhead {
@@ -237,6 +237,15 @@ impl BattleView {
             scale,
             colors.text_dim,
         );
+        if let Some(clip) = clip_label(weapon, game.shots_left()) {
+            ui.draw_text(
+                d,
+                clip.as_str(),
+                (text_x, card.y + 2 * ui.text_size(scale)),
+                scale,
+                colors.accent,
+            );
+        }
         if asks_for_target(game) {
             ui.draw_text(
                 d,

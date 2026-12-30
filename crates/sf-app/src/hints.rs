@@ -110,6 +110,9 @@ fn actions(tip: Tip) -> &'static [Action] {
         Tip::Dig => &[Action::Left, Action::Right, Action::AimUp, Action::AimDown],
         Tip::Compare => &[Action::Left, Action::Right, Action::Fire],
         Tip::Point => &[],
+        Tip::Board | Tip::Leave => &[Action::Backflip],
+        Tip::Drive => &[Action::Left, Action::Right],
+        Tip::Fly => &[Action::Left, Action::Right, Action::AimUp, Action::AimDown],
     }
 }
 
@@ -143,6 +146,10 @@ pub fn label(tip: Tip, weapon: WeaponKind) -> &'static str {
         Tip::Reel => "Monter, descendre",
         Tip::Release => "Lâcher la corde",
         Tip::Compare => "Choisir un futur",
+        Tip::Board => Hatch::Board.label(),
+        Tip::Drive => "Conduire",
+        Tip::Fly => "Piloter",
+        Tip::Leave => Hatch::Leave.label(),
     }
 }
 
@@ -212,6 +219,17 @@ impl Controls<'_> {
         Hint {
             caps: self.caps(tip),
             label: tr(label(tip, weapon)),
+        }
+    }
+
+    pub fn mission_hint(&self, tip: Tip, game: &Game) -> Hint {
+        let vehicle = game.active_unit().and_then(|unit| game.vehicle_of(unit));
+        match vehicle {
+            Some(vehicle) if tip == Tip::Leave && vehicle.motion == VehicleMotion::Flying => {
+                self.hatch(Hatch::Land)
+            }
+            Some(_) => self.hint(tip, WeaponKind::Rifle),
+            None => self.hint(tip, game.selected_weapon()),
         }
     }
 
@@ -312,7 +330,7 @@ mod tests {
         .hint(tip, weapon)
     }
 
-    const TIPS: [Tip; 11] = [
+    const TIPS: [Tip; 15] = [
         Tip::Move,
         Tip::Jump,
         Tip::Aim,
@@ -324,6 +342,10 @@ mod tests {
         Tip::Reel,
         Tip::Release,
         Tip::Compare,
+        Tip::Board,
+        Tip::Drive,
+        Tip::Fly,
+        Tip::Leave,
     ];
 
     #[test]
@@ -337,6 +359,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_pilot_is_told_to_land_and_to_shoot_at_once() {
+        let mut game = game_in_action();
+        park_beside_active(&mut game, VehicleKind::Helicopter);
+        let controls = Controls {
+            device: Device::Keyboard,
+            keys: &Bindings::default(),
+            names: &KeyNames::default(),
+            pad: &PadBindings::default(),
+        };
+        assert_eq!(controls.mission_hint(Tip::Board, &game).label, "Monter");
+        press(&mut game, Buttons::BACKFLIP);
+        assert_eq!(controls.mission_hint(Tip::Leave, &game).label, "Se poser");
+        assert_eq!(controls.mission_hint(Tip::Fire, &game).label, "Tirer");
     }
 
     #[test]

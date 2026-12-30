@@ -1,3 +1,4 @@
+use crate::building::BuildingKind;
 use serde::{Deserialize, Serialize};
 use sf_core::Fx;
 use sf_sim::Material;
@@ -33,6 +34,13 @@ pub enum WeaponKind {
     Napalm,
     Sheep,
     HomingMissile,
+    GrenadeLauncher,
+    Turret,
+    Stairs,
+    Fort,
+    Interceptor,
+    Tesla,
+    Fan,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -42,15 +50,17 @@ pub enum WeaponCategory {
     Materials,
     Support,
     Tools,
+    Buildings,
 }
 
 impl WeaponCategory {
-    pub const ALL: [WeaponCategory; 5] = [
+    pub const ALL: [WeaponCategory; 6] = [
         WeaponCategory::Shots,
         WeaponCategory::Explosives,
         WeaponCategory::Materials,
         WeaponCategory::Support,
         WeaponCategory::Tools,
+        WeaponCategory::Buildings,
     ];
 
     pub fn name_fr(self) -> &'static str {
@@ -60,6 +70,7 @@ impl WeaponCategory {
             WeaponCategory::Materials => "Matières",
             WeaponCategory::Support => "Renforts",
             WeaponCategory::Tools => "Outils",
+            WeaponCategory::Buildings => "Bâtiments",
         }
     }
 
@@ -70,6 +81,7 @@ impl WeaponCategory {
                 W::Rocket,
                 W::Rifle,
                 W::MachineGun,
+                W::GrenadeLauncher,
                 W::HomingMissile,
                 W::XRay,
             ],
@@ -105,6 +117,14 @@ impl WeaponCategory {
                 W::Teleporter,
                 W::TimePill,
             ],
+            WeaponCategory::Buildings => &[
+                W::Turret,
+                W::Stairs,
+                W::Fort,
+                W::Interceptor,
+                W::Tesla,
+                W::Fan,
+            ],
         }
     }
 }
@@ -134,6 +154,10 @@ pub enum Behavior {
     Napalm,
     Sheep,
     Homing,
+    Launcher,
+    Build(BuildingKind),
+    Stairs,
+    Fort,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -397,9 +421,9 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         "Mitraillette",
         Aiming::Angle,
         false,
-        1,
+        40,
         3,
-        (1, 6, Fx::HALF),
+        (1, 2, Fx::from_ratio(1, 4)),
         false,
     ),
     spec(
@@ -456,11 +480,66 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (10, 45, Fx::from_ratio(5, 2)),
         false,
     ),
+    spec(
+        "Lance-grenades",
+        Aiming::AngleAndPower,
+        false,
+        1,
+        2,
+        (5, 14, Fx::ONE),
+        true,
+    ),
+    spec(
+        "Tourelle",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (0, 2, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Escalier",
+        Aiming::Target,
+        false,
+        1,
+        2,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
+    spec("Fort", Aiming::None, false, 1, 1, (0, 0, Fx::ZERO), false),
+    spec(
+        "Missile de défense",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Tesla",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Soufflerie",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 29;
-    pub const ALL: [WeaponKind; 29] = [
+    pub const COUNT: usize = 36;
+    pub const ALL: [WeaponKind; 36] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -490,6 +569,13 @@ impl WeaponKind {
         WeaponKind::Napalm,
         WeaponKind::Sheep,
         WeaponKind::HomingMissile,
+        WeaponKind::GrenadeLauncher,
+        WeaponKind::Turret,
+        WeaponKind::Stairs,
+        WeaponKind::Fort,
+        WeaponKind::Interceptor,
+        WeaponKind::Tesla,
+        WeaponKind::Fan,
     ];
 
     pub fn index(self) -> usize {
@@ -506,6 +592,7 @@ impl WeaponKind {
             | WeaponKind::Rifle
             | WeaponKind::MachineGun
             | WeaponKind::HomingMissile
+            | WeaponKind::GrenadeLauncher
             | WeaponKind::XRay => WeaponCategory::Shots,
             WeaponKind::Grenade
             | WeaponKind::FragGrenade
@@ -531,6 +618,12 @@ impl WeaponKind {
             | WeaponKind::Grapple
             | WeaponKind::Teleporter
             | WeaponKind::TimePill => WeaponCategory::Tools,
+            WeaponKind::Turret
+            | WeaponKind::Stairs
+            | WeaponKind::Fort
+            | WeaponKind::Interceptor
+            | WeaponKind::Tesla
+            | WeaponKind::Fan => WeaponCategory::Buildings,
         }
     }
 
@@ -568,6 +661,13 @@ impl WeaponKind {
             WeaponKind::Napalm => Behavior::Napalm,
             WeaponKind::Sheep => Behavior::Sheep,
             WeaponKind::HomingMissile => Behavior::Homing,
+            WeaponKind::GrenadeLauncher => Behavior::Launcher,
+            WeaponKind::Turret => Behavior::Build(BuildingKind::Turret),
+            WeaponKind::Stairs => Behavior::Stairs,
+            WeaponKind::Fort => Behavior::Fort,
+            WeaponKind::Interceptor => Behavior::Build(BuildingKind::Interceptor),
+            WeaponKind::Tesla => Behavior::Build(BuildingKind::Tesla),
+            WeaponKind::Fan => Behavior::Build(BuildingKind::Fan),
         }
     }
 }

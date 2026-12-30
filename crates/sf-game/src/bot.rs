@@ -23,12 +23,15 @@ use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
 use crate::time_split::TimeStage;
-use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS, SHEEP_TICKS};
+use crate::tuning::{
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, BURST_INTERVAL_TICKS, POWER_TICKS,
+    SHEEP_TICKS,
+};
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::tank::barrel_step;
 use crate::vehicle::{VehicleKind, VehicleMotion};
 use crate::walker::WalkerKind;
-use crate::weapon::{Aiming, WeaponKind};
+use crate::weapon::{Aiming, Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, IVec2, Rng};
 use sf_profile::Name;
@@ -361,8 +364,17 @@ fn with_detonation(game: &Game, sheep_fuse: Option<u32>, buttons: Buttons) -> Bu
     }
 }
 
+fn holds_the_trigger(plan: &ShotPlan) -> bool {
+    plan.weapon.behavior() == Behavior::Burst
+}
+
 fn last_shot_step(plan: &ShotPlan) -> u32 {
-    2 * u32::from(plan.weapon.spec().shots).saturating_sub(1)
+    let shots = u32::from(plan.weapon.spec().shots);
+    if holds_the_trigger(plan) {
+        shots * BURST_INTERVAL_TICKS
+    } else {
+        2 * shots.saturating_sub(1)
+    }
 }
 
 fn fire_input(plan: &ShotPlan, step: u32) -> TickInput {
@@ -378,7 +390,7 @@ fn fire_input(plan: &ShotPlan, step: u32) -> TickInput {
     if step > last_step + 1 {
         return command_input(Command::SkipTurn);
     }
-    if step <= last_step && step.is_multiple_of(2) {
+    if step <= last_step && (holds_the_trigger(plan) || step.is_multiple_of(2)) {
         buttons_input(Buttons::FIRE)
     } else {
         TickInput::default()
@@ -1304,7 +1316,12 @@ impl Bot {
                 .as_ref()
                 .is_none_or(|judgement| game.tick() >= judgement.fire_at);
         }
-        step <= last_shot_step(shot) && step.is_multiple_of(2)
+        let period = if holds_the_trigger(shot) {
+            BURST_INTERVAL_TICKS
+        } else {
+            2
+        };
+        step <= last_shot_step(shot) && step.is_multiple_of(period)
     }
 
     fn fire(&mut self, plan: &ShotPlan) -> TickInput {

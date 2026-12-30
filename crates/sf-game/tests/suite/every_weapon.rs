@@ -1,8 +1,8 @@
 use sf_core::{IVec2, Rng};
 use sf_game::tuning::UNIT_HEIGHT;
 use sf_game::{
-    Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Phase, TerrainMode,
-    TickInput, TimeStage, Unit, WeaponKind, mapgen,
+    Behavior, Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Phase,
+    TerrainMode, TickInput, TimeStage, Unit, WeaponKind, mapgen,
 };
 
 const SEEDS: [u64; 3] = [1, 9, 40];
@@ -250,7 +250,12 @@ impl<'a, F: FnMut(&Game, &TickInput, &[GameEvent])> Play<'a, F> {
                     x: enemy.x,
                     y: enemy.y - 2 * UNIT_HEIGHT,
                 },
-                WeaponKind::Girder => IVec2 {
+                WeaponKind::Girder
+                | WeaponKind::Turret
+                | WeaponKind::Stairs
+                | WeaponKind::Interceptor
+                | WeaponKind::Tesla
+                | WeaponKind::Fan => IVec2 {
                     x: above.x,
                     y: above.y - GIRDER_HEADROOM,
                 },
@@ -438,6 +443,20 @@ fn random_command(rng: &mut Rng, (width, height): (i32, i32)) -> Command {
     }
 }
 
+fn near_the_builder(game: &Game, command: Command) -> Command {
+    let building = matches!(game.selected_weapon().behavior(), Behavior::Build(_));
+    match (command, game.active_unit()) {
+        (Command::SetTarget(point), Some(id)) if building => {
+            let from = game.units()[usize::from(id)].center();
+            Command::SetTarget(IVec2 {
+                x: from.x + point.x.rem_euclid(81) - 40,
+                y: from.y - point.y.rem_euclid(41),
+            })
+        }
+        (command, _) => command,
+    }
+}
+
 #[test]
 fn random_inputs_never_panic() {
     let mut used = [false; WeaponKind::COUNT];
@@ -459,7 +478,7 @@ fn random_inputs_never_panic() {
             }
             hold -= 1;
             let commands = if rng.range_i32(0, 29) == 0 {
-                vec![random_command(&mut rng, grid)]
+                vec![near_the_builder(&game, random_command(&mut rng, grid))]
             } else {
                 Vec::new()
             };

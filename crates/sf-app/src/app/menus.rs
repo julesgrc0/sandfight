@@ -11,7 +11,7 @@ impl App {
         let opening_skins = matches!(event, ScreenEvent::OpenSkins(_));
         let resuming = event == ScreenEvent::Resume;
         let starting_mission = match event {
-            ScreenEvent::StartMission(weapon) => Some(weapon),
+            ScreenEvent::StartMission(subject, level) => Some((subject, level)),
             _ => None,
         };
         let starting_lesson = match event {
@@ -29,6 +29,8 @@ impl App {
         if event == ScreenEvent::Menu(MenuItem::Tutorial) {
             self.tutorial_tab = None;
         }
+        self.tutorial_picker = None;
+        self.tutorial_refocus = None;
         if let Some(next) = next_screen(&self.screen, &event) {
             if next != self.screen {
                 if next == Screen::OnlineMenu || self.screen == Screen::OnlineMenu {
@@ -56,7 +58,9 @@ impl App {
                 self.leave_online();
                 self.end_playground();
             }
-            Screen::Mission(_) if let Some(weapon) = starting_mission => self.start_mission(weapon),
+            Screen::Mission(..) if let Some((subject, level)) = starting_mission => {
+                self.start_mission(subject, level);
+            }
             Screen::Lesson(_) if let Some(element) = starting_lesson => self.start_lesson(element),
             Screen::Lesson(_) if experimenting => self.experiment(),
             Screen::Build if starting_playground && DEV_TOOLS => self.start_playground(),
@@ -641,16 +645,16 @@ impl App {
         );
         let mission = match &self.screen {
             Screen::Paused(previous) => match **previous {
-                Screen::Mission(weapon) => Some(weapon),
+                Screen::Mission(subject, level) => Some((subject, level)),
                 _ => None,
             },
             _ => None,
         };
         let mut buttons = vec![MenuButton::new(tr("Reprendre")).icon(Icon::Play).primary()];
         let mut events = vec![ScreenEvent::Resume];
-        if let Some(weapon) = mission {
+        if let Some((subject, level)) = mission {
             buttons.push(MenuButton::new(tr("Recommencer")).icon(Icon::Refresh));
-            events.push(ScreenEvent::StartMission(weapon));
+            events.push(ScreenEvent::StartMission(subject, level));
         }
         buttons.push(MenuButton::new(tr("Réglages")).icon(Icon::Settings));
         events.push(ScreenEvent::OpenSettings);

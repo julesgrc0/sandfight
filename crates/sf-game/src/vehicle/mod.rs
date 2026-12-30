@@ -581,7 +581,7 @@ impl Game {
         }
     }
 
-    fn damage_vehicle(&mut self, index: usize, amount: i32) {
+    pub(crate) fn damage_vehicle(&mut self, index: usize, amount: i32) {
         let vehicle = &mut self.vehicles[index];
         if amount <= 0 || vehicle.hp <= 0 {
             return;

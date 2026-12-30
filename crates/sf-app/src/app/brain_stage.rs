@@ -171,6 +171,7 @@ impl TrialStage {
                 guide: None,
                 wall_preview: None,
                 girder_ring: None,
+                building_rings: Vec::new(),
                 reticle: None,
                 palette: self.grid.palette(),
                 marks: &self.marks,

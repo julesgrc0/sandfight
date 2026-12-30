@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 193] = [
+const EXPECTED: [ExpectedSprite; 220] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -127,6 +127,23 @@ const EXPECTED: [ExpectedSprite; 193] = [
         1,
         false,
     ),
+    (
+        SpriteId::WeaponGrenadeLauncher,
+        "weapon_grenade_launcher",
+        (18, 8),
+        1,
+        false,
+    ),
+    (SpriteId::WeaponTurret, "weapon_turret", (14, 10), 1, false),
+    (SpriteId::WeaponStairs, "weapon_stairs", (14, 10), 1, false),
+    (SpriteId::WeaponFort, "weapon_fort", (14, 10), 1, false),
+    (
+        SpriteId::WeaponInterceptor,
+        "weapon_interceptor",
+        (14, 10),
+        1,
+        false,
+    ),
     (SpriteId::CardRocket, "card_rocket", (24, 24), 1, false),
     (SpriteId::CardGrenade, "card_grenade", (24, 24), 1, false),
     (SpriteId::CardRifle, "card_rifle", (24, 24), 1, false),
@@ -212,6 +229,23 @@ const EXPECTED: [ExpectedSprite; 193] = [
     (
         SpriteId::CardHomingMissile,
         "card_homing_missile",
+        (24, 24),
+        1,
+        false,
+    ),
+    (
+        SpriteId::CardGrenadeLauncher,
+        "card_grenade_launcher",
+        (24, 24),
+        1,
+        false,
+    ),
+    (SpriteId::CardTurret, "card_turret", (24, 24), 1, false),
+    (SpriteId::CardStairs, "card_stairs", (24, 24), 1, false),
+    (SpriteId::CardFort, "card_fort", (24, 24), 1, false),
+    (
+        SpriteId::CardInterceptor,
+        "card_interceptor",
         (24, 24),
         1,
         false,
@@ -392,6 +426,13 @@ const EXPECTED: [ExpectedSprite; 193] = [
     ),
     (SpriteId::ProjGirder, "proj_girder", (10, 10), 2, false),
     (
+        SpriteId::ProjGrenadeLauncher,
+        "proj_grenade_launcher",
+        (6, 6),
+        2,
+        false,
+    ),
+    (
         SpriteId::ParachuteLarge,
         "parachute_large",
         (28, 12),
@@ -487,6 +528,46 @@ const EXPECTED: [ExpectedSprite; 193] = [
         3,
         false,
     ),
+    (
+        SpriteId::HeldGrenadeLauncher,
+        "held_grenade_launcher",
+        (28, 14),
+        3,
+        false,
+    ),
+    (SpriteId::HeldTurret, "held_turret", (24, 16), 3, false),
+    (SpriteId::HeldStairs, "held_stairs", (24, 16), 3, false),
+    (SpriteId::HeldFort, "held_fort", (24, 16), 3, false),
+    (
+        SpriteId::HeldInterceptor,
+        "held_interceptor",
+        (24, 16),
+        3,
+        false,
+    ),
+    (
+        SpriteId::BuildingTurret,
+        "building_turret",
+        (11, 12),
+        1,
+        true,
+    ),
+    (
+        SpriteId::BuildingInterceptor,
+        "building_interceptor",
+        (11, 13),
+        1,
+        true,
+    ),
+    (SpriteId::WeaponTesla, "weapon_tesla", (14, 10), 1, false),
+    (SpriteId::CardTesla, "card_tesla", (24, 24), 1, false),
+    (SpriteId::HeldTesla, "held_tesla", (24, 16), 3, false),
+    (SpriteId::BuildingTesla, "building_tesla", (9, 20), 1, true),
+    (SpriteId::UnitShocked, "unit_shocked", (8, 10), 2, false),
+    (SpriteId::WeaponFan, "weapon_fan", (14, 10), 1, false),
+    (SpriteId::CardFan, "card_fan", (24, 24), 1, false),
+    (SpriteId::HeldFan, "held_fan", (24, 16), 3, false),
+    (SpriteId::BuildingFan, "building_fan", (12, 14), 3, false),
 ];
 
 const OUTLINED_PREFIXES: [&str; 5] = ["unit_", "weapon_", "proj_", "crate_", "held_"];
@@ -538,7 +619,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 193);
+    assert_eq!(file_names.len(), 220);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -880,7 +961,7 @@ fn held_frames_differ() {
     let held: Vec<SpriteId> = double_density_sprites()
         .filter(|id| id.name().starts_with("held_"))
         .collect();
-    assert_eq!(held.len(), 29);
+    assert_eq!(held.len(), 36);
     for id in held {
         let frames: Vec<_> = (0..3)
             .map(|frame| catalog.render(id, frame, Team::Red))

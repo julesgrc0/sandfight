@@ -3,16 +3,17 @@ use crate::stack_text::StackText;
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
 use sf_assets::Icon;
 use sf_game::{
-    Aiming, Game, GameSettings, HELICOPTER_ROUNDS, Phase, Unit, VehicleKind, WIND_MAX,
+    Aiming, Behavior, Game, GameSettings, HELICOPTER_ROUNDS, Phase, Unit, VehicleKind, WIND_MAX,
     WeaponCategory, WeaponKind,
 };
 use sf_lang::{fill, tr};
 
 const MENU_COLUMNS: usize = 6;
-const MENU_LABEL_WIDTH: i32 = 45;
+const MENU_LABEL_WIDTH: i32 = 47;
 const MENU_ICON_WIDTH: i32 = 16;
 const TIGHT_GAP: i32 = 1;
-const MENU_SIZES: [MenuSize; 6] = [
+const SHORT_SCREEN_CELL: i32 = 20;
+const MENU_SIZES: [MenuSize; 8] = [
     MenuSize {
         cell: 28,
         label: MENU_LABEL_WIDTH,
@@ -32,6 +33,12 @@ const MENU_SIZES: [MenuSize; 6] = [
         gap: TIGHT_GAP,
     },
     MenuSize {
+        cell: SHORT_SCREEN_CELL,
+        label: MENU_LABEL_WIDTH,
+        icons: false,
+        gap: 0,
+    },
+    MenuSize {
         cell: 24,
         label: MENU_ICON_WIDTH,
         icons: true,
@@ -45,6 +52,12 @@ const MENU_SIZES: [MenuSize; 6] = [
     },
     MenuSize {
         cell: 24,
+        label: MENU_ICON_WIDTH,
+        icons: true,
+        gap: 0,
+    },
+    MenuSize {
+        cell: SHORT_SCREEN_CELL,
         label: MENU_ICON_WIDTH,
         icons: true,
         gap: 0,
@@ -463,6 +476,11 @@ pub fn ammo_label(ammo: i8) -> HudText {
     StackText::filled(tr("Munitions : {0}"), &[&AmmoLabel(ammo)])
 }
 
+pub fn clip_label(weapon: WeaponKind, shots_left: u8) -> Option<HudText> {
+    (weapon.behavior() == Behavior::Burst)
+        .then(|| StackText::filled(tr("Balles : {0}"), &[&shots_left]))
+}
+
 pub fn power_label(percent: u32) -> HudText {
     StackText::filled(tr("Puissance : {0} %"), &[&percent])
 }
@@ -725,7 +743,8 @@ mod tests {
             }
         }
         for cell in &hud.weapon_cells {
-            assert!(cell.w >= 24 * scale && cell.h >= 24 * scale, "{context}");
+            let smallest = SHORT_SCREEN_CELL * scale;
+            assert!(cell.w >= smallest && cell.h >= smallest, "{context}");
         }
         for (category, label) in WeaponCategory::ALL.into_iter().zip(&hud.weapon_labels) {
             let first = hud.weapon_cells[menu_slot(category.weapons()[0])];
@@ -793,11 +812,11 @@ mod tests {
     }
 
     #[test]
-    fn the_weapon_menu_has_five_rows() {
+    fn the_weapon_menu_has_six_rows() {
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
         let rows: std::collections::HashSet<i32> =
             hud.weapon_cells.iter().map(|cell| cell.y).collect();
-        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.len(), 6);
     }
 
     #[test]
@@ -833,7 +852,7 @@ mod tests {
     }
 
     #[test]
-    fn five_rows_stay_clear_of_the_controls_on_touch_phones() {
+    fn six_rows_stay_clear_of_the_controls_on_touch_phones() {
         for screen in [(667, 375), (844, 390)] {
             let scale = ui_scale(screen, true);
             let hud = hud_layout(screen, scale);
@@ -882,6 +901,14 @@ mod tests {
         assert_eq!(wind_bar(max * 3.0, &gauge).w, 40);
         assert_eq!(wind_bar(max / 4.0, &gauge).w, 10);
         assert_eq!((right.y, right.h), (4, 12));
+    }
+
+    #[test]
+    fn only_an_automatic_weapon_counts_its_clip() {
+        let left = clip_label(WeaponKind::MachineGun, 27).expect("clip");
+        assert_eq!(left.as_str(), "Balles : 27");
+        assert!(clip_label(WeaponKind::Rifle, 1).is_none());
+        assert!(clip_label(WeaponKind::Rocket, 1).is_none());
     }
 
     #[test]
