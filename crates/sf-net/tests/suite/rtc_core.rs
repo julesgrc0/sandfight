@@ -1,8 +1,8 @@
 use crate::support::Hub;
 use sf_net::{
     BackendCommand, BackendEvent, CONNECT_TIMEOUT_MS, HEARTBEAT_INTERVAL_MS, HOST, JoinLink,
-    MAX_PACKET, RelayKind, Role, RoomCode, RtcCore, SignalMetadata, SignalPayload, SignalingServer,
-    TransportEvent, encode_heartbeat, encode_relay,
+    MAX_CONNECTIONS, MAX_PACKET, MAX_PENDING_OFFERS, RelayKind, Role, RoomCode, RtcCore,
+    SignalMetadata, SignalPayload, SignalingServer, TransportEvent, encode_heartbeat, encode_relay,
 };
 
 const NOW: u64 = 0;
@@ -290,6 +290,170 @@ fn custom_server_from_link() {
         }
         other => panic!("unexpected command {other:?}"),
     }
+}
+
+fn open_host() -> RtcCore {
+    let mut host = host_core();
+    open_signaling(&mut host);
+    host
+}
+
+fn offer_from(host: &mut RtcCore, src: &str, sdp: &str, now: u64) -> Vec<BackendCommand> {
+    let payload = SignalPayload {
+        sdp: sdp.to_string(),
+        connection_id: "sf-00000001".to_string(),
+        metadata: SignalMetadata { v: 1, name: None },
+    };
+    let text = encode_relay(RelayKind::Offer, &code().host_peer_id(), &payload).unwrap();
+    let mut frame: serde_json::Value = serde_json::from_str(&text).unwrap();
+    frame["src"] = serde_json::Value::String(src.to_string());
+    host.handle(BackendEvent::SocketText(frame.to_string()), now)
+}
+
+fn accepted(host: &mut RtcCore, src: &str) -> Option<u32> {
+    match offer_from(host, src, "v=0\r\n", NOW).first() {
+        Some(BackendCommand::CreatePeer { conn, .. }) => Some(*conn),
+        _ => None,
+    }
+}
+
+fn fill_pending(host: &mut RtcCore) -> Vec<u32> {
+    (0..MAX_PENDING_OFFERS)
+        .map(|index| accepted(host, &format!("src{}", index / 2)).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_source_holds_two_pending_offers_at_most() {
+    let mut host = open_host();
+    assert!(accepted(&mut host, "mallory").is_some());
+    assert!(accepted(&mut host, "mallory").is_some());
+    assert!(offer_from(&mut host, "mallory", "v=0\r\n", NOW).is_empty());
+    assert!(accepted(&mut host, "ana").is_some());
+    assert!(accepted(&mut host, "ana").is_some());
+}
+
+#[test]
+fn a_connected_source_no_longer_counts_as_pending() {
+    let mut host = open_host();
+    for _ in 0..3 {
+        let conn = accepted(&mut host, "ana").unwrap();
+        host.handle(BackendEvent::ChannelOpen { conn }, NOW);
+    }
+    assert_eq!(host.peers(), vec![1, 2, 3]);
+}
+
+#[test]
+fn a_flood_from_one_source_leaves_room_for_an_honest_player() {
+    let mut host = open_host();
+    let created = (0..100)
+        .filter(|_| accepted(&mut host, "mallory").is_some())
+        .count();
+    assert_eq!(created, 2);
+    assert!(accepted(&mut host, "ana").is_some());
+}
+
+#[test]
+fn abandoned_offers_free_the_room_after_the_connect_timeout() {
+    let mut host = open_host();
+    let created = (0..100)
+        .filter(|index| accepted(&mut host, &format!("mallory{index}")).is_some())
+        .count();
+    assert_eq!(created, MAX_PENDING_OFFERS);
+    assert!(accepted(&mut host, "ana").is_none());
+    host.tick(CONNECT_TIMEOUT_MS);
+    assert!(accepted(&mut host, "ana").is_some());
+}
+
+#[test]
+fn a_closed_pending_connection_frees_its_place_at_once() {
+    let mut host = open_host();
+    let pending = fill_pending(&mut host);
+    assert!(accepted(&mut host, "ana").is_none());
+    host.handle(BackendEvent::ChannelClosed { conn: pending[0] }, NOW);
+    assert!(accepted(&mut host, "ana").is_some());
+    host.handle(
+        BackendEvent::PeerFailed {
+            conn: pending[1],
+            reason: "perdu".to_string(),
+        },
+        NOW,
+    );
+    assert!(accepted(&mut host, "bob").is_some());
+}
+
+#[test]
+fn connections_are_capped_in_total() {
+    let mut host = open_host();
+    for index in 0..MAX_CONNECTIONS {
+        let conn = accepted(&mut host, &format!("src{index}")).unwrap();
+        host.handle(BackendEvent::ChannelOpen { conn }, NOW);
+    }
+    assert!(offer_from(&mut host, "late", "v=0\r\n", NOW).is_empty());
+    host.disconnect(1);
+    assert!(accepted(&mut host, "late").is_some());
+}
+
+#[test]
+fn an_oversized_sdp_is_ignored() {
+    let mut host = open_host();
+    let largest = "v".repeat(16_000);
+    let oversized = "v".repeat(16_001);
+    assert!(offer_from(&mut host, "ana", &oversized, NOW).is_empty());
+    assert_eq!(offer_from(&mut host, "ana", &largest, NOW).len(), 2);
+}
+
+#[test]
+fn an_oversized_fast_message_is_dropped_without_disconnecting() {
+    let mut host = open_host();
+    let conn = accepted(&mut host, "ana").unwrap();
+    host.handle(BackendEvent::ChannelOpen { conn }, NOW);
+    host.drain_events();
+    for length in [1_201, 1_200] {
+        let commands = host.handle(
+            BackendEvent::FastBytes {
+                conn,
+                bytes: vec![7; length],
+            },
+            NOW,
+        );
+        assert!(commands.is_empty());
+    }
+    assert_eq!(
+        host.drain_events(),
+        vec![TransportEvent::Message(1, vec![7; 1_200])]
+    );
+    assert_eq!(host.peers(), vec![1]);
+}
+
+#[test]
+fn a_host_out_of_peer_ids_accepts_no_more_offers() {
+    let mut host = open_host();
+    for _ in 1..u16::MAX {
+        let conn = accepted(&mut host, "ana").unwrap();
+        host.handle(BackendEvent::ChannelOpen { conn }, NOW);
+        host.disconnect(host.peers()[0]);
+    }
+    host.drain_events();
+    assert!(offer_from(&mut host, "ana", "v=0\r\n", NOW).is_empty());
+}
+
+#[test]
+fn pending_offers_never_outnumber_the_remaining_peer_ids() {
+    let mut host = open_host();
+    for _ in 1..u16::MAX - 1 {
+        let conn = accepted(&mut host, "ana").unwrap();
+        host.handle(BackendEvent::ChannelOpen { conn }, NOW);
+        host.disconnect(host.peers()[0]);
+    }
+    let conn = accepted(&mut host, "ana").unwrap();
+    assert!(accepted(&mut host, "bob").is_none());
+    host.drain_events();
+    host.handle(BackendEvent::ChannelOpen { conn }, NOW);
+    assert_eq!(
+        host.drain_events(),
+        vec![TransportEvent::Connected(u16::MAX - 1)]
+    );
 }
 
 #[test]

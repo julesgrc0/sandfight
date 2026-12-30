@@ -12,6 +12,11 @@ pub const CONNECT_TIMEOUT_MS: u64 = 15_000;
 pub const CHANNEL_ID: u16 = 0;
 pub const FAST_CHANNEL_ID: u16 = 1;
 pub const MAX_REASSEMBLED: usize = 8 * 1024 * 1024;
+pub const MAX_PENDING_OFFERS: usize = 16;
+pub const MAX_CONNECTIONS: usize = 24;
+const MAX_PENDING_PER_SOURCE: usize = 2;
+const MAX_OFFER_SDP: usize = 16_000;
+const MAX_FAST_BYTES: usize = 1_200;
 pub const DEFAULT_ICE: &[&str] = &[
     "stun:stun.l.google.com:19302",
     "stun:stun.cloudflare.com:3478",
@@ -81,6 +86,7 @@ pub enum Role {
 struct Connection {
     created_ms: u64,
     peer: Option<PeerId>,
+    source: Option<String>,
     answer_to: Option<(String, String)>,
     fragmenter: Fragmenter,
     reassembler: Reassembler,
@@ -91,6 +97,7 @@ impl Connection {
         Connection {
             created_ms,
             peer: None,
+            source: answer_to.as_ref().map(|(source, _)| source.clone()),
             answer_to,
             fragmenter: Fragmenter::new(),
             reassembler: Reassembler::new(MAX_REASSEMBLED),
@@ -181,12 +188,13 @@ impl RtcCore {
             BackendEvent::ChannelBytes { conn, bytes } => {
                 self.on_channel_bytes(conn, &bytes, &mut out)
             }
-            BackendEvent::FastBytes { conn, bytes } => {
+            BackendEvent::FastBytes { conn, bytes } if bytes.len() <= MAX_FAST_BYTES => {
                 let peer = self.connections.get(&conn).and_then(|found| found.peer);
                 if let Some(peer) = peer {
                     self.events.push(TransportEvent::Message(peer, bytes));
                 }
             }
+            BackendEvent::FastBytes { .. } => {}
             BackendEvent::ChannelClosed { conn } => self.on_conn_lost(conn, None, &mut out),
             BackendEvent::PeerFailed { conn, reason } => {
                 self.on_conn_lost(conn, Some(reason), &mut out)
@@ -343,11 +351,18 @@ impl RtcCore {
         now_ms: u64,
         out: &mut Vec<BackendCommand>,
     ) {
-        if !self.is_host() || !self.accepting {
+        if !self.is_host()
+            || !self.accepting
+            || payload.sdp.len() > MAX_OFFER_SDP
+            || !self.has_room_for(&src)
+        {
             return;
         }
         let conn = self.next_conn;
-        self.next_conn += 1;
+        let Some(next_conn) = conn.checked_add(1) else {
+            return;
+        };
+        self.next_conn = next_conn;
         self.connections.insert(
             conn,
             Connection::new(now_ms, Some((src, payload.connection_id))),
@@ -361,6 +376,22 @@ impl RtcCore {
             offer_sdp: payload.sdp,
             gather_timeout_ms: GATHER_TIMEOUT_MS,
         });
+    }
+
+    fn has_room_for(&self, source: &str) -> bool {
+        let pending = self
+            .connections
+            .values()
+            .filter(|connection| connection.peer.is_none());
+        let from_source = pending
+            .clone()
+            .filter(|connection| connection.source.as_deref() == Some(source))
+            .count();
+        let pending = pending.count();
+        self.connections.len() < MAX_CONNECTIONS
+            && pending < MAX_PENDING_OFFERS
+            && from_source < MAX_PENDING_PER_SOURCE
+            && pending < usize::from(PeerId::MAX - self.next_peer)
     }
 
     fn on_answer(&mut self, src: &str, payload: &SignalPayload, out: &mut Vec<BackendCommand>) {
@@ -490,5 +521,31 @@ impl RtcCore {
         } else if !self.joined {
             self.fail("connexion au serveur de mise en relation perdue".to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_host_out_of_connection_ids_ignores_offers() {
+        let code = RoomCode::generate(1);
+        let mut host = RtcCore::new(
+            Role::Host { code },
+            SignalingServer::local(9000),
+            Vec::new(),
+            1,
+        );
+        host.next_conn = ConnId::MAX;
+        let payload = SignalPayload {
+            sdp: "v=0".to_string(),
+            connection_id: "sf-1".to_string(),
+            metadata: SignalMetadata::default(),
+        };
+        let mut out = Vec::new();
+        host.on_offer("ana".to_string(), payload, 0, &mut out);
+        assert!(out.is_empty());
+        assert!(host.connections.is_empty());
     }
 }
