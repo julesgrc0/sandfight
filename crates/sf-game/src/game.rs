@@ -126,6 +126,12 @@ fn aim_direction_off(unit: &Unit, offset_tenths: i32) -> FxVec2 {
     angle.dir()
 }
 
+pub(crate) fn burst_directions(unit: &Unit) -> impl Iterator<Item = FxVec2> {
+    BURST_FAN_TENTHS
+        .into_iter()
+        .map(|offset| aim_direction_off(unit, offset))
+}
+
 pub(crate) fn launch_projectile(
     unit: &Unit,
     weapon: WeaponKind,
@@ -603,8 +609,9 @@ impl Game {
     }
 
     fn fire_burst(&mut self, index: usize) {
-        for offset in BURST_FAN_TENTHS {
-            self.shoot_ray(index, aim_direction_off(&self.units[index], offset));
+        let shooter = self.units[index].clone();
+        for direction in burst_directions(&shooter) {
+            self.shoot_ray(index, direction);
         }
         self.finish_shot(index, self.selected_weapon);
     }

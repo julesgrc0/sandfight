@@ -12,6 +12,7 @@ pub mod bot_terrain;
 mod bot_tests;
 pub mod bot_time;
 mod bot_weapons;
+mod bot_worms;
 pub mod devtools;
 pub mod drill;
 pub mod event;

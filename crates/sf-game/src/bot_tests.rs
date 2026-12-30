@@ -2109,7 +2109,7 @@ fn an_airstrike_is_judged_with_the_wind() {
         let mut planner = planner_for(&env, &duel, u32::MAX, None);
         planner.wind = wind;
         let mut planned: Vec<i32> = planner
-            .missile_blasts(target.x)
+            .missile_blasts(WeaponKind::Airstrike, target.x)
             .iter()
             .map(|blast| blast.at.x)
             .collect();

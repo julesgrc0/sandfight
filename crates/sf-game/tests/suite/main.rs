@@ -10,6 +10,7 @@ mod bot_terrain;
 mod bot_time;
 mod bot_vehicles;
 mod bot_weapons;
+mod bot_worms;
 mod burial;
 mod cavern;
 mod common;

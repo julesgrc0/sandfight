@@ -1,10 +1,10 @@
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_game::{
-    Behavior, Bot, BotLevel, Buttons, Command, CrateKind, CrateRate, DevCommand, Facing, Game,
-    GameEvent, GameSettings, Landform, Load, Motion, Phase, Projectile, ProjectileStep,
-    RESOLVE_MAX_TICKS, TickInput, VehicleKind, WalkerKind, WeaponCategory, WeaponKind,
-    aim_trajectory, step_projectile, wall_preview,
+    Behavior, Buttons, Command, CrateKind, CrateRate, DevCommand, Facing, Game, GameEvent,
+    GameSettings, Landform, Load, Motion, Phase, Projectile, ProjectileStep, RESOLVE_MAX_TICKS,
+    TickInput, VehicleKind, WalkerKind, WeaponCategory, WeaponKind, aim_trajectory,
+    step_projectile, wall_preview,
 };
 use sf_sim::{Material, World};
 
@@ -188,30 +188,6 @@ fn the_first_worms_weapons_match_the_design() {
         assert_eq!((spec.radius, spec.damage, spec.knockback), blast);
         assert!(!spec.uses_fuse && !spec.wind);
         assert_eq!(weapon.behavior(), behavior);
-    }
-}
-
-#[test]
-fn bots_leave_the_new_weapons_alone() {
-    for level in [BotLevel::Faible, BotLevel::Moyen, BotLevel::Fort] {
-        let game = game_on(&flat_map(), SHOOTER_X + 6);
-        let player = game.active_player().expect("active player");
-        let plan = Bot::new(player, level, 1).plan_turn(&game).expect("a plan");
-        let chosen = plan.shot.map(|shot| shot.weapon);
-        assert!(
-            !matches!(
-                chosen,
-                Some(
-                    WeaponKind::Bat
-                        | WeaponKind::MachineGun
-                        | WeaponKind::Girder
-                        | WeaponKind::BlessedGrenade
-                        | WeaponKind::Banana
-                        | WeaponKind::Napalm
-                )
-            ),
-            "{level:?} {chosen:?}"
-        );
     }
 }
 

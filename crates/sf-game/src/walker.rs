@@ -42,7 +42,7 @@ impl WalkerKind {
         }
     }
 
-    fn weapon(self) -> WeaponKind {
+    pub(crate) fn weapon(self) -> WeaponKind {
         match self {
             WalkerKind::Clone => WeaponKind::Clone,
             WalkerKind::Sheep => WeaponKind::Sheep,

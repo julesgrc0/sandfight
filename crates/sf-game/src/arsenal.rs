@@ -136,6 +136,21 @@ pub fn wall_preview(game: &Game) -> Option<Vec<IVec2>> {
 }
 
 pub(crate) fn girder_of(game: &Game, builder: &Unit, target: IVec2) -> Option<Vec<IVec2>> {
+    let solids = game
+        .vehicles()
+        .iter()
+        .map(Vehicle::rect)
+        .chain(game.crates().iter().map(|supply| supply.rect()));
+    girder_cells(game.world(), game.units(), solids, builder, target)
+}
+
+pub(crate) fn girder_cells(
+    world: &World,
+    units: &[Unit],
+    mut solids: impl Iterator<Item = IRect>,
+    builder: &Unit,
+    target: IVec2,
+) -> Option<Vec<IVec2>> {
     let from = builder.center();
     let (dx, dy) = (target.x - from.x, target.y - from.y);
     if i64::from(dx).pow(2) + i64::from(dy).pow(2) > i64::from(GIRDER_RANGE).pow(2) {
@@ -143,19 +158,17 @@ pub(crate) fn girder_of(game: &Game, builder: &Unit, target: IVec2) -> Option<Ve
     }
     let bar = girder_bar(girder_lean(builder), target);
     let covers = |rect: IRect| bar.iter().any(|cell| rect.contains(cell.x, cell.y));
-    let occupied = game
-        .units()
+    let occupied = units
         .iter()
         .filter(|unit| unit.alive && unit.exposed())
         .any(|unit| covers(unit.rect()))
-        || game.vehicles().iter().any(|vehicle| covers(vehicle.rect()))
-        || game.crates().iter().any(|supply| covers(supply.rect()));
+        || solids.any(covers);
     if occupied {
         return None;
     }
     let cells: Vec<IVec2> = bar
         .into_iter()
-        .filter(|cell| is_open_to_a_girder(game.world(), *cell))
+        .filter(|cell| is_open_to_a_girder(world, *cell))
         .collect();
     (!cells.is_empty()).then_some(cells)
 }

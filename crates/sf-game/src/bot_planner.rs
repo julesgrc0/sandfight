@@ -14,6 +14,7 @@ use crate::bot_weapons::{
     Blast, SAND_PAYLOAD_REACH, SAND_PAYLOAD_VALUE, SHARD_SIM_RESERVE, SOFT_PAYLOAD_MARGIN,
     WATER_PAYLOAD_VALUE, thrift,
 };
+use crate::bot_worms::{NAPALM_BURN_REACH, NAPALM_BURN_VALUE, NAPALM_OWN_MARGIN, rare_thrift};
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
@@ -83,7 +84,7 @@ const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const BOUNCING_MIDDLE_AIM: i32 = 40;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 19] = [
+const PLAN_ORDER: [WeaponKind; 27] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -103,6 +104,14 @@ const PLAN_ORDER: [WeaponKind; 19] = [
     WeaponKind::SandBomb,
     WeaponKind::WaterBomb,
     WeaponKind::Grapple,
+    WeaponKind::Bat,
+    WeaponKind::MachineGun,
+    WeaponKind::Girder,
+    WeaponKind::BlessedGrenade,
+    WeaponKind::Banana,
+    WeaponKind::Napalm,
+    WeaponKind::Sheep,
+    WeaponKind::HomingMissile,
 ];
 
 struct Destination {
@@ -485,7 +494,12 @@ impl PlanJob {
             shots
                 .iter()
                 .filter(|shot| can_kill(shot.weapon) && shot.score >= hp + KILL_BONUS)
-                .max_by_key(|shot| (is_unaimed(shot.weapon), shot.score))
+                .max_by_key(|shot| {
+                    (
+                        is_unaimed(shot.weapon),
+                        shot.score - rare_thrift(shot.weapon),
+                    )
+                })
         });
         if let Some(&shot) = finishing {
             let better = self
@@ -743,6 +757,7 @@ fn freshness(level: BotLevel, weapon: WeaponKind, recent: [u32; WeaponKind::COUN
             | WeaponKind::Teleporter
             | WeaponKind::Drill
             | WeaponKind::RockWall
+            | WeaponKind::Girder
             | WeaponKind::TimePill
     ) {
         return 100;
@@ -762,12 +777,13 @@ fn can_kill(weapon: WeaponKind) -> bool {
             | Behavior::Drill
             | Behavior::Mine
             | Behavior::Wall
+            | Behavior::Girder
             | Behavior::Payload(Material::Sand | Material::Water)
     )
 }
 
 fn is_unaimed(weapon: WeaponKind) -> bool {
-    weapon.spec().aiming == Aiming::None
+    weapon.spec().aiming == Aiming::None && weapon != WeaponKind::Sheep
 }
 
 #[derive(Default)]
@@ -976,7 +992,7 @@ impl Planner<'_> {
             Behavior::Beam => self.plan_xray(weapon),
             Behavior::Atomic => self.plan_atomic(weapon),
             Behavior::Melee => self.plan_fist(weapon),
-            Behavior::Airstrike => self.plan_airstrike(weapon),
+            Behavior::Airstrike | Behavior::Napalm => self.plan_airstrike(weapon),
             Behavior::Placed => self.plan_dynamite(weapon),
             Behavior::Mine => self.plan_mine(weapon, standing),
             Behavior::Wall => self.plan_wall(weapon),
@@ -986,7 +1002,7 @@ impl Planner<'_> {
             Behavior::Drill if standing && self.drill_allowed && self.env.flood == 0 => {
                 self.plan_drill(weapon)
             }
-            _ => true,
+            _ => self.plan_worms(weapon, standing),
         }
     }
 
@@ -1085,9 +1101,9 @@ impl Planner<'_> {
         }
     }
 
-    fn can_fly(&self, weapon: WeaponKind) -> bool {
+    pub(crate) fn can_fly(&self, weapon: WeaponKind) -> bool {
         let reserve = match weapon {
-            WeaponKind::FragGrenade => MAX_SIM_TICKS + SHARD_SIM_RESERVE,
+            WeaponKind::FragGrenade | WeaponKind::Banana => MAX_SIM_TICKS + SHARD_SIM_RESERVE,
             WeaponKind::Clone => CLONE_MAX_TICKS,
             _ => MAX_SIM_TICKS,
         };
@@ -1273,7 +1289,7 @@ impl Planner<'_> {
         self.land(projectile)
     }
 
-    fn land(&mut self, mut projectile: Projectile) -> Option<IVec2> {
+    pub(crate) fn land(&mut self, mut projectile: Projectile) -> Option<IVec2> {
         for _ in 0..MAX_SIM_TICKS {
             self.simulated_ticks += 1;
             match step_projectile(&mut projectile, self.env.world, &self.units, self.wind) {
@@ -1358,19 +1374,41 @@ impl Planner<'_> {
             }
             return Some(self.payload_score(weapon, material, impact));
         }
-        let margin = if weapon.behavior() == Behavior::Atomic {
-            ATOMIC_OWN_MARGIN
-        } else {
-            OWN_SAFE_MARGIN
+        let margin = match weapon.behavior() {
+            Behavior::Atomic => ATOMIC_OWN_MARGIN,
+            Behavior::Napalm => NAPALM_OWN_MARGIN,
+            _ => OWN_SAFE_MARGIN,
         };
         if self.near_own(blasts, margin) {
+            return None;
+        }
+        if weapon.behavior() == Behavior::Napalm && self.flows_onto_own(blasts) {
             return None;
         }
         if weapon.behavior() == Behavior::Atomic && self.fallout_reaches_own(blasts) {
             return None;
         }
         let outcome = self.assess(&self.blasted(blasts));
-        Self::is_harmless_to_own(&outcome).then_some(outcome.score)
+        let burnt = if weapon.behavior() == Behavior::Napalm {
+            self.burn_value(blasts)
+        } else {
+            0
+        };
+        Self::is_harmless_to_own(&outcome).then_some(outcome.score + burnt)
+    }
+
+    fn burn_value(&self, blasts: &[Blast]) -> i32 {
+        let after = self.blasted(blasts);
+        self.enemies()
+            .filter(|unit| {
+                !unit.shielded
+                    && after.iter().any(|left| left.id == unit.id && left.alive)
+                    && blasts
+                        .iter()
+                        .any(|blast| distance(unit.center(), blast.at) <= NAPALM_BURN_REACH)
+            })
+            .map(|_| NAPALM_BURN_VALUE)
+            .sum()
     }
 
     fn blasted(&self, blasts: &[Blast]) -> Vec<Unit> {
@@ -1459,7 +1497,7 @@ impl Planner<'_> {
                 break;
             };
             let target = targets[step];
-            let blasts = self.missile_blasts(target.x);
+            let blasts = self.missile_blasts(weapon, target.x);
             let Some(score) = self.safe_score(weapon, &blasts) else {
                 continue;
             };
@@ -1470,13 +1508,13 @@ impl Planner<'_> {
         true
     }
 
-    pub(crate) fn missile_blasts(&mut self, center_x: i32) -> Vec<Blast> {
+    pub(crate) fn missile_blasts(&mut self, weapon: WeaponKind, center_x: i32) -> Vec<Blast> {
         let from_y = airstrike_start_y(self.env.world.height());
         let mut blasts = Vec::new();
         for missile in 0..AIRSTRIKE_MISSILES {
             let x = center_x + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING;
             let falling = Projectile {
-                weapon: WeaponKind::Airstrike,
+                weapon,
                 owner: self.shooter.id,
                 pos: FxVec2::from_ints(x, from_y),
                 vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
@@ -1486,7 +1524,7 @@ impl Planner<'_> {
                 homing: None,
             };
             if let Some(at) = self.land(falling) {
-                blasts.push(Blast::of(WeaponKind::Airstrike, at));
+                blasts.push(Blast::of(weapon, at));
             }
         }
         blasts
@@ -1795,10 +1833,20 @@ impl Planner<'_> {
             .map(|at| Blast::of(plan.weapon, at))
             .into_iter()
             .collect(),
-            Behavior::Airstrike => plan
+            Behavior::Airstrike | Behavior::Napalm => plan
                 .target
-                .map(|target| self.missile_blasts(target.x))
+                .map(|target| self.missile_blasts(plan.weapon, target.x))
                 .unwrap_or_default(),
+            Behavior::Burst => self.burst_blasts(plan.facing, plan.aim_degrees),
+            Behavior::Homing => self
+                .guided_impact(plan)
+                .map(|at| Blast::of(plan.weapon, at))
+                .into_iter()
+                .collect(),
+            Behavior::Sheep => {
+                let (best, end) = self.best_sheep(plan.facing);
+                vec![Blast::of(plan.weapon, best.map_or(end, |(_, at)| at))]
+            }
             Behavior::Atomic => plan
                 .target
                 .and_then(|target| self.atomic_impact(target.x))
