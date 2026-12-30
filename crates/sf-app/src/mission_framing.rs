@@ -176,7 +176,7 @@ mod tests {
     use sf_assets::{Catalog, Font, SpriteId};
     use sf_game::Unit;
     use sf_game::WeaponKind;
-    use sf_game::tutorial::MarkKind;
+    use sf_game::tutorial::{Level, MarkKind, Subject};
 
     const LABEL_GAP: i32 = 2;
 
@@ -211,7 +211,7 @@ mod tests {
                     pad: &pad,
                 };
                 for weapon in WeaponKind::ALL {
-                    let course = Course::new(weapon);
+                    let course = Course::new(Subject::Weapon(weapon), Level::Easy);
                     let base = SafeScreen::new(screen, Insets::default(), scale);
                     let framing = mission_framing(base, &course, touch, &controls, &text);
                     let center = course.pupil().center();
@@ -314,7 +314,7 @@ mod tests {
                     pad: &pad,
                 };
                 for weapon in WeaponKind::ALL {
-                    let course = Course::new(weapon);
+                    let course = Course::new(Subject::Weapon(weapon), Level::Easy);
                     let base = SafeScreen::new(screen, Insets::default(), scale);
                     let framing = mission_framing(base, &course, touch, &controls, &text);
                     let view = framing.view;

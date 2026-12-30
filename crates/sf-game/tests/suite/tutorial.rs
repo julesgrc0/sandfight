@@ -1,8 +1,24 @@
 use sf_core::{IRect, IVec2};
-use sf_game::tutorial::{Course, Defeat, MarkKind, Mission, Outcome, PUPIL, Tip};
-use sf_game::{Buttons, Command, Phase, TickInput, WeaponKind};
+use sf_game::tutorial::{Course, Defeat, Level, MarkKind, Mission, Outcome, PUPIL, Subject, Tip};
+use sf_game::{Buttons, Command, Phase, TickInput, VehicleKind, WeaponKind};
 
 const PATIENCE: u32 = 3000;
+
+fn easy(weapon: WeaponKind) -> Course {
+    Course::new(Subject::Weapon(weapon), Level::Easy)
+}
+
+fn mission_of(weapon: WeaponKind) -> &'static Mission {
+    Mission::of(Subject::Weapon(weapon), Level::Easy)
+}
+
+fn subjects() -> impl Iterator<Item = Subject> {
+    let vehicles = [VehicleKind::Tank, VehicleKind::Helicopter];
+    WeaponKind::ALL
+        .into_iter()
+        .map(Subject::Weapon)
+        .chain(vehicles.into_iter().map(Subject::Vehicle))
+}
 
 struct Pupil {
     course: Course,
@@ -11,7 +27,13 @@ struct Pupil {
 impl Pupil {
     fn facing(weapon: WeaponKind) -> Pupil {
         Pupil {
-            course: Course::new(weapon),
+            course: easy(weapon),
+        }
+    }
+
+    fn at(weapon: WeaponKind, level: Level) -> Pupil {
+        Pupil {
+            course: Course::new(Subject::Weapon(weapon), level),
         }
     }
 
@@ -48,7 +70,7 @@ impl Pupil {
         }
         panic!(
             "{:?} waited too long at step {}, x {}, phase {:?}",
-            self.course.mission().weapon,
+            self.course.mission().subject,
             self.course.step(),
             self.x(),
             self.course.game().phase()
@@ -329,8 +351,8 @@ fn one_frag_grenade_covers_the_three_targets() {
 #[test]
 fn every_weapon_has_its_mission() {
     for weapon in WeaponKind::ALL {
-        let mission = Mission::of(weapon);
-        assert_eq!(mission.weapon, weapon);
+        let mission = mission_of(weapon);
+        assert_eq!(mission.weapon(), weapon);
         assert!(!mission.title.is_empty());
         assert!(!mission.steps.is_empty());
         assert!(mission.steps.iter().all(|step| !step.tips.is_empty()));
@@ -340,7 +362,7 @@ fn every_weapon_has_its_mission() {
 #[test]
 fn missions_start_at_rest_on_the_pupils_turn() {
     for weapon in WeaponKind::ALL {
-        let course = Course::new(weapon);
+        let course = easy(weapon);
         let game = course.game();
         assert_eq!(game.phase(), Phase::Action, "{weapon:?}");
         assert_eq!(game.active_player(), Some(PUPIL), "{weapon:?}");
@@ -369,7 +391,7 @@ fn nothing_is_won_without_acting() {
 #[test]
 fn each_goal_shows_where_to_act() {
     let kinds = |weapon| -> Vec<MarkKind> {
-        let course = Course::new(weapon);
+        let course = easy(weapon);
         course.marks().iter().map(|mark| mark.kind).collect()
     };
     assert_eq!(kinds(WeaponKind::Rocket), [MarkKind::Target; 2]);
@@ -489,7 +511,7 @@ fn hints_wait_for_the_end_of_the_shot() {
 #[test]
 fn the_stage_shows_every_actor_and_every_goal() {
     for weapon in WeaponKind::ALL {
-        let course = Course::new(weapon);
+        let course = easy(weapon);
         let stage = course.stage();
         let whole = |area: IRect| stage.union(&area) == stage;
         assert!(
@@ -500,7 +522,7 @@ fn the_stage_shows_every_actor_and_every_goal() {
             course.marks().iter().all(|mark| whole(mark.area)),
             "{weapon:?}"
         );
-        let landmark = Mission::of(weapon).landmark;
+        let landmark = mission_of(weapon).landmark;
         assert!(landmark.is_empty() || whole(landmark), "{weapon:?}");
         assert!(stage.width() <= 216 && stage.height() <= 170, "{weapon:?}");
     }
@@ -584,4 +606,91 @@ fn the_missile_goes_round_the_wall() {
     pupil.order(Command::SetTarget(target));
     pupil.throw(75, 80);
     pupil.wins();
+}
+
+#[test]
+fn every_subject_has_three_levels() {
+    for subject in subjects() {
+        let ammo = Level::ALL.map(|level| {
+            let mission = Mission::of(subject, level);
+            assert_eq!(mission.subject, subject);
+            assert!(!mission.title.is_empty());
+            assert!(!mission.steps.is_empty());
+            mission.ammo
+        });
+        assert_eq!(ammo, [-1, 3, 2], "{subject:?}");
+    }
+}
+
+#[test]
+fn every_level_starts_at_rest_with_its_ammunition() {
+    for subject in subjects() {
+        for level in Level::ALL {
+            let course = Course::new(subject, level);
+            let game = course.game();
+            let mission = course.mission();
+            assert_eq!(course.level(), level);
+            assert_eq!(game.phase(), Phase::Action, "{subject:?}");
+            assert_eq!(game.ammo(PUPIL, mission.weapon()), mission.ammo);
+            assert!(game.world().is_settled(), "{subject:?}");
+            assert_eq!(game.wind(), mission.wind);
+            for unit in game.units() {
+                assert!(unit.is_grounded(game.world()), "{subject:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn vehicle_missions_park_their_vehicle() {
+    for kind in [VehicleKind::Tank, VehicleKind::Helicopter] {
+        let mut course = Course::new(Subject::Vehicle(kind), Level::Easy);
+        let parked = course.game().vehicles()[0].pos;
+        assert_eq!(course.game().vehicles()[0].kind, kind);
+        for _ in 0..120 {
+            course.tick(TickInput::default());
+        }
+        assert_eq!(course.game().vehicles()[0].pos, parked, "{kind:?}");
+    }
+}
+
+fn waste_a_shot(pupil: &mut Pupil) {
+    pupil.throw(80, 10);
+    pupil.next_turn();
+}
+
+#[test]
+fn the_last_rocket_is_waited_for_before_losing() {
+    let mut pupil = Pupil::at(WeaponKind::Rocket, Level::Hard);
+    waste_a_shot(&mut pupil);
+    assert_eq!(pupil.course.outcome(), None);
+    pupil.throw(80, 30);
+    assert!(!pupil.course.game().projectiles().is_empty());
+    while !pupil.course.game().projectiles().is_empty() {
+        assert_eq!(pupil.course.outcome(), None);
+        pupil.wait(1);
+    }
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+}
+
+#[test]
+fn a_walking_sheep_is_waited_for_before_losing() {
+    let mut pupil = Pupil::at(WeaponKind::Sheep, Level::Hard);
+    pupil.hold(Buttons::LEFT, 30);
+    pupil.wait(1);
+    for turn in 0..2 {
+        if turn > 0 {
+            pupil.next_turn();
+        }
+        assert_eq!(pupil.course.outcome(), None);
+        pupil.fire();
+        assert!(!pupil.course.game().walkers().is_empty());
+        while !pupil.course.game().walkers().is_empty() {
+            assert_eq!(pupil.course.outcome(), None);
+            pupil.wait(1);
+        }
+    }
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
 }

@@ -569,7 +569,7 @@ impl UiResources {
         let lone = layout.pages.len() == 1;
         let suggested = view
             .progress
-            .suggested()
+            .suggested_weapon()
             .map_or(WeaponCategory::Shots, |weapon| weapon.category());
         let targets = [TutorialTab::Weapons(suggested), TutorialTab::Elements];
         let skipped = targets.len() - layout.pages.len();
@@ -734,8 +734,8 @@ impl UiResources {
         let shown = PageCard {
             emblem: Emblem::Weapon(weapon),
             name: tr(weapon.spec().name_fr),
-            suggested: view.progress.suggested() == Some(weapon),
-            done: view.progress.is_done(weapon),
+            suggested: view.progress.suggested_weapon() == Some(weapon),
+            done: view.progress.is_started(weapon),
         };
         self.draw_page_card(d, card, &shown, face, view.battle, scale)
     }

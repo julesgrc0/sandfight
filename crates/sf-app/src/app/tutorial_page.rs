@@ -2,6 +2,7 @@ use super::*;
 use crate::tutorial_layout::tutorial_layout;
 use crate::ui::{ELEMENTS_TAB, TutorialAction, TutorialView};
 use sf_game::WeaponCategory;
+use sf_game::tutorial::{Level, Subject};
 use sf_lang::tr;
 
 impl App {
@@ -15,7 +16,7 @@ impl App {
         };
         let progress = &self.settings.tutorial;
         let shown = self.tutorial_tab.unwrap_or_else(|| {
-            match (progress.suggested(), progress.suggested_lesson()) {
+            match (progress.suggested_weapon(), progress.suggested_lesson()) {
                 (Some(weapon), _) => TutorialTab::Weapons(weapon.category()),
                 (None, Some(_)) => TutorialTab::Elements,
                 (None, None) => TutorialTab::Weapons(WeaponCategory::Shots),
@@ -51,7 +52,10 @@ impl App {
             TutorialAction::Learn(element) => {
                 self.dispatch(ScreenEvent::StartLesson(element));
             }
-            TutorialAction::Start(weapon) => self.dispatch(ScreenEvent::StartMission(weapon)),
+            TutorialAction::Start(weapon) => {
+                let subject = Subject::Weapon(weapon);
+                self.dispatch(ScreenEvent::StartMission(subject, Level::Easy));
+            }
         }
     }
 }

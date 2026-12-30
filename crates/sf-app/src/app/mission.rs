@@ -11,7 +11,7 @@ use crate::touch::{PadLayout, PadParts};
 use crate::tutorial::{Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon};
 use crate::tutorial_layout::TutorialTab;
 use crate::ui::PanelView;
-use sf_game::tutorial::{Course, Goal, Mark, Outcome, PUPIL};
+use sf_game::tutorial::{Course, Goal, Level, Mark, Outcome, PUPIL, Subject};
 use sf_game::{BotLevel, WeaponKind};
 use sf_lang::tr;
 
@@ -100,9 +100,9 @@ fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {
 }
 
 impl App {
-    pub(super) fn start_mission(&mut self, weapon: WeaponKind) {
+    pub(super) fn start_mission(&mut self, subject: Subject, level: Level) {
         self.key_names = read_layout(&self.rl);
-        let course = Box::new(Course::new(weapon));
+        let course = Box::new(Course::new(subject, level));
         let actors = 1..course.game().units().len() as u8;
         let seats = std::iter::once(Seat::Human)
             .chain(actors.clone().map(|_| Seat::Bot(BotLevel::Moyen)))
@@ -116,7 +116,9 @@ impl App {
             .collect();
         let settings = course.game().settings().clone();
         let source = MatchSource::Course(course);
-        self.tutorial_tab = Some(TutorialTab::Weapons(weapon.category()));
+        if let Subject::Weapon(weapon) = subject {
+            self.tutorial_tab = Some(TutorialTab::Weapons(weapon.category()));
+        }
         self.new_run(seats, skins, settings, None, Some(source), 0);
         let Some(mut run) = self.run.take() else {
             return;
@@ -251,12 +253,13 @@ impl App {
                 audio.play(if won { Sfx::Victory } else { Sfx::Defeat });
             }
             if won {
-                self.settings.tutorial.finish(course.mission().weapon);
+                let subject = course.mission().subject;
+                self.settings.tutorial.finish(subject, course.level());
                 self.save_settings();
             }
         }
-        let over =
-            matches!(self.screen, Screen::Mission(_)) && course.ended_ticks() >= MISSION_OVER_TICKS;
+        let over = matches!(self.screen, Screen::Mission(..))
+            && course.ended_ticks() >= MISSION_OVER_TICKS;
         over.then_some(ScreenEvent::MissionOver)
     }
 
@@ -266,7 +269,7 @@ impl App {
         scene: &MissionScene,
         dt: f32,
     ) -> Option<MissionFrame> {
-        let ending = matches!(self.screen, Screen::MissionEnd(_));
+        let ending = matches!(self.screen, Screen::MissionEnd(..));
         let mission = run.mission.as_mut()?;
         let course = run.source.as_ref()?.course()?;
         let scale = scene.safe.scale;
@@ -297,7 +300,7 @@ impl App {
             .collect();
         let steps = course.mission().steps;
         let step = &steps[current_step(course)];
-        let weapon = course.mission().weapon;
+        let weapon = course.mission().weapon();
         let end = ending.then(|| course.outcome()).flatten().map(|outcome| {
             let metrics = MenuMetrics {
                 scale,
@@ -336,14 +339,18 @@ impl App {
 
     pub(super) fn follow_end_card(&mut self, run: &MatchRun, action: EndAction) -> ScreenEvent {
         self.play_click();
-        let weapon = run
+        let first = (Subject::Weapon(WeaponKind::Rocket), Level::Easy);
+        let (subject, level) = run
             .source
             .as_ref()
             .and_then(MatchSource::course)
-            .map_or(WeaponKind::Rocket, |course| course.mission().weapon);
+            .map_or(first, |course| (course.mission().subject, course.level()));
         match action {
-            EndAction::Next => ScreenEvent::StartMission(self.settings.tutorial.next_after(weapon)),
-            EndAction::Replay => ScreenEvent::StartMission(weapon),
+            EndAction::Next => {
+                let (next, step) = self.settings.tutorial.next_after(subject, level);
+                ScreenEvent::StartMission(next, step)
+            }
+            EndAction::Replay => ScreenEvent::StartMission(subject, level),
             EndAction::List | EndAction::Experiment => ScreenEvent::Back,
         }
     }

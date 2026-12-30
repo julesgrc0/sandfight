@@ -534,9 +534,16 @@ impl Game {
     }
 
     pub(crate) fn may_shoot(&self, unit: u8) -> bool {
+        self.salvo_started() || self.ammo(unit, self.selected_weapon) != 0
+    }
+
+    fn salvo_started(&self) -> bool {
         let shots = self.selected_weapon.spec().shots;
-        let salvo_started = self.shots_left > 0 && self.shots_left < shots;
-        salvo_started || self.ammo(unit, self.selected_weapon) != 0
+        self.shots_left > 0 && self.shots_left < shots
+    }
+
+    pub(crate) fn salvo_under_way(&self) -> bool {
+        self.phase == Phase::Action && self.salvo_started()
     }
 
     fn run_action_input(&mut self, buttons: Buttons, may_fire_on_press: bool) {
@@ -1257,14 +1264,22 @@ impl Game {
 
     fn resolved(&self) -> bool {
         self.phase_elapsed >= RESOLVE_MIN_TICKS
-            && self.projectiles.is_empty()
-            && self.drill.is_none()
-            && self.walkers.is_empty()
-            && self.flyovers.iter().all(|flyover| flyover.cargo.is_empty())
-            && self.mines.iter().all(|mine| mine.fuse.is_none())
+            && !self.in_motion()
             && self.crates.iter().all(|supply| supply.grounded)
-            && self.all_grounded()
-            && self.vehicles_at_rest()
+    }
+
+    pub(crate) fn in_motion(&self) -> bool {
+        !self.projectiles.is_empty()
+            || self.drill.is_some()
+            || self.rope.is_some()
+            || !self.walkers.is_empty()
+            || self
+                .flyovers
+                .iter()
+                .any(|flyover| !flyover.cargo.is_empty())
+            || self.mines.iter().any(|mine| mine.fuse.is_some())
+            || !self.all_grounded()
+            || !self.vehicles_at_rest()
     }
 
     fn has_living_unit(&self, player: usize) -> bool {

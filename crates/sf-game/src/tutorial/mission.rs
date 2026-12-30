@@ -1,5 +1,7 @@
+use super::level::{Level, Subject};
 use crate::mapgen::arena::{self, Block};
 use crate::settings::{AimGuide, CrateRate, GameSettings, MapSize, TerrainMode};
+use crate::vehicle::VehicleKind;
 use crate::weapon::WeaponKind;
 use sf_core::IRect;
 use sf_sim::{Material, World};
@@ -73,12 +75,17 @@ pub struct Actor {
     pub role: Role,
 }
 
+#[derive(Copy, Clone)]
 pub struct Mission {
-    pub weapon: WeaponKind,
+    pub subject: Subject,
     pub title: &'static str,
     pub steps: &'static [Step],
     pub unhurt: bool,
     pub landmark: IRect,
+    pub ammo: i8,
+    pub wind: i32,
+    pub seconds: u32,
+    pub(crate) vehicle: Option<(VehicleKind, Spot)>,
     pub(crate) also: Option<WeaponKind>,
     pub(crate) start: Spot,
     pub(crate) others: &'static [Actor],
@@ -88,22 +95,29 @@ pub struct Mission {
 }
 
 impl Mission {
-    pub fn of(weapon: WeaponKind) -> &'static Mission {
-        &super::weapons::MISSIONS[weapon.index()]
+    pub fn of(subject: Subject, level: Level) -> &'static Mission {
+        super::missions::find(subject, level)
+    }
+
+    pub fn weapon(&self) -> WeaponKind {
+        match self.subject {
+            Subject::Weapon(weapon) => weapon,
+            Subject::Vehicle(_) => WeaponKind::Rocket,
+        }
     }
 
     pub(crate) fn settings(&self) -> GameSettings {
         let mut ammo = [0; WeaponKind::COUNT];
-        ammo[self.weapon.index()] = -1;
+        ammo[self.weapon().index()] = self.ammo;
         if let Some(weapon) = self.also {
-            ammo[weapon.index()] = -1;
+            ammo[weapon.index()] = self.ammo;
         }
         GameSettings {
             map_size: MapSize::Small,
             terrain: TerrainMode::Generated,
             max_players: 4,
             units_per_player: 1,
-            turn_seconds: 180,
+            turn_seconds: self.seconds,
             wind: false,
             rounds_to_win: 1,
             crates: CrateRate::Off,

@@ -5,7 +5,8 @@ use crate::setup::{LocalSetup, MAX_SEATS, MIN_SEATS, Seat};
 use crate::tutorial_layout::TutorialTab;
 use serde::{Deserialize, Serialize};
 use sf_core::StateHasher;
-use sf_game::{Game, WeaponKind};
+use sf_game::Game;
+use sf_game::tutorial::{Level, Subject};
 use sf_sim::Material;
 
 const VERSION: &[u8] = env!("CARGO_PKG_VERSION").as_bytes();
@@ -35,7 +36,7 @@ pub struct Kept {
 
 pub enum Play {
     None,
-    Mission(WeaponKind),
+    Mission(Subject, Level),
     Lesson(Material),
     Build(Box<HotSeatBuild>),
     Match(Box<LocalMatch>),
@@ -104,7 +105,7 @@ impl Kept {
             (Screen::Build | Screen::Battle | Screen::RoundEnd | Screen::MatchEnd, _, _) => {
                 return None;
             }
-            (Screen::Mission(weapon), None, None) => Play::Mission(*weapon),
+            (Screen::Mission(subject, level), None, None) => Play::Mission(*subject, *level),
             (Screen::Lesson(element), None, None) => Play::Lesson(*element),
             (_, None, None) => Play::None,
             _ => return None,
@@ -138,7 +139,7 @@ fn nests(screen: &Screen) -> bool {
             Screen::Build
                 | Screen::Battle
                 | Screen::RoundEnd
-                | Screen::Mission(_)
+                | Screen::Mission(..)
                 | Screen::Lesson(_)
         ),
         Screen::Settings(previous) => match &**previous {
@@ -172,7 +173,7 @@ pub fn keepable(screen: &Screen) -> Option<Screen> {
         | Screen::DevSounds
         | Screen::DevChat
         | Screen::DevBots => Some(Screen::Menu),
-        Screen::MissionEnd(weapon) => Some(Screen::Mission(*weapon)),
+        Screen::MissionEnd(subject, level) => Some(Screen::Mission(*subject, *level)),
         Screen::LessonEnd(element) => Some(Screen::Lesson(*element)),
         Screen::Paused(previous) => wrapped(previous, &Screen::Paused),
         Screen::Settings(previous) => wrapped(previous, &Screen::Settings),
@@ -186,7 +187,7 @@ mod flat_screen {
     use serde::de::Error as _;
     use serde::ser::Error as _;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use sf_game::WeaponKind;
+    use sf_game::tutorial::{Level, Subject};
     use sf_sim::Material;
 
     const DEEPEST: usize = 4;
@@ -209,7 +210,7 @@ mod flat_screen {
         RoundEnd,
         MatchEnd,
         Tutorial,
-        Mission(WeaponKind),
+        Mission(Subject, Level),
         Lesson(Material),
         JoinForm,
     }
@@ -231,7 +232,7 @@ mod flat_screen {
                 Screen::RoundEnd => break Leaf::RoundEnd,
                 Screen::MatchEnd => break Leaf::MatchEnd,
                 Screen::Tutorial => break Leaf::Tutorial,
-                Screen::Mission(weapon) => break Leaf::Mission(*weapon),
+                Screen::Mission(subject, level) => break Leaf::Mission(*subject, *level),
                 Screen::Lesson(element) => break Leaf::Lesson(*element),
                 Screen::JoinForm => break Leaf::JoinForm,
                 _ => return Err(S::Error::custom("screen")),
@@ -257,7 +258,7 @@ mod flat_screen {
             Leaf::RoundEnd => Screen::RoundEnd,
             Leaf::MatchEnd => Screen::MatchEnd,
             Leaf::Tutorial => Screen::Tutorial,
-            Leaf::Mission(weapon) => Screen::Mission(weapon),
+            Leaf::Mission(subject, level) => Screen::Mission(subject, level),
             Leaf::Lesson(element) => Screen::Lesson(element),
             Leaf::JoinForm => Screen::JoinForm,
         };

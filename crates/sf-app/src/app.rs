@@ -541,7 +541,7 @@ impl App {
     fn veil(&self) -> Color {
         let background = theme().background;
         let alpha = match self.screen {
-            Screen::MissionEnd(_) | Screen::LessonEnd(_) => 0.0,
+            Screen::MissionEnd(..) | Screen::LessonEnd(_) => 0.0,
             _ => screen_fade_alpha(self.screen_age()),
         };
         color(faded(background, alpha))
@@ -562,7 +562,7 @@ impl App {
             Screen::Build
             | Screen::RoundEnd
             | Screen::MatchEnd
-            | Screen::MissionEnd(_)
+            | Screen::MissionEnd(..)
             | Screen::LessonEnd(_)
             | Screen::Failed(_) => Reveal {
                 age,
@@ -595,7 +595,7 @@ impl App {
         }
         let in_battle = matches!(
             self.screen,
-            Screen::Battle | Screen::Mission(_) | Screen::MissionEnd(_)
+            Screen::Battle | Screen::Mission(..) | Screen::MissionEnd(..)
         );
         let terrain_pending = self
             .run
@@ -617,8 +617,8 @@ impl App {
                 self.screen,
                 Screen::Build
                     | Screen::Battle
-                    | Screen::Mission(_)
-                    | Screen::MissionEnd(_)
+                    | Screen::Mission(..)
+                    | Screen::MissionEnd(..)
                     | Screen::Lesson(_)
                     | Screen::LessonEnd(_)
             );
@@ -698,8 +698,8 @@ impl App {
             self.screen,
             Screen::Build
                 | Screen::Battle
-                | Screen::Mission(_)
-                | Screen::MissionEnd(_)
+                | Screen::Mission(..)
+                | Screen::MissionEnd(..)
                 | Screen::Lesson(_)
                 | Screen::LessonEnd(_)
         ) {
@@ -731,7 +731,7 @@ impl App {
             Screen::Settings(_) => self.frame_settings(),
             Screen::Skins(target, _) => self.frame_skins(target),
             Screen::Build => self.frame_run(Self::build_frame),
-            Screen::Battle | Screen::Mission(_) | Screen::MissionEnd(_) => {
+            Screen::Battle | Screen::Mission(..) | Screen::MissionEnd(..) => {
                 self.frame_run(Self::battle_frame)
             }
             Screen::Tutorial => self.frame_tutorial(),
