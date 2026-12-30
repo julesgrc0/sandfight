@@ -1,3 +1,5 @@
+mod aids;
+mod assembly;
 mod canvas;
 mod interact;
 mod layout;
@@ -80,6 +82,8 @@ pub struct SpriteView {
     timeline: timeline::Timeline,
     team: usize,
     look: Option<usize>,
+    help: bool,
+    help_closing: bool,
     cache: Option<(u64, Catalog)>,
 }
 
@@ -105,6 +109,8 @@ impl Default for SpriteView {
             timeline: timeline::Timeline::default(),
             team: 0,
             look: None,
+            help: false,
+            help_closing: false,
             cache: None,
         }
     }
@@ -138,23 +144,26 @@ impl SpriteView {
         context: &FrameContext,
     ) -> Vec<ViewEvent> {
         let idle = FrameInput::default();
-        let input = if context.locked { &idle } else { context.input };
+        let helping = self.help;
+        let locked = context.locked || helping;
+        let input = if locked { &idle } else { context.input };
         let scale = context.scale;
         ui.update_text_size(d, scale);
         let layout = sprite_layout(context.screen, scale, ui.text_size(scale));
         let mut events = Vec::new();
         d.clear_background(color(theme().background));
-        if context.locked {
+        if locked {
             d.gui_lock();
             self.space_tap = false;
         }
         self.handle_keys(editor, input, &mut events);
         self.draw_list(d, ui, editor, input, &layout, scale);
         let hint = self.draw_toolbar(d, ui, editor, input, &layout);
+        let aid_hint = self.draw_aids(d, ui, editor, input, &layout);
         self.draw_canvas(d, ui, editor, input, &layout, scale);
         let timeline_hint = self.draw_timeline(d, ui, editor, input, &layout, scale);
         self.draw_tools(d, ui, editor, input, &layout, scale);
-        self.draw_preview(d, ui, editor, &layout, scale, context.seconds);
+        self.draw_preview(d, ui, editor, &layout, context);
         self.draw_history(d, ui, editor, &layout, &mut events);
         if ui.icon_button(d, &layout.back, Icon::ArrowLeft, false, scale) {
             events.push(ViewEvent::Back);
@@ -175,11 +184,24 @@ impl SpriteView {
             scale,
             theme().text_dim,
         );
-        if let Some(hint) = hint.or(timeline_hint) {
+        if let Some(hint) = hint.or(aid_hint).or(timeline_hint) {
             Self::draw_hint(d, ui, hint, context.screen, scale);
         }
         d.gui_unlock();
+        if helping && self.help {
+            Self::draw_help(d, ui, context.screen, scale);
+            self.dismiss_help(context.input);
+        }
         events
+    }
+
+    fn dismiss_help(&mut self, input: &FrameInput) {
+        self.help_closing |= input.left_pressed;
+        let released = self.help_closing && !input.left_down;
+        if released || input.pressed.contains(&Key::F1) {
+            self.help = false;
+            self.help_closing = false;
+        }
     }
 
     fn status_line(&self, editor: &SpriteEditor, message: &str) -> String {
@@ -264,6 +286,8 @@ impl SpriteView {
                 _ if control => self.handle_shortcut(editor, key, input, events),
                 Key::Num0 => self.camera = None,
                 Key::H => self.grid = !self.grid,
+                Key::N => Self::toggle_onion(editor),
+                Key::F1 => self.help = true,
                 Key::Delete | Key::Backspace => {
                     editor.erase();
                 }
@@ -493,6 +517,31 @@ mod tests {
             &mut events,
         );
         assert!(!editor.can_redo());
+    }
+
+    #[test]
+    fn n_toggles_the_onion_skin_and_f1_opens_the_help_until_dismissed() {
+        let mut view = SpriteView::default();
+        let mut editor = SpriteEditor::new(sf_assets::sprite_files());
+        let mut events = Vec::new();
+        view.handle_keys(&mut editor, &pressed(&[], Key::N), &mut events);
+        assert!(editor.aids().onion.on);
+        view.handle_keys(&mut editor, &pressed(&[], Key::F1), &mut events);
+        assert!(view.help);
+        view.dismiss_help(&pressed(&[], Key::F1));
+        assert!(!view.help);
+        view.help = true;
+        view.dismiss_help(&FrameInput {
+            left_pressed: true,
+            left_down: true,
+            ..FrameInput::default()
+        });
+        assert!(view.help);
+        view.dismiss_help(&FrameInput::default());
+        assert!(!view.help);
+        view.help = true;
+        assert!(view.close_help());
+        assert!(!view.close_help());
     }
 
     #[test]

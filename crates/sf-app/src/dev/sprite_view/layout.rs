@@ -11,6 +11,9 @@ const PREVIEW_HEIGHT: i32 = 112;
 pub(super) const PREVIEW_ZOOM: i32 = 4;
 pub(super) const TOOL_COUNT: usize = 8;
 pub(super) const OPTION_COUNT: usize = 10;
+pub(super) const AID_COUNT: usize = 9;
+const AID_UNITS: [i32; AID_COUNT] = [1, 3, 1, 2, 2, 1, 2, 2, 2];
+const HELP_COLUMNS: i32 = 2;
 const WIDE_OPTIONS: usize = 3;
 const WIDE_ROWS: i32 = 3;
 const SPEED_COUNT: usize = 4;
@@ -38,6 +41,7 @@ pub struct SpriteLayout {
     pub swatches: Vec<Rect>,
     pub tools: [Rect; TOOL_COUNT],
     pub options: [Rect; OPTION_COUNT],
+    pub aids: [Rect; AID_COUNT],
     pub team: [Rect; 3],
     pub look: [Rect; 3],
     pub preview: Rect,
@@ -81,6 +85,7 @@ impl SpriteLayout {
         rects.extend(self.swatches.iter().copied());
         rects.extend(self.tools);
         rects.extend(self.options);
+        rects.extend(self.aids);
         rects.extend(self.team);
         rects.extend(self.look);
         rects.extend(self.speeds);
@@ -239,7 +244,19 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         option_x += w + gap;
         rect
     });
-    let canvas_top = options_top + row + gap;
+    let aids_top = options_top + row + gap;
+    let mut aid_x = center_x;
+    let aids = std::array::from_fn(|index| {
+        let rect = Rect {
+            x: aid_x,
+            y: aids_top,
+            w: AID_UNITS[index] * row,
+            h: row,
+        };
+        aid_x += rect.w + gap;
+        rect
+    });
+    let canvas_top = aids_top + row + gap;
     let canvas = Rect {
         x: center_x,
         y: canvas_top,
@@ -291,6 +308,7 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         swatches,
         tools,
         options,
+        aids,
         team,
         look,
         preview,
@@ -305,6 +323,84 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         save: history[2],
         status,
     }
+}
+
+pub(super) fn preview_split(stage: Rect, game: (i32, i32), gap: i32) -> (Rect, Rect) {
+    let beside = game.0.max(stage.h / 4) + gap;
+    if beside <= stage.w / 2 {
+        let large = Rect {
+            w: stage.w - beside - gap,
+            ..stage
+        };
+        let small = Rect {
+            x: stage.x + stage.w - beside,
+            w: beside,
+            ..stage
+        };
+        (large, small)
+    } else {
+        let below = (game.1 + gap).min(stage.h / 2);
+        let large = Rect {
+            h: stage.h - below - gap,
+            ..stage
+        };
+        let small = Rect {
+            y: stage.y + stage.h - below,
+            h: below,
+            ..stage
+        };
+        (large, small)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct HelpLayout {
+    pub card: Rect,
+    pub title: Rect,
+    pub rows: Vec<(Rect, Rect)>,
+}
+
+pub(super) fn help_layout(screen: (i32, i32), scale: i32, text: i32, count: usize) -> HelpLayout {
+    let gap = 2 * scale;
+    let padding = 6 * scale;
+    let row = text + 2 * scale;
+    let lines = (count as i32 + HELP_COLUMNS - 1) / HELP_COLUMNS;
+    let width = (screen.0 - 2 * padding).min(560 * scale);
+    let height = 2 * padding + row + gap + lines * row;
+    let card = Rect {
+        x: (screen.0 - width) / 2,
+        y: (screen.1 - height) / 2,
+        w: width,
+        h: height,
+    };
+    let title = Rect {
+        x: card.x + padding,
+        y: card.y + padding,
+        w: card.w - 2 * padding,
+        h: row,
+    };
+    let column = (title.w - padding) / HELP_COLUMNS;
+    let key = column * 2 / 5;
+    let rows = (0..count as i32)
+        .map(|index| {
+            let x = title.x + (index / lines) * (column + padding);
+            let y = title.y + row + gap + (index % lines) * row;
+            let keys = Rect {
+                x,
+                y,
+                w: key,
+                h: row,
+            };
+            let label = Rect {
+                x: x + key + gap,
+                y,
+                w: column - key - gap,
+                h: row,
+            };
+            (keys, label)
+        })
+        .collect();
+    HelpLayout { card, title, rows }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -398,6 +494,43 @@ mod tests {
             assert!(!dialog.buttons[1].intersects(&dialog.buttons[2]));
             assert!(dialog.title.y + dialog.title.h <= dialog.buttons[0].y);
         }
+    }
+
+    #[test]
+    fn the_help_fits_the_three_screens_without_overlap() {
+        for (screen, scale) in SCREENS {
+            let text = FONT_HEIGHT * scale;
+            let layout = help_layout(screen, scale, text, 23);
+            assert!(inside(&layout.card, screen), "{screen:?} {:?}", layout.card);
+            let mut rects = vec![layout.title];
+            rects.extend(layout.rows.iter().flat_map(|&(keys, label)| [keys, label]));
+            for (index, rect) in rects.iter().enumerate() {
+                assert!(rect.h >= text);
+                assert!(rect.x >= layout.card.x && rect.y >= layout.card.y);
+                assert!(rect.x + rect.w <= layout.card.x + layout.card.w);
+                assert!(rect.y + rect.h <= layout.card.y + layout.card.h);
+                for other in &rects[index + 1..] {
+                    assert!(!rect.intersects(other), "{screen:?} {rect:?} {other:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_game_size_preview_sits_beside_or_under_the_large_one() {
+        let stage = Rect {
+            x: 10,
+            y: 10,
+            w: 100,
+            h: 80,
+        };
+        let (large, small) = preview_split(stage, (20, 30), 2);
+        assert_eq!((small.y, small.h), (stage.y, stage.h));
+        assert!(small.w >= 20 && !large.intersects(&small));
+        let (large, small) = preview_split(stage, (160, 30), 2);
+        assert_eq!((small.x, small.w), (stage.x, stage.w));
+        assert!(small.h >= 30 && !large.intersects(&small));
+        assert_eq!(small.y + small.h, stage.y + stage.h);
     }
 
     #[test]

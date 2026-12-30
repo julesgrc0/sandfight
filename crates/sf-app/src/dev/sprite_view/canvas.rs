@@ -1,4 +1,5 @@
 use super::SpriteView;
+use super::aids::draw_backdrop;
 use super::interact::shift_held;
 use super::layout::{SpriteLayout, bounds};
 use crate::dev::sprite_editor::{SpriteEditor, Tool};
@@ -299,7 +300,9 @@ impl SpriteView {
                 w: width * zoom,
                 h: height * zoom,
             };
-            draw_checker(&mut clip, &shown, (zoom / 2).max(1));
+            let backdrop = editor.aids().backdrop;
+            draw_backdrop(&mut clip, &shown, (zoom / 2).max(1), backdrop);
+            self.draw_underlay(&mut clip, editor, origin, zoom);
             let sprite = editor.sprite();
             draw_pixels(
                 &mut clip,
@@ -309,6 +312,7 @@ impl SpriteView {
                 (origin.0 as f32, origin.1 as f32),
                 zoom as f32,
             );
+            Self::draw_difference(&mut clip, editor, origin, zoom, scale);
             self.draw_shape_preview(&mut clip, editor, &canvas, input);
             if self.grid && zoom >= GRID_MIN_ZOOM {
                 for x in 0..=width {

@@ -1,12 +1,16 @@
-use super::SpriteView;
+use super::aids::draw_backdrop;
+use super::assembly::assembled;
 use super::canvas::draw_image;
-use super::layout::{PREVIEW_ZOOM, SpriteLayout, fitted};
+use super::layout::{PREVIEW_ZOOM, SpriteLayout, fitted, preview_split};
 use super::playback::{SPEEDS, finished, locate, span, start_of};
+use super::{FrameContext, SpriteView};
+use crate::camera::{self, Camera};
 use crate::dev::sprite_editor::SpriteEditor;
 use crate::ui::UiResources;
 use raylib::prelude::*;
 use sf_assets::look::{Look, styled_with};
 use sf_assets::{Catalog, RgbaImage, SpriteFile, SpriteId};
+use sf_game::GameSettings;
 use sf_game::tuning::TICKS_PER_SECOND;
 
 const LOOKS_FILE: &str = "looks.sfs";
@@ -20,6 +24,17 @@ fn looks_layers(files: &[SpriteFile]) -> &[sf_assets::SheetSprite] {
         .iter()
         .find(|file| file.path.ends_with(LOOKS_FILE))
         .map_or(&[], |file| &file.sprites[..])
+}
+
+fn game_zoom(screen: (i32, i32)) -> i32 {
+    let grid = GameSettings::default().grid_size();
+    let lowest = Camera::lowest_level(grid, screen, true);
+    (Camera::fit_level(grid, screen).max(lowest) + 2).min(camera::MAX_ZOOM)
+}
+
+fn game_pixels(size: (i32, i32), density: i32, zoom: i32) -> (i32, i32) {
+    let scaled = |length: i32| (length * zoom / density).max(1);
+    (scaled(size.0), scaled(size.1))
 }
 
 impl SpriteView {
@@ -52,20 +67,49 @@ impl SpriteView {
         ui: &UiResources,
         editor: &SpriteEditor,
         layout: &SpriteLayout,
-        scale: i32,
-        seconds: f32,
+        context: &FrameContext,
     ) {
+        let scale = context.scale;
         if self.playing {
-            self.clock += seconds * SPEEDS[self.speed].0;
+            self.clock += context.seconds * SPEEDS[self.speed].0;
         }
         let (frame, _) = self.playhead(editor);
         ui.draw_card(d, &layout.preview);
-        let image = self.preview_image(editor, frame);
+        let ticks = self.clock_ticks();
+        let (image, density) = match assembled(editor, frame, ticks, self.team()) {
+            Some(vehicle) => (vehicle, 1),
+            None => {
+                let density = sprite_id(&editor.sprite().name).map_or(1, SpriteId::density);
+                (self.preview_image(editor, frame), density)
+            }
+        };
         let stage = layout.preview_stage(scale);
         let size = (image.width as i32, image.height as i32);
-        let (shown, zoom) = fitted(stage, size, PREVIEW_ZOOM * scale);
+        let game = game_pixels(size, density, game_zoom(context.screen));
+        let (large, small) = preview_split(stage, game, 2 * scale);
         let mut clip = d.begin_scissor_mode(stage.x, stage.y, stage.w, stage.h);
+        draw_backdrop(&mut clip, &stage, 4 * scale, editor.aids().backdrop);
+        let (shown, zoom) = fitted(large, size, PREVIEW_ZOOM * scale);
         draw_image(&mut clip, &image, shown, zoom);
+        let exact = game.0 <= small.w && game.1 <= small.h;
+        let (width, height) = if exact {
+            game
+        } else {
+            let (fit, _) = fitted(small, game, 1);
+            (fit.width as i32, fit.height as i32)
+        };
+        let shown = Rectangle::new(
+            (small.x + (small.w - width) / 2) as f32,
+            (small.y + (small.h - height) / 2) as f32,
+            width as f32,
+            height as f32,
+        );
+        draw_image(
+            &mut clip,
+            &image,
+            shown,
+            width as f32 / size.0.max(1) as f32,
+        );
     }
 }
 
@@ -119,6 +163,14 @@ mod tests {
             ..SpriteView::default()
         };
         view.playhead(editor).0
+    }
+
+    #[test]
+    fn the_game_size_follows_the_camera_and_the_density() {
+        assert!((3..=camera::MAX_ZOOM).contains(&game_zoom((800, 600))));
+        assert!(game_zoom((1920, 1080)) >= game_zoom((800, 600)));
+        assert_eq!(game_pixels((32, 12), 1, 4), (128, 48));
+        assert_eq!(game_pixels((16, 10), 2, 3), (24, 15));
     }
 
     #[test]

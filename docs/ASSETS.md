@@ -39,6 +39,16 @@ Chaque fichier de `data/` est inclus par `include_str!` ou `include_bytes!` (`SP
 
 Le menu Développement (build debug natif uniquement) propose l'éditeur de sprites et d'animations (pinceau, gomme, remplissage, ligne, rectangle, ellipse, sélection avec copier, couper, coller et retourner, pipette, symétrie, zoom, annuler et rétablir, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `source_dir()` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
 
+### Éditeur de sprites
+
+- Outils : pinceau (B), gomme (E), remplissage (G), ligne (L), rectangle (R), ellipse (O), sélection (S), pipette (I). F1 affiche tous les raccourcis.
+- Ligne de temps : la largeur d'une case suit la durée de l'image ; le bord droit ou les boutons - et + la changent. Elle écrit la ligne `timing`, effacée quand toutes les durées valent la cadence habituelle. L'accueil, le combat et l'aperçu la suivent.
+- Pelure d'oignon (N) : 1 à 3 images avant (rouge) et après (bleu), opacité de 10 à 80 %, en boucle ou non. Elle reste sous l'image courante et n'est jamais enregistrée.
+- Référence : garde l'image courante en fond, même en changeant de sprite, avec sa propre opacité.
+- Différence : entoure les pixels changés depuis l'image précédente.
+- Fond : damier, ciel, terre, noir ou blanc, pour le plan et l'aperçu.
+- Aperçu : agrandi, avec à côté (ou dessous pour un sprite large) la taille du jeu à un zoom de combat habituel, densité 2 comprise. Les pièces du tank et de l'hélicoptère sont montrées assemblées.
+
 ## Planches de contrôle
 
 `cargo xtask sheets` lance `cargo run -p sf-assets --example contact_sheet -- target/sheets` et `cargo run -p sf-app --example season_swatches -- target/sheets` :

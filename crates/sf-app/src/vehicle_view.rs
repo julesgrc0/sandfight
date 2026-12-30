@@ -24,6 +24,12 @@ const LEAN_REACH: i32 = 12;
 const ROTOR_TICKS: u64 = 3;
 const LIGHT_TICKS: u64 = 24;
 const TANK_TURRET_TOP: i32 = -16;
+pub(crate) const TANK_BODY_AT: (i32, i32) = (-14, -12);
+pub(crate) const TANK_TURRET_AT: (i32, i32) = (-7, TANK_TURRET_TOP);
+pub(crate) const TANK_BARREL_MOUNT: (i32, i32) = (0, -12);
+pub(crate) const HELICOPTER_BODY_AT: (i32, i32) = (-16, -7);
+pub(crate) const HELICOPTER_TAIL_AT: (i32, i32) = (-15, -4);
+pub(crate) const HELICOPTER_ROTOR_AT: (i32, i32) = (-16, -9);
 const TANK_RIDER: Rider = Rider {
     left: -4,
     top: -21,
@@ -175,6 +181,10 @@ impl Rig {
     }
 }
 
+fn cells((x, y): (i32, i32)) -> (f32, f32) {
+    (x as f32, y as f32)
+}
+
 struct Pose {
     team: usize,
     aim_degrees: f32,
@@ -254,12 +264,12 @@ impl BattleView {
         match kind {
             VehicleKind::Tank => {
                 let barrel = self.first_frame(SpriteId::TankBarrel, 0, 0);
-                rig.barrel(d, barrel, (0.0, -12.0), pose.aim_degrees);
+                rig.barrel(d, barrel, cells(TANK_BARREL_MOUNT), pose.aim_degrees);
                 let body = self.first_frame(SpriteId::TankBody, pose.tracks, pose.team);
-                rig.part(d, body, (-14.0, -12.0), body.height());
+                rig.part(d, body, cells(TANK_BODY_AT), body.height());
                 self.draw_rider(d, rig, pose, TANK_RIDER, players);
                 let turret = self.first_frame(SpriteId::TankTurret, 0, pose.team);
-                rig.part(d, turret, (-7.0, TANK_TURRET_TOP as f32), turret.height());
+                rig.part(d, turret, cells(TANK_TURRET_AT), turret.height());
             }
             VehicleKind::Helicopter => {
                 let spin = if pose.active {
@@ -273,16 +283,16 @@ impl BattleView {
                     0
                 };
                 let body = self.first_frame(SpriteId::HelicopterBody, light, pose.team);
-                rig.part(d, body, (-16.0, -7.0), body.height());
+                rig.part(d, body, cells(HELICOPTER_BODY_AT), body.height());
                 if self.draw_rider(d, rig, pose, PILOT, players) {
                     for cell in COCKPIT_GLINT {
                         rig.glint(d, cell);
                     }
                 }
                 let tail = self.first_frame(SpriteId::HelicopterTail, spin, 0);
-                rig.part(d, tail, (-15.0, -4.0), tail.height());
+                rig.part(d, tail, cells(HELICOPTER_TAIL_AT), tail.height());
                 let rotor = self.first_frame(SpriteId::HelicopterRotor, spin, 0);
-                rig.part(d, rotor, (-16.0, -9.0), rotor.height());
+                rig.part(d, rotor, cells(HELICOPTER_ROTOR_AT), rotor.height());
             }
         }
     }

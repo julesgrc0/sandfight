@@ -1,9 +1,11 @@
+mod aids;
 mod history;
 mod paint;
 mod selection;
 mod shapes;
 mod timing;
 
+pub use aids::{Aids, Backdrop, Onion, OnionLayer, Reference, Side, next_opacity, next_reach};
 use history::{History, Stroke};
 use selection::Clipboard;
 use sf_core::IRect;
@@ -128,6 +130,7 @@ pub struct SpriteEditor {
     history: History,
     stroke: Option<Stroke>,
     revision: u64,
+    aids: Aids,
 }
 
 impl SpriteEditor {
@@ -152,6 +155,7 @@ impl SpriteEditor {
             history: History::default(),
             stroke: None,
             revision: 0,
+            aids: Aids::default(),
         }
     }
 
