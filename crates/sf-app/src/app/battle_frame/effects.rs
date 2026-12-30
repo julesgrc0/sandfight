@@ -2,6 +2,7 @@ use super::*;
 use crate::quick_chat::FeedLine;
 use crate::reactions_view::BubbleSpec;
 use crate::shot_fx::trail_of;
+use crate::sprites::{projectile_sprite, projectile_tail};
 use crate::stats::FrameBars;
 use sf_game::TICKS_PER_SECOND;
 
@@ -115,8 +116,9 @@ impl App {
             graphics.particles,
             game.projectiles().iter().map(|projectile| {
                 let cells_per_second = TICKS_PER_SECOND as f32;
+                let id = projectile_sprite(projectile.weapon, projectile.load);
                 (
-                    (projectile.pos.x.to_f32(), projectile.pos.y.to_f32()),
+                    projectile_tail(projectile, self.battle.sprite_size(id)),
                     (
                         projectile.vel.x.to_f32() * cells_per_second,
                         projectile.vel.y.to_f32() * cells_per_second,

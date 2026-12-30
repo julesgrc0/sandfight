@@ -1,4 +1,5 @@
 use crate::reactions::Mood;
+use raylib::prelude::{Rectangle, Vector2};
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
 use sf_game::tuning::TICKS_PER_SECOND;
@@ -226,9 +227,81 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
     }
 }
 
-pub fn mirrors_to_the_left(projectile: &Projectile) -> bool {
-    (projectile.load == Load::Shell || projectile.weapon == WeaponKind::HomingMissile)
-        && projectile.vel.x.signum() < 0
+#[derive(Clone, Copy, PartialEq)]
+enum Nose {
+    Right,
+    Down,
+}
+
+fn nose(projectile: &Projectile) -> Option<Nose> {
+    match (projectile.load, projectile.weapon) {
+        (Load::Shell, _) => Some(Nose::Right),
+        (Load::Weapon, WeaponKind::Rocket | WeaponKind::HomingMissile) => Some(Nose::Right),
+        (Load::Weapon, WeaponKind::Airstrike) => Some(Nose::Down),
+        _ => None,
+    }
+}
+
+fn velocity(projectile: &Projectile) -> (f32, f32) {
+    (projectile.vel.x.to_f32(), projectile.vel.y.to_f32())
+}
+
+pub fn projectile_degrees(projectile: &Projectile) -> f32 {
+    let (x, y) = velocity(projectile);
+    let Some(nose) = nose(projectile).filter(|_| x != 0.0 || y != 0.0) else {
+        return 0.0;
+    };
+    let heading = y.atan2(x).to_degrees();
+    match nose {
+        Nose::Right => heading,
+        Nose::Down => heading - 90.0,
+    }
+}
+
+pub fn projectile_turn(projectile: &Projectile) -> (f32, bool) {
+    let flipped = nose(projectile) == Some(Nose::Right) && velocity(projectile).0 < 0.0;
+    (projectile_degrees(projectile), flipped)
+}
+
+pub struct Turned {
+    pub dest: Rectangle,
+    pub pivot: Vector2,
+    pub degrees: f32,
+    pub mirrored: bool,
+}
+
+pub fn turned_about(
+    origin: (i32, i32),
+    size: (f32, f32),
+    (degrees, flipped): (f32, bool),
+) -> Turned {
+    let half = Vector2::new(size.0 / 2.0, size.1 / 2.0);
+    Turned {
+        dest: Rectangle::new(
+            origin.0 as f32 + half.x,
+            origin.1 as f32 + half.y,
+            size.0,
+            size.1,
+        ),
+        pivot: half,
+        degrees: if flipped { degrees + 180.0 } else { degrees },
+        mirrored: flipped,
+    }
+}
+
+pub fn projectile_tail(projectile: &Projectile, cells: (i32, i32)) -> (f32, f32) {
+    let at = (projectile.pos.x.to_f32(), projectile.pos.y.to_f32());
+    let (x, y) = velocity(projectile);
+    let speed = x.hypot(y);
+    let Some(nose) = nose(projectile).filter(|_| speed > 0.0) else {
+        return at;
+    };
+    let length = match nose {
+        Nose::Right => cells.0,
+        Nose::Down => cells.1,
+    } as f32;
+    let reach = length / 2.0 / speed;
+    (at.0 - x * reach, at.1 - y * reach)
 }
 
 pub fn crate_sprite(kind: CrateKind) -> SpriteId {
@@ -632,6 +705,115 @@ mod tests {
             projectile_sprite(WeaponKind::Rifle, Load::Bullet),
             SpriteId::ProjBullet
         );
+    }
+
+    fn flying(weapon: WeaponKind, load: Load, vel: (i32, i32)) -> Projectile {
+        Projectile {
+            weapon,
+            owner: 0,
+            pos: sf_core::FxVec2::from_ints(100, 50),
+            vel: sf_core::FxVec2::from_ints(vel.0, vel.1),
+            age: 1,
+            fuse: None,
+            load,
+            homing: None,
+        }
+    }
+
+    fn close(value: f32, expected: f32) {
+        assert!((value - expected).abs() < 0.01, "{value} != {expected}");
+    }
+
+    #[test]
+    fn pointed_shots_follow_their_path() {
+        let shots = [
+            (WeaponKind::Rocket, Load::Weapon),
+            (WeaponKind::Rocket, Load::Shell),
+            (WeaponKind::HomingMissile, Load::Weapon),
+        ];
+        let headings = [
+            ((1, 0), 0.0),
+            ((0, 1), 90.0),
+            ((-1, 0), 180.0),
+            ((1, -1), -45.0),
+            ((0, 0), 0.0),
+        ];
+        for (weapon, load) in shots {
+            for (vel, expected) in headings {
+                close(projectile_degrees(&flying(weapon, load, vel)), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn the_strike_missile_is_drawn_nose_down() {
+        let missile = |vel| flying(WeaponKind::Airstrike, Load::Weapon, vel);
+        close(projectile_degrees(&missile((0, 1))), 0.0);
+        close(projectile_degrees(&missile((1, 0))), -90.0);
+        close(projectile_degrees(&missile((0, 0))), 0.0);
+        assert!(!projectile_turn(&missile((-1, 1))).1);
+    }
+
+    #[test]
+    fn round_shots_never_turn() {
+        let shots = [
+            (WeaponKind::Grenade, Load::Weapon),
+            (WeaponKind::AtomicBomb, Load::Weapon),
+            (WeaponKind::FragGrenade, Load::Shard),
+            (WeaponKind::Rifle, Load::Bullet),
+            (WeaponKind::Girder, Load::Girder(sf_game::GirderLean::Flat)),
+        ];
+        for (weapon, load) in shots {
+            let turn = projectile_turn(&flying(weapon, load, (-3, 2)));
+            assert_eq!(turn, (0.0, false), "{weapon:?} {load:?}");
+        }
+    }
+
+    #[test]
+    fn a_shot_heading_left_keeps_its_belly_down() {
+        let turn = |vel| projectile_turn(&flying(WeaponKind::Rocket, Load::Weapon, vel));
+        assert!(!turn((1, 1)).1);
+        assert!(!turn((0, 1)).1);
+        assert!(turn((-1, 1)).1);
+        close(turn((-1, 0)).0, 180.0);
+    }
+
+    #[test]
+    fn a_turned_shot_stays_on_its_center() {
+        for turn in [(0.0, false), (37.0, false), (180.0, true)] {
+            let turned = turned_about((10, 20), (24.0, 12.0), turn);
+            close(
+                turned.dest.x - turned.pivot.x + turned.dest.width / 2.0,
+                22.0,
+            );
+            close(
+                turned.dest.y - turned.pivot.y + turned.dest.height / 2.0,
+                26.0,
+            );
+            close(turned.dest.x, 22.0);
+            close(turned.dest.y, 26.0);
+        }
+        let upright = turned_about((0, 0), (24.0, 12.0), (30.0, false));
+        assert!(!upright.mirrored);
+        close(upright.degrees, 30.0);
+        let flipped = turned_about((0, 0), (24.0, 12.0), (180.0, true));
+        assert!(flipped.mirrored);
+        close(flipped.degrees, 360.0);
+    }
+
+    #[test]
+    fn smoke_leaves_from_the_tail() {
+        let tail = |weapon, load, vel| projectile_tail(&flying(weapon, load, vel), (6, 3));
+        let rocket = tail(WeaponKind::Rocket, Load::Weapon, (5, 0));
+        close(rocket.0, 97.0);
+        close(rocket.1, 50.0);
+        let falling = projectile_tail(&flying(WeaponKind::Airstrike, Load::Weapon, (0, 2)), (3, 6));
+        close(falling.0, 100.0);
+        close(falling.1, 47.0);
+        let grenade = tail(WeaponKind::Grenade, Load::Weapon, (5, 0));
+        close(grenade.0, 100.0);
+        let still = tail(WeaponKind::Rocket, Load::Weapon, (0, 0));
+        close(still.0, 100.0);
     }
 
     #[test]

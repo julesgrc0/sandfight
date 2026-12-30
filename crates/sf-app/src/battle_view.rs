@@ -39,7 +39,7 @@ use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
 use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cells,
-    held_sprite, mirrors_to_the_left, projectile_frame, projectile_sprite, unit_sprite,
+    held_sprite, projectile_frame, projectile_sprite, projectile_turn, turned_about, unit_sprite,
 };
 use crate::stack_text::StackText;
 use crate::theme::theme;
@@ -573,15 +573,9 @@ impl BattleView {
             });
             let base = to_screen((cell.x - width / 2, cell.y - height / 2));
             let origin = (base.0 + ahead.0, base.1 + ahead.1);
-            let placement = Placement {
-                mirrored: mirrors_to_the_left(projectile),
-                ..Placement::neutral(
-                    projectile_frame(id, tick, self.frames(id, 0).len()),
-                    origin,
-                    zoom,
-                )
-            };
-            self.draw_sprite(d, id, &placement);
+            let frame_index = projectile_frame(id, tick, self.frames(id, 0).len());
+            let placement = Placement::neutral(frame_index, origin, zoom);
+            self.draw_turned(d, id, &placement, projectile_turn(projectile));
         }
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);

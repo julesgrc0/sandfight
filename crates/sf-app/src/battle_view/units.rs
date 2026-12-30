@@ -62,6 +62,28 @@ impl BattleView {
         self.draw_tinted(d, id, placement, Color::WHITE);
     }
 
+    pub(super) fn draw_turned(
+        &self,
+        d: &mut impl RaylibDraw,
+        id: SpriteId,
+        placement: &Placement,
+        turn: (f32, bool),
+    ) {
+        let frames = self.frames(id, placement.team);
+        let sprite = &frames[placement.frame % frames.len()];
+        let zoom = placement.zoom / id.density() as f32;
+        let size = (sprite.width() as f32 * zoom, sprite.height() as f32 * zoom);
+        let turned = turned_about(placement.at, size, turn);
+        sprite.draw_about(
+            d,
+            sprite.height(),
+            turned.dest,
+            (turned.pivot, turned.degrees),
+            turned.mirrored,
+            Color::WHITE,
+        );
+    }
+
     pub(super) fn draw_tinted(
         &self,
         d: &mut impl RaylibDraw,
