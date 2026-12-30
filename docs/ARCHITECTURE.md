@@ -98,7 +98,7 @@ sequenceDiagram
 
 ## Déroulé d'une partie
 
-`Game::step(&TickInput)` tourne à 60 ticks par seconde ; seule l'intention du joueur actif entre dans `TickInput`. `SAVE_VERSION` vaut 12.
+`Game::step(&TickInput)` tourne à 60 ticks par seconde ; seule l'intention du joueur actif entre dans `TickInput`. `SAVE_VERSION` vaut 14.
 
 ```mermaid
 stateDiagram-v2
