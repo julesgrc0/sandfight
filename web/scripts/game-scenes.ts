@@ -29,9 +29,14 @@ const SETTINGS_BUTTON = { x: 639, y: 393 };
 const LOCAL_BUTTON = { x: 640, y: 318 };
 const LAUNCH_BUTTON = { x: 1184, y: 34 };
 const TUTORIAL_BUTTON = { x: 640, y: 418 };
-const ELEMENTS_PAGE = { x: 794, y: 84 };
-const ROCKET_MISSION = { x: 285, y: 186 };
-const EARTH_LESSON = { x: 390, y: 314 };
+const ELEMENTS_SECTION = { x: 1195, y: 82 };
+const TOOLS_SECTION = { x: 720, y: 82 };
+const CLOSED_LEVEL = { x: 1190, y: 280 };
+const ROCKET_MISSION = { x: 380, y: 280 };
+const EARTH_LESSON = { x: 937, y: 356 };
+const PAGE_NOTCHES = 3;
+const NOTCH = 120;
+const SCROLL_FRAMES = 20;
 const SETTINGS_TABS: [string, Point][] = [
 	['general', { x: 307, y: 94 }],
 	['clavier', { x: 739, y: 94 }],
@@ -229,20 +234,31 @@ export const scenes: Record<string, (run: SceneRun) => Promise<void>> = {
 		await click(page, PLAY_BUTTON);
 		const play = await page.shot('jouer');
 		await click(page, TUTORIAL_BUTTON);
-		const weapons = await page.shot('tutoriel-armes');
-		expectNewScreen('tutoriel', play, weapons);
-		await run.keep(weapons);
+		const top = await page.shot('tutoriel-haut');
+		expectNewScreen('tutoriel', play, top);
+		await run.keep(top);
 		run.count(await page.step(60));
-		await click(page, ELEMENTS_PAGE);
-		const elements = await page.shot('tutoriel-elements');
-		expectNewScreen('tutoriel', weapons, elements);
+		await page.hover(ZOOM_POINT.x, ZOOM_POINT.y);
+		for (let notch = 0; notch < PAGE_NOTCHES; notch++) {
+			await page.wheel(NOTCH);
+			await page.step(SCROLL_FRAMES);
+		}
+		const middle = await page.shot('tutoriel-milieu');
+		expectNewScreen('tutoriel', top, middle);
+		await run.keep(middle);
+		await click(page, ELEMENTS_SECTION);
+		const elements = await page.shot('tutoriel-bas');
+		expectNewScreen('tutoriel', middle, elements);
 		await run.keep(elements);
 		run.count(await page.step(60));
+		await click(page, TOOLS_SECTION);
+		await click(page, CLOSED_LEVEL);
+		await run.keep(await page.shot('tutoriel-ferme'));
 	},
 	async lecon(run) {
 		for (const [name, path] of [
 			['mission', [PLAY_BUTTON, TUTORIAL_BUTTON, ROCKET_MISSION]],
-			['lecon', [PLAY_BUTTON, TUTORIAL_BUTTON, ELEMENTS_PAGE, EARTH_LESSON]]
+			['lecon', [PLAY_BUTTON, TUTORIAL_BUTTON, ELEMENTS_SECTION, EARTH_LESSON]]
 		] as const) {
 			const page = await run.open({ query: '?theme=ete' });
 			await page.step(HOME_FRAMES);
