@@ -10,7 +10,6 @@ const EXHAUST_TINT: char = 'h';
 const EXHAUST_ALPHA: f32 = 0.7;
 const EXHAUST_BACK_CELLS: f32 = 5.0;
 const EXHAUST_RISE_CELLS: f32 = 4.0;
-const EXHAUST_HEIGHT: i32 = 7;
 const GLINT_TINT: char = 'w';
 const GLINT_LENGTH: i32 = 3;
 
@@ -66,9 +65,10 @@ pub(crate) fn draw_exhaust(
     let away = -(facing.sign() as f32);
     for age in idle::exhaust_puffs(seconds, animated) {
         let size = 1 + (age * 2.0) as i32;
+        let half = size as f32 / 2.0;
         let at = (
-            away * age * EXHAUST_BACK_CELLS,
-            -(EXHAUST_HEIGHT as f32) - age * EXHAUST_RISE_CELLS,
+            away * age * EXHAUST_BACK_CELLS - half,
+            -age * EXHAUST_RISE_CELLS - half,
         );
         let tint = faded(palette(EXHAUST_TINT), EXHAUST_ALPHA * (1.0 - age));
         cell_rect(d, rear, at, (size, size), zoom, tint);

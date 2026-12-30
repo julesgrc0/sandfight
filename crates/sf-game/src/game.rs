@@ -1300,10 +1300,10 @@ impl Game {
     }
 
     pub(crate) fn drop_broken_holds(&mut self) {
-        if self
-            .drill
-            .is_some_and(|drill| self.lost_hold(drill.unit, Motion::Drilling))
-        {
+        if self.drill.is_some_and(|drill| {
+            !self.units[usize::from(drill.unit)].alive
+                || drill.idle == 0 && self.lost_hold(drill.unit, Motion::Drilling)
+        }) {
             self.stop_drill();
         }
         if self

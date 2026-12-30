@@ -91,7 +91,7 @@ fn drilling_leaves_no_floating_speck() {
     game.step(&command(Command::SelectWeapon(WeaponKind::Drill)));
     game.step(&held(Buttons::FIRE));
     for _ in 0..200 {
-        game.step(&held(Buttons::DOWN));
+        game.step(&held(Buttons::FIRE | Buttons::DOWN));
     }
     let driller = &game.units()[usize::from(game.drill().expect("drill").unit)];
     assert!(driller.rect().min_y > 219, "{:?}", driller.rect());

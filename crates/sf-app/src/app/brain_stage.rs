@@ -140,6 +140,7 @@ impl TrialStage {
             apply_event(&mut sinks, &moment, event);
         }
         self.effects.advance(dt);
+        self.effects.settle_vehicles(game, dt, graphics.animations);
         self.particles.advance(dt);
         self.ripples.advance(dt);
     }

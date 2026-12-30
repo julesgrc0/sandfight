@@ -30,8 +30,8 @@ pub(super) fn screen_point(
 }
 
 pub fn plane_center_x(flyover: &Flyover, tick: u64, width: i32, alpha: f32) -> f32 {
-    let now = flyover.center_x(tick, width) as f32;
-    let next = flyover.center_x(tick + 1, width) as f32;
+    let cells = |tick| flyover.center_hundredths(tick, width) as f32 / 100.0;
+    let (now, next) = (cells(tick), cells(tick + 1));
     now + (next - now) * alpha.clamp(0.0, 1.0)
 }
 
@@ -192,6 +192,8 @@ mod tests {
             from_left,
             cargo: Vec::<Cargo>::new(),
             released_at: None,
+            slow_from: 0,
+            slow_to: 0,
         }
     }
 

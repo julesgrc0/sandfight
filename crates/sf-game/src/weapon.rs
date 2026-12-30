@@ -256,7 +256,7 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         false,
     ),
     spec(
-        "Foreuse",
+        "Perceuse",
         Aiming::None,
         false,
         1,

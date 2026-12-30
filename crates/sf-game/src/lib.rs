@@ -70,7 +70,7 @@ pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPla
 pub use drill::Drill;
 pub use event::GameEvent;
 pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
-pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind};
+pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind, Pace};
 pub use game::{Game, Phase};
 pub use input::{Buttons, Command, TickInput};
 pub use map_options::{

@@ -14,6 +14,7 @@ const ENGINE_TICKS: u64 = 12;
 const ROLLING_TICKS: u64 = 6;
 const ROTOR_TICKS: u64 = 15;
 const GUST_TICKS: u64 = 45;
+const DIG_TICKS: u64 = 8;
 
 pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
@@ -45,6 +46,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             } else {
                 Sfx::ExplosionLarge
             }),
+        GameEvent::Drilled { .. } => Some(Sfx::Dig),
         GameEvent::RopeHooked { .. } => Some(Sfx::GrappleHook),
         GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
         GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
@@ -193,12 +195,17 @@ impl VehicleHum {
 #[derive(Default)]
 pub struct GunRattle {
     next: u64,
+    dig_at: u64,
 }
 
 impl GunRattle {
     pub fn spaced(&mut self, mut cues: Vec<Sfx>, tick: u64) -> Vec<Sfx> {
         let period = u64::from(BURST_INTERVAL_TICKS);
-        cues.retain(|&cue| cue != Sfx::MachineGun || beat(&mut self.next, tick, period));
+        cues.retain(|&cue| match cue {
+            Sfx::MachineGun => beat(&mut self.next, tick, period),
+            Sfx::Dig => beat(&mut self.dig_at, tick, DIG_TICKS),
+            _ => true,
+        });
         cues
     }
 }
@@ -222,6 +229,28 @@ mod tests {
     use crate::test_game::{game_in_action, park_beside_active, press};
     use sf_game::{BotLevel, CrateKind, TimeStage};
     use sf_game::{Buttons, TickInput};
+
+    #[test]
+    fn the_drill_grinds_at_a_steady_pace() {
+        let bit = GameEvent::Drilled {
+            unit: 0,
+            x: 0,
+            y: 0,
+            dx: 0,
+            dy: 1,
+        };
+        let mut rattle = GunRattle::default();
+        let heard = (0..24)
+            .step_by(4)
+            .filter(|&tick| {
+                !rattle
+                    .spaced(cues_for_tick(std::slice::from_ref(&bit), &[], &[]), tick)
+                    .is_empty()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(heard, [0, 8, 16]);
+        assert_eq!(cues_for_tick(&[], &[], &[]), []);
+    }
 
     #[test]
     fn turn_start_plays_the_jingle() {

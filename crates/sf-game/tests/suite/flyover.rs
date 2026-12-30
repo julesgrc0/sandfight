@@ -1,18 +1,15 @@
 use crate::support::{calm_settings, flat_map, flat_map_of, held, idle, step_until, to_phase};
 use sf_core::{Fx, IVec2};
+use sf_game::tuning::{AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, airstrike_start_y};
 use sf_game::tuning::{
-    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, BOMBER_SPEED, STRIKE_SPEED, SUPPLY_SPEED,
-    TRANSPORT_SPEED, airstrike_start_y,
-};
-use sf_game::tuning::{
-    BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_SIZE, JET_HEIGHT, PLANE_MARGIN, RELEASE_OPEN_TICKS,
-    UNIT_WIDTH, cargo_bay_row, cargo_top, jet_top,
+    BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_SIZE, JET_HEIGHT, PLANE_BRAKE_CELLS, PLANE_MARGIN,
+    PLANE_RECOVER_CELLS, RELEASE_OPEN_TICKS, UNIT_WIDTH, cargo_bay_row, cargo_top, jet_top,
 };
 use sf_game::tuning::{DROP_MAX_TICKS, SUPPLY_INTRO_TICKS, TURN_INTRO_TICKS, UNIT_HEIGHT};
 use sf_game::{
     Buttons, Command, CrateRate, Flyover, FlyoverKind, Game, GameEvent, GameSettings, LoadError,
-    MapSize, Motion, Phase, TerrainMode, TickInput, Unit, UnitControl, WeaponKind, damage_units,
-    mapgen, step_unit,
+    MapSize, Motion, Pace, Phase, TerrainMode, TickInput, Unit, UnitControl, WeaponKind,
+    damage_units, mapgen, step_unit,
 };
 
 const WIDTH: i32 = 400;
@@ -24,6 +21,8 @@ fn flyover(from_left: bool) -> Flyover {
         from_left,
         cargo: Vec::new(),
         released_at: None,
+        slow_from: 0,
+        slow_to: 0,
     }
 }
 
@@ -77,38 +76,81 @@ fn flyover_center_crosses_the_whole_map() {
     assert!(rightward.finished(end, WIDTH));
 }
 
+fn planned(kind: FlyoverKind, from_left: bool, width: i32, charges: (i32, i32)) -> Flyover {
+    let travel = |x: i32| {
+        if from_left {
+            x + PLANE_MARGIN
+        } else {
+            width + PLANE_MARGIN - x
+        }
+    };
+    let (first, last) = if from_left {
+        charges
+    } else {
+        (charges.1, charges.0)
+    };
+    Flyover {
+        kind,
+        slow_from: travel(first) - PLANE_BRAKE_CELLS,
+        slow_to: travel(last) + PLANE_RECOVER_CELLS,
+        ..flyover(from_left)
+    }
+}
+
 #[test]
-fn planes_keep_their_speed_on_every_map() {
+fn planes_slow_down_for_the_drop() {
     let kinds = [
-        (FlyoverKind::Transport, TRANSPORT_SPEED),
-        (FlyoverKind::Supply, SUPPLY_SPEED),
-        (FlyoverKind::Strike { owner: 0 }, STRIKE_SPEED),
-        (FlyoverKind::Bomber { owner: 0 }, BOMBER_SPEED),
+        (FlyoverKind::Transport, 300, 200),
+        (FlyoverKind::Supply, 300, 120),
+        (FlyoverKind::Strike { owner: 0 }, 400, 200),
+        (FlyoverKind::Bomber { owner: 0 }, 300, 150),
+        (FlyoverKind::Hauler, 250, 100),
     ];
     for (size, terrain, width, _) in map_widths() {
-        for (kind, speed) in kinds {
-            assert_eq!(kind.speed(), speed);
+        for (kind, cruise, slow) in kinds {
+            assert_eq!(kind.pace(), Pace { cruise, slow });
             for from_left in [true, false] {
-                let plane = Flyover {
-                    kind,
-                    ..flyover(from_left)
-                };
+                let charges = (width / 2 - 20, width / 2 + 20);
+                let plane = planned(kind, from_left, width, charges);
+                let label = format!("{size:?} {terrain:?} {kind:?} {from_left}");
                 let span = width + 2 * PLANE_MARGIN;
-                let duration = plane.duration(width);
-                assert_eq!(duration, u64::from((span as u32).div_ceil(speed as u32)));
-                for tick in 10..10 + duration - 1 {
-                    let step = plane.center_x(tick + 1, width) - plane.center_x(tick, width);
-                    assert_eq!(step.abs(), speed, "{size:?} {terrain:?} {kind:?}");
+                let end = 10 + plane.duration(width);
+                let step = |tick| {
+                    (plane.center_hundredths(tick + 1, width)
+                        - plane.center_hundredths(tick, width))
+                    .abs()
+                };
+                for tick in 10..end - 1 {
+                    let moved = step(tick);
+                    assert!((slow - 1..=cruise).contains(&moved), "{label} {moved}");
                 }
-                let travelled = plane.center_x(10 + duration, width) - plane.center_x(10, width);
-                assert_eq!(travelled.abs(), span);
-                let middle = width / 2;
-                let release = plane.release_tick(width, middle);
-                assert!(plane.reached(release, width, middle));
-                assert!(!plane.reached(release - 1, width, middle));
+                if plane.slow_from * 100 > 45 * (cruise as i32 + slow as i32) / 2 {
+                    assert_eq!(step(10), cruise, "{label}");
+                }
+                for x in [charges.0, charges.1] {
+                    let release = plane.release_tick(width, x);
+                    assert!(plane.reached(release, width, x), "{label}");
+                    assert!(!plane.reached(release - 1, width, x), "{label}");
+                    assert!((slow - 1..=slow + 1).contains(&step(release)), "{label}");
+                }
+                let rest = plane.center_hundredths(end, width) - plane.center_hundredths(10, width);
+                assert_eq!(rest.abs(), i64::from(span) * 100, "{label}");
+                assert!(!plane.finished(end - 1, width));
+                assert!(plane.finished(end, width));
             }
         }
     }
+    let early = planned(FlyoverKind::Transport, true, 1472, (400, 400));
+    let speed =
+        |tick| early.center_hundredths(tick + 1, 1472) - early.center_hundredths(tick, 1472);
+    assert_eq!(speed(10), 300);
+    let late = 10 + early.duration(1472) - 2;
+    assert_eq!(speed(late), 300);
+    let near = planned(FlyoverKind::Transport, true, 1472, (0, 0));
+    assert_eq!(
+        near.center_hundredths(11, 1472) - near.center_hundredths(10, 1472),
+        200
+    );
 }
 
 #[test]
