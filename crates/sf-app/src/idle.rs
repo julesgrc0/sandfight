@@ -48,6 +48,7 @@ pub fn blinking(id: u8, seconds: f32, animated: bool) -> bool {
 }
 
 pub fn gaze(
+    id: u8,
     (column, watched): (i32, Option<i32>),
     still_seconds: f32,
     animated: bool,
@@ -56,7 +57,7 @@ pub fn gaze(
         return None;
     }
     if still_seconds >= STILL_SECONDS {
-        let into = still_seconds % STILL_SECONDS;
+        let into = (still_seconds + phase_of(id) * STILL_SECONDS) % STILL_SECONDS;
         if into < LOOK_SECONDS {
             return Some(Facing::Left);
         }
@@ -132,12 +133,32 @@ mod tests {
 
     #[test]
     fn a_waiting_unit_watches_then_glances_around() {
-        assert_eq!(gaze((50, Some(10)), 0.0, true), Some(Facing::Left));
-        assert_eq!(gaze((50, Some(90)), 0.0, true), Some(Facing::Right));
-        assert_eq!(gaze((50, None), 7.9, true), None);
-        assert_eq!(gaze((50, Some(90)), 8.2, true), Some(Facing::Left));
-        assert_eq!(gaze((50, Some(10)), 9.0, true), Some(Facing::Right));
-        assert_eq!(gaze((50, Some(10)), 10.0, true), Some(Facing::Left));
+        assert_eq!(gaze(0, (50, Some(10)), 0.0, true), Some(Facing::Left));
+        assert_eq!(gaze(0, (50, Some(90)), 0.0, true), Some(Facing::Right));
+        assert_eq!(gaze(0, (50, None), 7.9, true), None);
+        assert_eq!(gaze(0, (50, Some(90)), 8.2, true), Some(Facing::Left));
+        assert_eq!(gaze(0, (50, Some(10)), 9.0, true), Some(Facing::Right));
+        assert_eq!(gaze(0, (50, Some(10)), 10.0, true), Some(Facing::Left));
+    }
+
+    #[test]
+    fn still_units_glance_around_one_after_the_other() {
+        let glances = |id| {
+            (800..1600)
+                .map(|step| gaze(id, (50, None), step as f32 / 100.0, true).is_some())
+                .collect::<Vec<_>>()
+        };
+        let (first, second) = (glances(0), glances(1));
+        assert!(first.iter().zip(&second).all(|(a, b)| !(*a && *b)));
+        for looks in [first, second] {
+            let starts = (0..looks.len())
+                .filter(|&at| looks[at] && !looks[(at + looks.len() - 1) % looks.len()])
+                .count();
+            assert_eq!(starts, 1);
+            let shown = looks.iter().filter(|&&looking| looking).count();
+            assert!((158..=162).contains(&shown), "{shown}");
+        }
+        assert!((0..800).all(|step| gaze(1, (50, None), step as f32 / 100.0, true).is_none()));
     }
 
     #[test]
@@ -161,7 +182,7 @@ mod tests {
         for t in times() {
             assert_eq!(breath(3, t, true, false), 0);
             assert!(!blinking(3, t, false));
-            assert_eq!(gaze((50, Some(10)), t, false), None);
+            assert_eq!(gaze(3, (50, Some(10)), t, false), None);
             assert_eq!(sweat_drop(3, t, true, false), None);
             assert_eq!(engine_shake(t, false), 0.0);
             assert_eq!(exhaust_puffs(t, false).count(), 0);

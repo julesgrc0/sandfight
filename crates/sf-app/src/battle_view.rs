@@ -477,7 +477,12 @@ impl BattleView {
                         .and_then(|active| game.units().get(usize::from(active)))
                         .map(|active| active.pos.x.floor());
                     let still = frame.tracker.still_seconds(unit.id, tick);
-                    idle::gaze((unit.pos.x.floor(), watched), still, frame.animations)
+                    idle::gaze(
+                        unit.id,
+                        (unit.pos.x.floor(), watched),
+                        still,
+                        frame.animations,
+                    )
                 })
                 .flatten();
             let mirrored = gaze.unwrap_or(unit.facing) == Facing::Left;
