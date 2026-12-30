@@ -28,9 +28,6 @@ Levanta un muro para subir
 {0} ({1} s)
 {0} ({1} s)
 
-{0} / {1} missions
-{0} / {1} misiones
-
 {0} min
 {0} min
 
@@ -267,9 +264,6 @@ Arcoíris
 
 Arme
 Arma
-
-Armes
-Armas
 
 Attends un peu, {rival} !
 ¡Ya verás, {rival}!
@@ -2233,15 +2227,6 @@ Vehículos
 Niveau suivant
 Siguiente nivel
 
-Sans contrainte
-Sin restricciones
-
-1 munition
-1 munición
-
-{0} munitions
-{0} municiones
-
 Monter à bord
 Sube a bordo
 
@@ -2370,6 +2355,21 @@ Cruza el foso gracias al viento
 
 Détourner la roquette
 Desvía el cohete
+
+Une étoile en {0} ouvre ce niveau
+Una estrella en {0} abre este nivel
+
+Trois étoiles !
+¡Tres estrellas!
+
+{0} étoiles : en {1} tirs
+{0} estrellas: en {1} tiros
+
+{0} étoiles : en 1 tir
+{0} estrellas: en 1 tiro
+
+{0} étoiles : en {1} s
+{0} estrellas: en {1} s
 
 Foreuse
 Tuneladora

@@ -28,9 +28,6 @@ Raise a wall to climb up
 {0} ({1} s)
 {0} ({1} s)
 
-{0} / {1} missions
-{0} / {1} missions
-
 {0} min
 {0} min
 
@@ -267,9 +264,6 @@ Rainbow
 
 Arme
 Weapon
-
-Armes
-Weapons
 
 Attends un peu, {rival} !
 Just you wait, {rival}!
@@ -2233,15 +2227,6 @@ Vehicles
 Niveau suivant
 Next level
 
-Sans contrainte
-No constraint
-
-1 munition
-1 round
-
-{0} munitions
-{0} rounds
-
 Monter à bord
 Get in
 
@@ -2370,6 +2355,21 @@ Cross the pit with the wind
 
 Détourner la roquette
 Deflect the rocket
+
+Une étoile en {0} ouvre ce niveau
+One star on {0} opens this level
+
+Trois étoiles !
+Three stars!
+
+{0} étoiles : en {1} tirs
+{0} stars: in {1} shots
+
+{0} étoiles : en 1 tir
+{0} stars: in 1 shot
+
+{0} étoiles : en {1} s
+{0} stars: in {1} s
 
 Foreuse
 Borer

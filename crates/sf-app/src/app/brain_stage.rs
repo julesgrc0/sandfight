@@ -166,6 +166,7 @@ impl TrialStage {
                 effects: &self.effects,
                 tracker: &self.tracker,
                 particles: &self.particles,
+                ambience: &[],
                 blend: None,
                 light: false,
                 seconds: self.seconds,

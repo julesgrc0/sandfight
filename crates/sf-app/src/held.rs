@@ -1,4 +1,5 @@
 use crate::aim_guide::power_fraction;
+use crate::idle;
 use crate::sprites::{UnitTracker, held_sprite};
 use sf_assets::SpriteId;
 use sf_game::{Drill, Facing, Game, Motion, Phase, Unit, WeaponKind};
@@ -25,6 +26,7 @@ pub struct HeldInput {
     pub since_fired: Option<f32>,
     pub seconds: f32,
     pub animated: bool,
+    pub breath: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,7 +57,6 @@ const DRAW_BACK_DEGREES: f32 = 60.0;
 const RELEASE_DEGREES: f32 = 30.0;
 const SHOULDER_KICK_CELLS: f32 = 2.0;
 const TWO_HANDS_KICK_CELLS: f32 = 1.5;
-const BREATH_FRAMES_PER_SECOND: f32 = 7.5;
 const IDLE_BLINKS_PER_SECOND: f32 = 2.0;
 const TARGETED_BLINKS_PER_SECOND: f32 = 8.0;
 const BIT_FRAMES_PER_SECOND: f32 = 15.0;
@@ -233,11 +234,7 @@ fn held_frame(grip: Grip, input: &HeldInput, firing: bool) -> usize {
 }
 
 fn body(grip: Grip, input: &HeldInput) -> (SpriteId, usize) {
-    let breath = if input.animated {
-        alternating(input.seconds, BREATH_FRAMES_PER_SECOND)
-    } else {
-        0
-    };
+    let breath = if input.animated { input.breath } else { 0 };
     if let Some(since) = input.since_fired
         && leaves_the_hand(grip)
     {
@@ -281,9 +278,15 @@ pub fn held_pose(input: &HeldInput) -> HeldPose {
     } else {
         0.0
     };
+    let (body, body_frame) = body(grip, input);
+    let sunk = if matches!(body, SpriteId::UnitHold | SpriteId::UnitIdle) {
+        body_frame as f32
+    } else {
+        0.0
+    };
     let hand = (
         pivot.0 + reach_x * cos - reach_y * sin,
-        pivot.1 + reach_x * sin + reach_y * cos + raised * DRAW_DROP_CELLS,
+        pivot.1 + reach_x * sin + reach_y * cos + raised * DRAW_DROP_CELLS + sunk,
     );
     let recoil = match (grip, since_shot) {
         (Grip::Shoulder, Some(since)) if firing => {
@@ -308,7 +311,6 @@ pub fn held_pose(input: &HeldInput) -> HeldPose {
     };
     let visible = !(leaves_the_hand(grip) && input.since_fired.is_some() && !firing);
     let sign = input.facing.sign() as f32;
-    let (body, body_frame) = body(grip, input);
     HeldPose {
         body,
         body_frame,
@@ -408,6 +410,12 @@ pub fn held_input(game: &Game, unit: &Unit, weapon: WeaponKind, moment: &Moment)
             .or(unrecorded),
         seconds: moment.seconds,
         animated: moment.animated,
+        breath: idle::breath(
+            unit.id,
+            moment.seconds,
+            idle::weary(unit.hp, game.settings().unit_hp),
+            moment.animated,
+        ),
     }
 }
 
@@ -427,6 +435,7 @@ mod tests {
             since_fired: None,
             seconds: 0.0,
             animated: true,
+            breath: 0,
         }
     }
 
@@ -439,6 +448,19 @@ mod tests {
 
     fn length((x, y): (f32, f32)) -> f32 {
         x.hypot(y)
+    }
+
+    #[test]
+    fn the_weapon_follows_the_breathing_body() {
+        for weapon in [WeaponKind::Rifle, WeaponKind::Rocket, WeaponKind::Turret] {
+            let out = held_pose(&input(weapon));
+            let sunk = held_pose(&HeldInput {
+                breath: 1,
+                ..input(weapon)
+            });
+            assert_eq!(sunk.body_frame, 1, "{weapon:?}");
+            assert_eq!(sunk.hand, (out.hand.0, out.hand.1 + 1.0), "{weapon:?}");
+        }
     }
 
     #[test]

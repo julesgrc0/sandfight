@@ -1,5 +1,6 @@
 use super::{
-    AIM_AND_FIRE, PLAIN, POINT, TRAVEL, area, guide, lava, levels, rock, spot, step, target, water,
+    AIM_AND_FIRE, PLAIN, POINT, TRAVEL, area, guide, lava, levels, rock, seconds, shots, spot,
+    step, target, water,
 };
 use crate::building::BuildingKind;
 use crate::tutorial::level::Subject;
@@ -72,6 +73,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                     POINT,
                 )],
                 others: &[walker(370, 30)],
+                par: seconds(15),
                 ..SENTRY
             },
             Mission {
@@ -82,6 +84,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 )],
                 ammo: 3,
                 others: &[walker(360, 24), walker(250, 24)],
+                par: seconds(15),
                 ..SENTRY
             },
             Mission {
@@ -95,6 +98,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 others: &[target(440, 0, 100)],
                 relief: &[(0, 130), (310, 130), (322, 104), (334, 104), (346, 130)],
                 buildings: &[(BuildingKind::Turret, spot(372, 0))],
+                par: shots(2),
                 ..SENTRY
             },
         ],
@@ -117,6 +121,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(364, 0)],
             relief: &[(0, 130), (339, 130), (340, 106)],
             blocks: &[rock(340, 106, 372, 129)],
+            par: seconds(15),
             ..STAIRS
         },
         Mission {
@@ -141,6 +146,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 rock(310, 160, 339, 175),
                 lava(310, 150, 339, 159),
             ],
+            par: seconds(15),
             ..STAIRS
         },
         Mission {
@@ -161,6 +167,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(388, 0)],
             relief: &[(0, 130), (363, 130), (364, 82)],
             blocks: &[rock(364, 82, 396, 129)],
+            par: seconds(15),
             ..STAIRS
         },
     ),
@@ -183,6 +190,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             relief: &[(0, 130), (295, 130), (296, 108)],
             blocks: &[rock(296, 108, 330, 129)],
             buildings: &[(BuildingKind::Turret, spot(236, 0))],
+            par: seconds(15),
             ..FORT
         },
         Mission {
@@ -211,6 +219,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 (326, 96),
             ],
             blocks: &[rock(326, 96, 360, 129)],
+            par: seconds(15),
             ..FORT
         },
         Mission {
@@ -231,6 +240,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             also: Some(WeaponKind::Rifle),
             others: &[target(360, 0, 10)],
             blocks: &[rock(320, 119, 323, 129)],
+            par: seconds(15),
             ..FORT
         },
     ),
@@ -250,6 +260,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                     charge: 66,
                 },
             )],
+            par: seconds(15),
             ..DEFENCE
         },
         Mission {
@@ -257,6 +268,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             steps: &[step("Arrêter la frappe aérienne", Goal::Outlast, POINT)],
             unhurt: true,
             others: &[gunner(420, Salvo::Strike)],
+            par: seconds(15),
             ..DEFENCE
         },
         Mission {
@@ -279,6 +291,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 ),
                 gunner(372, Salvo::Strike),
             ],
+            par: seconds(15),
             ..DEFENCE
         },
     ),
@@ -294,6 +307,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 role: Role::Walker { ticks: 180 },
                 ..walker(390, 12)
             }],
+            par: seconds(15),
             ..TESLA
         },
         Mission {
@@ -306,6 +320,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             others: &[target(400, 0, 12)],
             relief: &[(0, 130), (299, 130), (300, 134), (420, 134), (421, 130)],
             blocks: &[water(300, 130, 420, 133)],
+            par: seconds(15),
             ..TESLA
         },
         Mission {
@@ -327,6 +342,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             others: &[target(400, 0, 12)],
             relief: &[(0, 130), (259, 130), (260, 132), (420, 132), (421, 130)],
             blocks: &[water(260, 130, 420, 131)],
+            par: seconds(15),
             ..TESLA
         },
     ),
@@ -347,6 +363,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 lava(284, 150, 347, 159),
                 rock(286, 102, 414, 114),
             ],
+            par: seconds(15),
             ..FAN
         },
         Mission {
@@ -361,6 +378,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(390, 0)],
             relief: &[(0, 130), (294, 130), (295, 160), (339, 160), (340, 130)],
             blocks: &[rock(295, 160, 339, 175), lava(295, 150, 339, 159)],
+            par: seconds(15),
             ..FAN
         },
         Mission {
@@ -376,6 +394,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                     charge: 80,
                 },
             )],
+            par: seconds(15),
             ..FAN
         },
     ),

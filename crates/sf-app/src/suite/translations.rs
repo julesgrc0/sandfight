@@ -24,8 +24,7 @@ use crate::screens::{DEV_ITEMS, menu_items, online_items, play_items};
 use crate::settings_screen::SETTINGS_TABS;
 use crate::setup::{LocalSetup, RULE_FIELDS, SetupField, SetupTab};
 use crate::time_view::BUTTON_LABELS;
-use crate::tutorial::{VEHICLES, defeat_text, subjects, vehicle_name};
-use crate::ui::VEHICLES_TAB;
+use crate::tutorial::{VEHICLES, VEHICLES_TAB, defeat_text, subjects, vehicle_name};
 
 const CATALOG: &str = include_str!("../../../sf-lang/data/en.lang");
 
@@ -415,15 +414,7 @@ fn every_screen_label_is_in_the_catalogue() {
     texts.extend(["Futur 1", "Futur 2"]);
     texts.extend(Level::ALL.map(Level::name_fr));
     texts.extend(VEHICLES.map(vehicle_name));
-    texts.extend([
-        VEHICLES_TAB,
-        "Niveau suivant",
-        "Sans contrainte",
-        "1 munition",
-        "{0} munitions",
-        "1 tour",
-        "{0} tours",
-    ]);
+    texts.extend([VEHICLES_TAB, "Niveau suivant", "1 tour", "{0} tours"]);
     for material in Material::paintable() {
         let (title, fact) = tool_text(Tool::Paint(material));
         texts.extend([title, fact]);

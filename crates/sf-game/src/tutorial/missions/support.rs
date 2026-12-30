@@ -1,5 +1,6 @@
 use super::{
-    APPROACH, FLAT, PLAIN, POINT, TRAVEL, area, guide, hole, levels, rock, spot, step, target,
+    APPROACH, FLAT, PLAIN, POINT, TRAVEL, area, guide, hole, levels, rock, seconds, shots, spot,
+    step, target,
 };
 use crate::tutorial::level::Subject;
 use crate::tutorial::mission::{Goal, Mission, Signal, Step, Tip};
@@ -24,6 +25,7 @@ const AIRSTRIKE: Mission = Mission {
     start: spot(287, 0),
     others: &[target(418, 0, 15), target(434, 0, 15), target(450, 0, 15)],
     relief: &[(305, 130), (345, 62), (365, 62), (405, 130)],
+    par: shots(1),
     ..PLAIN
 };
 
@@ -32,6 +34,7 @@ const NAPALM: Mission = Mission {
     title: "Terre brûlée",
     steps: &[step("Arroser les trois cibles", Goal::Destroy, POINT)],
     others: &[target(368, 0, 8), target(380, 0, 8), target(392, 0, 8)],
+    par: shots(1),
     ..PLAIN
 };
 
@@ -52,6 +55,7 @@ const ATOMIC: Mission = Mission {
         rock(434, 82, 438, 109),
         rock(448, 82, 452, 109),
     ],
+    par: shots(1),
     ..PLAIN
 };
 
@@ -64,6 +68,7 @@ const SHEEP: Mission = Mission {
     others: &[target(382, 118, 30)],
     relief: &[(321, 130), (322, 92), (472, 92), (478, 130)],
     blocks: &[hole(322, 117, 460, 129)],
+    par: shots(1),
     ..PLAIN
 };
 
@@ -76,6 +81,7 @@ const CLONE: Mission = Mission {
     others: &[target(382, 118, 30)],
     relief: &[(321, 130), (322, 92), (430, 92), (450, 130)],
     blocks: &[hole(322, 117, 391, 129)],
+    par: shots(1),
     ..PLAIN
 };
 
@@ -91,6 +97,7 @@ const BUBBLE: Mission = Mission {
     start: spot(300, 0),
     others: &[guide(440, 0)],
     mines: &[spot(332, 129)],
+    par: seconds(15),
     ..PLAIN
 };
 
@@ -110,12 +117,14 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
                 (466, 104),
                 (486, 130),
             ],
+            par: shots(2),
             ..AIRSTRIKE
         },
         Mission {
             wind: 6,
             ammo: 1,
             others: &[target(412, 0, 15), target(424, 0, 15), target(436, 0, 15)],
+            par: seconds(15),
             ..AIRSTRIKE
         },
     ),
@@ -125,6 +134,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
             landmark: area(330, 92, 420, 130),
             others: &[target(350, 0, 8), target(372, 0, 8), target(394, 0, 8)],
             relief: &[(330, 130), (415, 92), (460, 92)],
+            par: shots(2),
             ..NAPALM
         },
         Mission {
@@ -133,6 +143,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
             landmark: area(330, 92, 420, 130),
             others: &[target(350, 0, 8), target(364, 0, 8), target(378, 0, 8)],
             relief: &[(330, 130), (415, 92), (460, 92)],
+            par: seconds(15),
             ..NAPALM
         },
     ),
@@ -156,6 +167,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
                 rock(434, 82, 438, 109),
                 rock(448, 82, 452, 109),
             ],
+            par: shots(2),
             ..ATOMIC
         },
         Mission {
@@ -177,6 +189,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
                 rock(344, 104, 366, 112),
                 rock(367, 104, 370, 118),
             ],
+            par: seconds(15),
             ..ATOMIC
         },
     ),
@@ -188,11 +201,13 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
             others: &[target(384, 0, 30)],
             relief: FLAT,
             blocks: &[rock(344, 122, 348, 131), rock(366, 122, 370, 131)],
+            par: shots(1),
             ..SHEEP
         },
         Mission {
             ammo: 1,
             others: &[target(391, 118, 25), target(407, 118, 25)],
+            par: seconds(15),
             ..SHEEP
         },
     ),
@@ -203,6 +218,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
             others: &[target(368, 118, 30)],
             relief: &[(321, 130), (322, 92), (442, 92), (450, 130)],
             blocks: &[hole(322, 117, 440, 129)],
+            par: shots(1),
             ..CLONE
         },
         Mission {
@@ -211,6 +227,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
             others: &[target(372, 142, 30)],
             relief: FLAT,
             blocks: &[hole(286, 130, 295, 153), hole(296, 142, 430, 153)],
+            par: seconds(15),
             ..CLONE
         },
     ),
@@ -230,6 +247,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
                 ),
             ],
             mines: &[spot(318, 129), spot(334, 129)],
+            par: seconds(15),
             ..BUBBLE
         },
         Mission {
@@ -249,6 +267,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
             landmark: area(300, 100, 396, 130),
             mines: &[spot(330, 129), spot(352, 129)],
             relief: &[(367, 130), (368, 120), (460, 120)],
+            par: seconds(15),
             ..BUBBLE
         },
     ),

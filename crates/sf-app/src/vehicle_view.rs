@@ -1,7 +1,9 @@
 use crate::battle_view::{
-    BattleView, Placement, WorldFrame, hp_label_rect, marker_points, outlined, team_of,
+    BattleView, Placement, WorldFrame, draw_exhaust, hp_label_rect, marker_points, outlined,
+    team_of,
 };
 use crate::draw_stats;
+use crate::idle;
 use crate::interp::pixel_offset;
 use crate::parachute::{sway, sway_ticks};
 use crate::shot_fx::{Muzzle, vehicle_muzzle};
@@ -22,6 +24,7 @@ pub const HELICOPTER_LEAN_DEGREES: f32 = 12.0;
 pub const SMOKE_BELOW_HP: i32 = 40;
 const HELICOPTER_LEAN_SPEED: f32 = 1.8;
 const ROTOR_TICKS: u64 = 3;
+const IDLE_ROTOR_TICKS: u64 = 9;
 const LIGHT_TICKS: u64 = 24;
 const TANK_TURRET_TOP: i32 = -16;
 pub(crate) const TANK_BODY_AT: (i32, i32) = (-14, -12);
@@ -30,6 +33,7 @@ pub(crate) const TANK_BARREL_MOUNT: (i32, i32) = (0, -12);
 pub(crate) const HELICOPTER_BODY_AT: (i32, i32) = (-16, -7);
 pub(crate) const HELICOPTER_TAIL_AT: (i32, i32) = (-15, -4);
 pub(crate) const HELICOPTER_ROTOR_AT: (i32, i32) = (-16, -9);
+const TANK_EXHAUST_AT: (i32, i32) = (-13, -8);
 const TANK_RIDER: Rider = Rider {
     left: -4,
     top: -21,
@@ -240,6 +244,11 @@ struct Pose {
     active: bool,
     tick: u64,
     rider: Option<u8>,
+    rotor_ticks: u64,
+}
+
+pub fn idle_engine(vehicle: &Vehicle) -> bool {
+    vehicle.driver.is_some() && vehicle.motion == VehicleMotion::Grounded
 }
 
 fn spinning(vehicle: &Vehicle) -> bool {
@@ -297,6 +306,7 @@ impl BattleView {
             active: false,
             tick: 0,
             rider: None,
+            rotor_ticks: ROTOR_TICKS,
         };
         self.draw_hull(d, kind, rig_of(kind, origin, zoom), &pose, &[]);
     }
@@ -321,7 +331,7 @@ impl BattleView {
             }
             VehicleKind::Helicopter => {
                 let spin = if pose.active {
-                    (pose.tick / ROTOR_TICKS) as usize
+                    (pose.tick / pose.rotor_ticks) as usize
                 } else {
                     0
                 };
@@ -390,7 +400,7 @@ impl BattleView {
                 .effects
                 .rest_of(vehicle.id)
                 .unwrap_or_else(|| resting_target(game.world(), vehicle));
-            let rig = placed_rig(
+            let mut rig = placed_rig(
                 vehicle,
                 (level.0 as f32, level.1 as f32),
                 zoom,
@@ -398,13 +408,23 @@ impl BattleView {
                 frame.effects.recoil_of(vehicle.id),
             );
             let origin = (level.0, level.1 + (rest.sink * zoom).round() as i32);
+            let idling = idle_engine(vehicle);
+            let running = idling && vehicle.kind == VehicleKind::Tank;
+            if running {
+                rig.pivot.y -= idle::engine_shake(frame.seconds, frame.animations) * zoom;
+            }
             let pose = Pose {
                 team: vehicle_team(vehicle, game.units(), self.teams()),
                 aim_degrees: vehicle.aim_tenths as f32 / 10.0,
                 tracks: vehicle.pos.x.floor().rem_euclid(4) as usize,
-                active: spinning(vehicle),
+                active: spinning(vehicle) && (!idling || frame.animations),
                 tick,
                 rider: vehicle.driver,
+                rotor_ticks: if idling {
+                    IDLE_ROTOR_TICKS
+                } else {
+                    ROTOR_TICKS
+                },
             };
             let width = (rect.width() as f32 * zoom).round() as i32;
             let roof = origin.1 - (roof_rows(vehicle) as f32 * zoom).round() as i32;
@@ -416,6 +436,12 @@ impl BattleView {
                 self.draw_sprite(d, id, &Placement::neutral(swing.frame, at, zoom));
             }
             self.draw_hull(d, vehicle.kind, rig, &pose, &players);
+            if running {
+                let nozzle = rig.point(cells(TANK_EXHAUST_AT));
+                let rear = (nozzle.x.round() as i32, nozzle.y.round() as i32);
+                let time = (frame.seconds, frame.animations);
+                draw_exhaust(d, (rear, vehicle.facing), zoom, time);
+            }
             if vehicle.hp < SMOKE_BELOW_HP {
                 self.draw_smoke(d, tick, (origin.0 + width / 2, origin.1), zoom);
             }
@@ -475,6 +501,29 @@ impl BattleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_exhaust_leaves_the_rear_of_the_drawn_hull() {
+        let mut game = crate::test_game::game_in_action();
+        game.spawn_vehicle(VehicleKind::Tank, sf_core::IVec2 { x: 10, y: 10 });
+        let mut vehicle = game.vehicles()[0].clone();
+        let nozzle = |vehicle: &Vehicle, lean, sink| {
+            let rest = Rest { lean, sink };
+            placed_rig(vehicle, (0.0, 0.0), 1.0, rest, 0.0).point(cells(TANK_EXHAUST_AT))
+        };
+        for (facing, side) in [(Facing::Right, -1.0), (Facing::Left, 1.0)] {
+            vehicle.facing = facing;
+            let level = nozzle(&vehicle, 0.0, 0.0);
+            assert_eq!((level.x, level.y), (12.0 + side * 13.0, 5.0));
+            assert_eq!(nozzle(&vehicle, 0.0, 3.0).y, level.y + 3.0);
+            let leaning = nozzle(&vehicle, 20.0, 0.0);
+            assert!(
+                (leaning.y - level.y) * side > 3.0,
+                "{facing:?} {}",
+                leaning.y
+            );
+        }
+    }
+
     #[test]
     fn the_cannon_flashes_at_the_end_of_the_barrel_as_shown() {
         let mut game = crate::test_game::game_in_action();

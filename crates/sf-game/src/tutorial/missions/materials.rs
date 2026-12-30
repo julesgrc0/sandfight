@@ -1,5 +1,6 @@
 use super::{
-    AIM_AND_FIRE, PLAIN, TRAVEL, area, guide, hole, lava, levels, rock, spot, step, target, wood,
+    AIM_AND_FIRE, PLAIN, TRAVEL, area, guide, hole, lava, levels, rock, seconds, spot, step,
+    target, wood,
 };
 use crate::tutorial::level::Subject;
 use crate::tutorial::mission::Goal;
@@ -27,6 +28,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 (382, 144),
                 (396, 130),
             ],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -45,6 +47,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 rock(364, 96, 367, 107),
                 rock(387, 96, 390, 107),
             ],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -68,6 +71,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(382, 0)],
             relief: &[(315, 130), (316, 146), (355, 146), (356, 130)],
             blocks: &[rock(316, 146, 355, 160), lava(316, 140, 355, 145)],
+            par: seconds(15),
             ..PLAIN
         },
     ),
@@ -94,6 +98,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 hole(330, 112, 374, 115),
                 lava(330, 116, 374, 122),
             ],
+            par: seconds(25),
             ..PLAIN
         },
         Mission {
@@ -119,6 +124,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 hole(325, 112, 379, 115),
                 lava(325, 116, 379, 122),
             ],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -153,6 +159,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 hole(392, 112, 418, 115),
                 lava(392, 116, 418, 122),
             ],
+            par: seconds(15),
             ..PLAIN
         },
     ),
@@ -172,6 +179,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 wood(397, 112, 398, 129),
                 wood(368, 109, 400, 111),
             ],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -191,6 +199,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 wood(397, 112, 398, 129),
                 wood(368, 109, 400, 111),
             ],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -209,6 +218,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 wood(413, 112, 414, 129),
                 wood(382, 109, 416, 111),
             ],
+            par: seconds(15),
             ..PLAIN
         },
     ),
@@ -229,6 +239,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 lava(367, 158, 385, 167),
                 wood(364, 130, 388, 132),
             ],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -248,6 +259,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 lava(391, 158, 409, 167),
                 wood(388, 130, 412, 140),
             ],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -266,6 +278,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 rock(387, 110, 390, 129),
                 wood(362, 108, 390, 109),
             ],
+            par: seconds(15),
             ..PLAIN
         },
     ),
@@ -290,6 +303,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(372, 0)],
             relief: &[(321, 130), (322, 166), (347, 166), (348, 130)],
             blocks: &[rock(322, 166, 347, 180), lava(322, 160, 347, 165)],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -313,6 +327,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(388, 0)],
             relief: &[(321, 130), (322, 166), (363, 166), (364, 130)],
             blocks: &[rock(322, 166, 363, 180), lava(322, 160, 363, 165)],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -336,6 +351,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(360, 0)],
             relief: &[(339, 130), (340, 86)],
             blocks: &[rock(340, 86, 344, 129)],
+            par: seconds(15),
             ..PLAIN
         },
     ),
@@ -360,6 +376,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(372, 0)],
             relief: &[(321, 130), (322, 166), (347, 166), (348, 130)],
             blocks: &[rock(322, 166, 347, 180), lava(322, 160, 347, 165)],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -383,6 +400,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(372, 0)],
             relief: &[(321, 130), (322, 166), (347, 166), (348, 112)],
             blocks: &[rock(322, 166, 347, 180), lava(322, 160, 347, 165)],
+            par: seconds(15),
             ..PLAIN
         },
         Mission {
@@ -406,6 +424,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             others: &[guide(396, 0)],
             relief: &[(321, 130), (322, 166), (371, 166), (372, 130)],
             blocks: &[rock(322, 166, 371, 180), lava(322, 160, 371, 165)],
+            par: seconds(15),
             ..PLAIN
         },
     ),
