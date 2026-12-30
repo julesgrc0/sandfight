@@ -629,6 +629,7 @@ fn vehicle_script(game: &mut Game, kind: VehicleKind) -> Vec<Cue> {
             cues.push(Cue::Hold(Buttons::RIGHT | Buttons::FIRE, GUN_TICKS));
             press(&mut cues, Buttons::BACKFLIP);
         }
+        VehicleKind::Submarine => press(&mut cues, Buttons::BACKFLIP),
     }
     cues.push(Cue::Wait(Until::TurnOver));
     cues.push(Cue::Hold(Buttons::empty(), TAIL_TICKS));

@@ -172,6 +172,7 @@ pub(in crate::app) fn apply_event(
                         (shown_muzzle(fired, rest, recoil), ShotFx::Launcher)
                     }
                     VehicleKind::Helicopter => (vehicle_muzzle(fired), ShotFx::Gunshot),
+                    VehicleKind::Submarine => (vehicle_muzzle(fired), ShotFx::Launcher),
                 };
                 sinks.particles.shoot(&muzzle, fx, graphics.particles);
             }

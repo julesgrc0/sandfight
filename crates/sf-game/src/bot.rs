@@ -930,6 +930,7 @@ impl Bot {
         match vehicle.kind {
             VehicleKind::Tank => self.man_the_tank(game, unit.id),
             VehicleKind::Helicopter => self.man_the_helicopter(game, unit),
+            VehicleKind::Submarine => TickInput::default(),
         }
     }
 

@@ -94,8 +94,13 @@ fn the_hauler_drops_a_vehicle_on_land() {
             .all(|vehicle| vehicle.motion == VehicleMotion::Grounded)));
         for vehicle in game.vehicles() {
             let rect = vehicle.rect();
-            assert_eq!(rect.max_y, 199, "seed {seed}");
-            assert!(rect.max_x >= 120 && rect.min_x <= 359, "seed {seed}");
+            if vehicle.kind == VehicleKind::Submarine {
+                assert_eq!(rect.max_y, 237, "seed {seed}");
+                assert!(rect.max_x < 120 || rect.min_x > 359, "seed {seed}");
+            } else {
+                assert_eq!(rect.max_y, 199, "seed {seed}");
+                assert!(rect.max_x >= 120 && rect.min_x <= 359, "seed {seed}");
+            }
         }
     }
 }

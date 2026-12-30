@@ -555,6 +555,7 @@ impl Survey {
                 VehicleKind::Tank => {
                     self.aiming = Some((moves, AimSweep::new(&self.gunnery, &vehicle, None)));
                 }
+                VehicleKind::Submarine => {}
                 VehicleKind::Helicopter => {
                     let score = sortie_value(game, terrain, &vehicle, self.unit.player);
                     self.offer(vehicle.id, moves, score);

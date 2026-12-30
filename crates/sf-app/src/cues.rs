@@ -104,6 +104,7 @@ fn shot_cue(vehicles: &[Vehicle], id: u8) -> Option<Sfx> {
     Some(match vehicle.kind {
         VehicleKind::Tank => Sfx::Cannon,
         VehicleKind::Helicopter => Sfx::MachineGun,
+        VehicleKind::Submarine => Sfx::Cannon,
     })
 }
 

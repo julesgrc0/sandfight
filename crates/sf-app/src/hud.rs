@@ -410,6 +410,10 @@ pub fn vehicle_readout(kind: VehicleKind, shot_fired: bool, rounds: u8) -> Vehic
                 stock: fill(tr("Balles : {0}"), &[&bullets]),
             }
         }
+        VehicleKind::Submarine => VehicleReadout {
+            name: tr("Sous-marin"),
+            stock: fill(tr("Missiles : {0}"), &[&rounds]),
+        },
     }
 }
 

@@ -98,7 +98,7 @@ fn placed_rig(
     let (width, height) = vehicle.kind.size();
     let drop = match vehicle.kind {
         VehicleKind::Tank => height as f32,
-        VehicleKind::Helicopter => height as f32 / 2.0,
+        VehicleKind::Helicopter | VehicleKind::Submarine => height as f32 / 2.0,
     };
     let mirrored = vehicle.facing == Facing::Left;
     let kick = if mirrored { recoil } else { -recoil };
@@ -254,7 +254,7 @@ fn rig_of(kind: VehicleKind, origin: (i32, i32), zoom: f32) -> Rig {
     let (width, height) = kind.size();
     let drop = match kind {
         VehicleKind::Tank => height as f32,
-        VehicleKind::Helicopter => height as f32 / 2.0,
+        VehicleKind::Helicopter | VehicleKind::Submarine => height as f32 / 2.0,
     };
     Rig {
         pivot: Vector2::new(
@@ -274,6 +274,8 @@ fn roof_rows(vehicle: &Vehicle) -> i32 {
         (VehicleKind::Tank, _, Some(_)) => 7,
         (VehicleKind::Tank, _, None) => 3,
         (VehicleKind::Helicopter, _, _) => 2,
+        (VehicleKind::Submarine, VehicleMotion::Parachute, _) => 13,
+        (VehicleKind::Submarine, _, _) => 1,
     }
 }
 
@@ -342,6 +344,7 @@ impl BattleView {
                 let rotor = self.first_frame(SpriteId::HelicopterRotor, spin, 0);
                 rig.part(d, rotor, cells(HELICOPTER_ROTOR_AT), rotor.height());
             }
+            VehicleKind::Submarine => {}
         }
     }
 
