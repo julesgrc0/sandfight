@@ -1,6 +1,11 @@
+use sf_lang::{fill, tr};
+
 pub fn window_failure_message(detail: &str) -> String {
-    format!(
-        "Sand Fight n'a pas pu ouvrir sa fenêtre ({detail}). Vérifiez qu'un écran est disponible et que les pilotes graphiques sont à jour."
+    fill(
+        tr(
+            "Sand Fight n'a pas pu ouvrir sa fenêtre ({0}). Vérifiez qu'un écran est disponible et que les pilotes graphiques sont à jour.",
+        ),
+        &[&detail],
     )
 }
 
@@ -15,7 +20,7 @@ pub fn exit_on_panic<T>(run: impl FnOnce() -> T) -> T {
             .downcast_ref::<&str>()
             .copied()
             .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-            .unwrap_or("erreur inconnue");
+            .unwrap_or(tr("erreur inconnue"));
         eprintln!("{}", window_failure_message(detail));
         std::process::exit(1);
     }));

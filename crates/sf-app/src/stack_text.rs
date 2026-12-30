@@ -1,4 +1,5 @@
-use std::fmt::{self, Arguments, Write};
+use sf_lang::fill_into;
+use std::fmt::{self, Arguments, Display, Write};
 
 pub struct StackText<const CAPACITY: usize> {
     bytes: [u8; CAPACITY],
@@ -12,6 +13,15 @@ impl<const CAPACITY: usize> StackText<CAPACITY> {
             len: 0,
         };
         let _ = text.write_fmt(args);
+        text
+    }
+
+    pub fn filled(pattern: &str, values: &[&dyn Display]) -> Self {
+        let mut text = Self {
+            bytes: [0; CAPACITY],
+            len: 0,
+        };
+        let _ = fill_into(&mut text, pattern, values);
         text
     }
 

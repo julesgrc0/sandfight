@@ -12,6 +12,7 @@ use crate::ui::{BarAction, BarView, MarkView, PanelView};
 use crate::widget_style::border;
 use sf_game::WeaponKind;
 use sf_game::tutorial::{LESSON_SIZE, Mark, Workshop};
+use sf_lang::tr;
 
 const LESSON_OVER_TICKS: u32 = 60;
 const STEP_FLASH_SECONDS: f32 = 0.6;
@@ -687,8 +688,8 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
     }
     let described = lesson.workshop.lesson();
     PanelView {
-        title: described.title,
-        objective: shown_task(&lesson.workshop, false).map_or("", |task| task.text),
+        title: tr(described.title),
+        objective: shown_task(&lesson.workshop, false).map_or("", |task| tr(task.text)),
         icon: Icon::Crosshair,
         emblem: Emblem::Element(lesson.element),
         progress: lesson.workshop.progress().or(Some((1, 1))),

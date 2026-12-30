@@ -233,7 +233,10 @@ impl GameSettings {
 
     pub fn allows(&self, weapon: WeaponKind) -> bool {
         !(self.is_underground()
-            && matches!(weapon.behavior(), Behavior::Airstrike | Behavior::Atomic))
+            && matches!(
+                weapon.behavior(),
+                Behavior::Airstrike | Behavior::Atomic | Behavior::Napalm
+            ))
     }
 
     pub(crate) fn stock(&self) -> [i8; WeaponKind::COUNT] {

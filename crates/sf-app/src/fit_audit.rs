@@ -1,26 +1,37 @@
 use crate::access::Access;
 use crate::bindings::ALL_ACTIONS;
+use crate::bindings::Bindings;
 use crate::brush::Tool;
 use crate::chat_table::table;
 use crate::compact_plan::compact_plan;
 use crate::dialog::{LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, link_question_layout};
 use crate::fit::fit_text;
-use crate::general_settings::GENERAL_OPTIONS;
+use crate::gamepad::PadBindings;
+use crate::general_settings::{GENERAL_OPTIONS, fitted_language_value, value_room};
 use crate::graphics::{PRESETS, options};
+use crate::hints::{Controls, Device, Hatch};
+use crate::hud::{hud_layout, weapon_card_text};
+use crate::key_names::KeyNames;
+use crate::language::LanguageChoice;
 use crate::layout::safe_area;
-use crate::layout::{Insets, Rect, fitted_material_label, ui_scale};
+use crate::layout::{
+    Insets, PAD, PanelView, Rect, SWATCH_INSET, SWATCH_MARGIN, fitted_material_label, layout,
+    material_label_rect, ui_scale,
+};
 use crate::lesson_layout::{LessonTools, SAMPLE, lesson_screen, tool_text};
 use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
-use crate::mission_framing::{TextMetrics, panel_content};
-use crate::mission_layout::{counter_text, end_card, iconed_room, mission_panel, title_scale};
+use crate::mission_framing::{TextMetrics, chip_size, panel_content};
+use crate::mission_layout::{
+    counter_text, end_card, hatch_chip, iconed_room, mission_panel, title_scale,
+};
 use crate::online::{
     CONNECT_HINT_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION, SEARCHING, VISIBLE_NEARBY,
 };
 use crate::safe_layout::{NOTCHES, SafeScreen};
 use crate::screens::{DEV_ITEMS, menu_items, online_items, play_items};
 use crate::settings::Settings;
-use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
+use crate::settings_screen::{OPTION_LABEL_WIDTH, SETTINGS_TABS, SettingsTab, settings_layout};
 use crate::setup::{
     LocalSetup, MISSING_CODE_HINT, RULE_FIELDS, SetupAction, SetupField, SetupTab,
     WAITING_PLAYER_HINT,
@@ -31,14 +42,20 @@ use crate::setup_layout::{
     setup_layout,
 };
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
+use crate::time_view::{BUTTON_LABELS, PROMPT, WAITING, choice_buttons, prompt_rect};
+use crate::touch::PadControl;
+use crate::touch_view::{hatch_fit, legend_room};
 use crate::tutorial::{MISSIONS, end_content, lesson_end_content, lessons};
 use crate::tutorial_layout::{CardFace, TutorialTab, tutorial_layout};
 use crate::ui::{ELEMENTS_TAB, WEAPONS_TAB};
-use sf_assets::Font;
+use crate::waiting_view::waiting_label;
 use sf_assets::skin::{Canopy, Skin};
+use sf_assets::{FONT_CHARS, Font};
 use sf_game::tutorial::{Defeat, Mission, Outcome};
 use sf_game::tutorial::{LESSONS, Workshop};
 use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
+use sf_lang::{Lang, current, fill, set, tr};
+use sf_session::MAX_NAME_CHARS;
 use sf_sim::Material;
 
 const SCREEN: (i32, i32) = (800, 600);
@@ -75,6 +92,10 @@ impl Audit {
         }
     }
 
+    fn fits(&self, text: &str, width: i32, lines: usize) -> bool {
+        !fit_text(text, width, lines, |part| self.width(part)).truncated
+    }
+
     fn check(&mut self, what: &str, text: &str, width: i32, height: i32) {
         self.check_lines(what, text, width, self.lines_for(height));
     }
@@ -82,18 +103,35 @@ impl Audit {
     fn check_hint(&mut self, what: &str, text: &str, width: i32, height: i32) {
         let size = self.font.height() as i32 * self.scale;
         if height < 2 * size && self.width(text) > width {
-            self.failures
-                .push(format!("{what}: {text} (height {height})"));
+            self.fail(format!("{what}: {text} (height {height})"));
         }
         self.check_lines(what, text, width, 2);
     }
 
     fn check_lines(&mut self, what: &str, text: &str, width: i32, lines: usize) {
-        let fitted = fit_text(text, width, lines, |part| self.width(part));
-        if fitted.truncated {
-            self.failures.push(format!("{what}: {text} ({width})"));
+        if !self.fits(text, width, lines) {
+            self.fail(format!("{what}: {text} ({width}, {})", self.width(text)));
         }
     }
+
+    fn fail(&mut self, failure: String) {
+        self.failures
+            .push(format!("{} {failure}", current().code()));
+    }
+
+    fn assert_clean(mut self) {
+        self.failures.sort_unstable();
+        self.failures.dedup();
+        assert!(self.failures.is_empty(), "{:#?}", self.failures);
+    }
+}
+
+fn in_every_language(mut run: impl FnMut()) {
+    for lang in Lang::ALL.into_iter().filter(|lang| lang.drawable()) {
+        set(lang);
+        run();
+    }
+    set(Lang::Fr);
 }
 
 fn graphics_values(settings: &Settings, web: bool) -> Vec<(String, String)> {
@@ -111,106 +149,132 @@ fn graphics_values(settings: &Settings, web: bool) -> Vec<(String, String)> {
 #[test]
 fn every_static_label_fits_its_box() {
     let mut audit = Audit::new();
-    let metrics = MenuMetrics {
-        scale: audit.scale,
-        coarse: false,
-    };
-    let scale = audit.scale;
-    let button_height = metrics.button() * scale;
-    let inset = metrics.text_pad() * scale;
-    let button_text = MENU_WIDTH * scale - 2 * inset.max(ICON_SLOT * scale);
-    for (_, label) in menu_items(true, true)
-        .into_iter()
-        .chain(play_items(Access::Internet))
-        .chain(online_items(Access::Internet, true))
-        .chain(DEV_ITEMS)
-    {
-        audit.check("menu", label, button_text, button_height);
-    }
-    for label in ["Recommencer", "Quitter la mission"] {
-        audit.check("mission pause", label, button_text, button_height);
-    }
-    let cell = MENU_WIDTH * scale;
-    let settings = Settings::default();
-    for web in [false, true] {
-        for tab in SETTINGS_TABS {
-            let layout = settings_layout(tab, SCREEN, scale, false, web);
-            let tab_width = layout.tabs[0].w - 2 * inset;
-            audit.check("tab", tab.label(), tab_width, layout.tabs[0].h);
-            if tab == SettingsTab::Graphics {
-                for preset in PRESETS {
-                    let rect = layout.presets[0];
-                    audit.check("preset", preset.label(), rect.w - 2 * inset, rect.h);
+    in_every_language(|| {
+        let metrics = MenuMetrics {
+            scale: audit.scale,
+            coarse: false,
+        };
+        let scale = audit.scale;
+        let button_height = metrics.button() * scale;
+        let inset = metrics.text_pad() * scale;
+        let button_text = MENU_WIDTH * scale - 2 * inset.max(ICON_SLOT * scale);
+        for (_, label) in menu_items(true, true)
+            .into_iter()
+            .chain(play_items(Access::Internet))
+            .chain(online_items(Access::Internet, true))
+            .chain(DEV_ITEMS)
+        {
+            audit.check("menu", tr(label), button_text, button_height);
+        }
+        for label in ["Reprendre", "Recommencer", "Réglages", "Quitter la mission"] {
+            audit.check("mission pause", tr(label), button_text, button_height);
+        }
+        let cell = MENU_WIDTH * scale;
+        let settings = Settings::default();
+        for web in [false, true] {
+            for tab in SETTINGS_TABS {
+                let layout = settings_layout(tab, SCREEN, scale, false, web);
+                let tab_width = layout.tabs[0].w - 2 * inset;
+                audit.check("tab", tr(tab.label()), tab_width, layout.tabs[0].h);
+                if tab == SettingsTab::Graphics {
+                    for preset in PRESETS {
+                        let rect = layout.presets[0];
+                        audit.check("preset", tr(preset.label()), rect.w - 2 * inset, rect.h);
+                    }
                 }
-            }
-            if tab.has_options() {
-                let rects = layout.option_rects(0);
-                if tab == SettingsTab::General {
-                    for option in GENERAL_OPTIONS {
-                        audit.check("general", option.label(), rects.label.w, rects.label.h);
-                        audit.check("help", option.help(), layout.notice.w, layout.notice.h);
-                        audit.check(
-                            "general value",
-                            &settings.general_value(option),
-                            rects.value.w,
-                            rects.value.h,
-                        );
+                if tab.has_options() {
+                    let rects = layout.option_rects(0);
+                    if tab == SettingsTab::General {
+                        for option in GENERAL_OPTIONS {
+                            audit.check(
+                                "general",
+                                tr(option.label()),
+                                rects.label.w,
+                                rects.label.h,
+                            );
+                            audit.check(
+                                "help",
+                                tr(option.help()),
+                                layout.notice.w,
+                                layout.notice.h,
+                            );
+                        }
+                    } else {
+                        for option in options(web) {
+                            audit.check(
+                                "graphics",
+                                tr(option.label()),
+                                rects.label.w,
+                                rects.label.h,
+                            );
+                            audit.check(
+                                "help",
+                                tr(option.help()),
+                                layout.notice.w,
+                                layout.notice.h,
+                            );
+                        }
+                        audit.check("graphics", tr("Préréglage"), rects.label.w, rects.label.h);
+                        for preset in PRESETS {
+                            let name = tr(preset.label());
+                            audit.check("preset value", name, rects.value.w, rects.value.h);
+                        }
+                        for (label, value) in graphics_values(&settings, web) {
+                            audit.check(&label, &value, rects.value.w, rects.value.h);
+                        }
                     }
                 } else {
-                    for option in options(web) {
-                        audit.check("graphics", option.label(), rects.label.w, rects.label.h);
-                        audit.check("help", option.help(), layout.notice.w, layout.notice.h);
+                    let (label, slots) = layout.row_rects(0);
+                    for action in ALL_ACTIONS {
+                        audit.check("action", tr(action.label()), label.w, label.h);
                     }
-                    for (label, value) in graphics_values(&settings, web) {
-                        audit.check(&label, &value, rects.value.w, rects.value.h);
+                    for text in [
+                        "Appuyez sur une touche",
+                        "Appuyez sur un bouton",
+                        "Appuyez sur un bouton (Options annule)",
+                    ] {
+                        audit.check("capture", tr(text), layout.notice.w, layout.notice.h);
                     }
+                    audit.check("slot", tr("Aucune"), slots[0].w - 2 * inset, slots[0].h);
                 }
-            } else {
-                let (label, slots) = layout.row_rects(0);
-                for action in ALL_ACTIONS {
-                    audit.check("action", action.label(), label.w, label.h);
-                }
-                for text in [
-                    "Appuyez sur une touche",
-                    "Appuyez sur un bouton",
-                    "Appuyez sur un bouton (Options annule)",
-                ] {
-                    audit.check("capture", text, layout.notice.w, layout.notice.h);
-                }
-                audit.check("slot", "Aucune", slots[0].w - 2 * inset, slots[0].h);
             }
         }
-    }
-    for text in [
-        "Rejoindre",
-        "Code ou lien",
-        "Votre nom",
-        "Apparence",
-        "Connexion...",
-        "En attente de l'hôte",
-        CONNECT_HINT_TEXT,
-        NEARBY_HINT_TEXT,
-        "À proximité",
-        SEARCHING,
-    ] {
-        audit.check("lobby", text, cell, button_height);
-    }
-    let row = Rect {
-        x: 0,
-        y: 0,
-        w: cell,
-        h: button_height,
-    };
-    let (name, reason) = incompatible_parts(&row, audit.width(OTHER_VERSION), scale);
-    audit.check("nearby", OTHER_VERSION, reason.w, reason.h);
-    audit.check("nearby", "Joueur", name.w, name.h);
-    let gap = metrics.gap() * scale;
-    audit.check_hint("hint", MISSING_CODE_HINT, (cell - gap) / 2, button_height);
-    let row = (cell, button_height);
-    for message in table().messages() {
-        audit.check("quick chat", message.text, row.0 - 2 * inset, row.1);
-    }
-    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+        for text in [
+            "Rejoindre",
+            "Code ou lien",
+            "Votre nom",
+            "Apparence",
+            "Connexion...",
+            "En attente de l'hôte",
+            CONNECT_HINT_TEXT,
+            NEARBY_HINT_TEXT,
+            "À proximité",
+            SEARCHING,
+        ] {
+            audit.check("lobby", tr(text), cell, button_height);
+        }
+        let row = Rect {
+            x: 0,
+            y: 0,
+            w: cell,
+            h: button_height,
+        };
+        let (name, reason) = incompatible_parts(&row, audit.width(tr(OTHER_VERSION)), scale);
+        audit.check("nearby", tr(OTHER_VERSION), reason.w, reason.h);
+        audit.check("nearby", tr("Joueur"), name.w, name.h);
+        let gap = metrics.gap() * scale;
+        audit.check_hint(
+            "hint",
+            tr(MISSING_CODE_HINT),
+            (cell - gap) / 2,
+            button_height,
+        );
+        let row = (cell, button_height);
+        for message in table().messages() {
+            audit.check("quick chat", tr(message.text), row.0 - 2 * inset, row.1);
+        }
+    });
+    audit.assert_clean();
 }
 
 const LANDSCAPE_PHONES: [(i32, i32); 6] = [
@@ -237,111 +301,120 @@ fn landscape_menu_areas() -> impl Iterator<Item = (i32, i32)> {
 #[test]
 fn compact_screen_labels_fit_their_boxes() {
     let mut audit = Audit::new();
-    for screen in landscape_menu_areas() {
-        audit.scale = ui_scale(screen, true);
-        let scale = audit.scale;
-        let metrics = MenuMetrics {
-            scale,
-            coarse: true,
-        };
-        let plain = 2 * metrics.text_pad() * scale;
-        let iconed = 2 * metrics.text_pad().max(ICON_SLOT) * scale;
-        let plan = compact_plan(screen, metrics, true, true);
-        let action = plan.action.expect("action");
-        let at = |what: &str| format!("{screen:?} {what}");
-        let half = (MENU_WIDTH * scale - metrics.gap() * scale) / 2;
-        let button = metrics.button() * scale;
-        audit.check_hint(&at("join"), MISSING_CODE_HINT, half, button);
-        let mut join = MenuPlan::new(screen, &metrics, &join_items());
-        join.take();
-        join.take();
-        let (_, paste) = join_code_row(&join.take(), &metrics);
-        audit.check(&at("paste"), "Coller", paste.w - iconed, paste.h);
-        let text = audit.font.height() as i32 * scale;
-        let question = link_question_layout(screen, &metrics, text);
-        let title = question.title;
-        audit.check(&at("link question"), LINK_QUESTION, title.w, title.h);
-        for (button, label) in question
-            .buttons
-            .iter()
-            .zip([LINK_QUESTION_JOIN, LINK_QUESTION_STAY])
-        {
-            audit.check(&at("link answer"), label, button.w - plain, button.h);
-        }
-        audit.check(&at("back"), "Retour", plan.back.w - iconed, plan.back.h);
-        audit.check(&at("action"), "Valider", action.w - iconed, action.h);
-        audit.check(&at("action"), "Par défaut", action.w - plain, action.h);
-        for title in ["Apparence", "Réglages"] {
-            audit.check(&at("title"), title, plan.title.w, plan.title.h);
-        }
-        let skin = skin_layout(screen, metrics);
-        audit.check(
-            &at("skin back"),
-            "Retour",
-            skin.back.w - iconed,
-            skin.back.h,
-        );
-        audit.check(
-            &at("skin confirm"),
-            "Valider",
-            skin.confirm.w - iconed,
-            skin.confirm.h,
-        );
-        audit.check(&at("skin title"), "Apparence", skin.title.w, skin.title.h);
-        let shuffle = icon_side_label(
-            SHUFFLE_LABEL,
-            &skin.shuffle,
-            metrics,
-            audit.width(SHUFFLE_LABEL),
-        );
-        audit.check(
-            &at("skin"),
-            shuffle,
-            skin.shuffle.w - iconed,
-            skin.shuffle.h,
-        );
-        if LANDSCAPE_PHONES.contains(&screen) {
-            let cramped = [(640, 360), (667, 375)].contains(&screen);
-            assert_eq!(shuffle.is_empty(), cramped, "{screen:?}");
-        }
-        for canopy in Canopy::ALL {
-            let worn = Skin {
-                canopy,
-                ..Skin::default_for(0)
+    in_every_language(|| {
+        for screen in landscape_menu_areas() {
+            audit.scale = ui_scale(screen, true);
+            let scale = audit.scale;
+            let metrics = MenuMetrics {
+                scale,
+                coarse: true,
             };
-            for (caption, row) in option_captions(&worn).iter().zip(&skin.rows) {
-                audit.check(&at("skin"), caption, row.label.w, row.label.h);
+            let plain = 2 * metrics.text_pad() * scale;
+            let iconed = 2 * metrics.text_pad().max(ICON_SLOT) * scale;
+            let plan = compact_plan(screen, metrics, true, true);
+            let action = plan.action.expect("action");
+            let at = |what: &str| format!("{screen:?} {what}");
+            let half = (MENU_WIDTH * scale - metrics.gap() * scale) / 2;
+            let button = metrics.button() * scale;
+            audit.check_hint(&at("join"), tr(MISSING_CODE_HINT), half, button);
+            let mut join = MenuPlan::new(screen, &metrics, &join_items());
+            join.take();
+            join.take();
+            let (_, paste) = join_code_row(&join.take(), &metrics);
+            audit.check(&at("paste"), tr("Coller"), paste.w - iconed, paste.h);
+            let text = audit.font.height() as i32 * scale;
+            let question = link_question_layout(screen, &metrics, text);
+            let title = question.title;
+            audit.check(&at("link question"), tr(LINK_QUESTION), title.w, title.h);
+            for (button, label) in question
+                .buttons
+                .iter()
+                .zip([LINK_QUESTION_JOIN, LINK_QUESTION_STAY])
+            {
+                audit.check(&at("link answer"), tr(label), button.w - plain, button.h);
             }
-        }
-        for web in [false, true] {
-            for tab in SETTINGS_TABS {
-                let layout = settings_layout(tab, screen, scale, true, web);
-                if layout.compact {
-                    let back = layout.back;
-                    audit.check(&at("settings back"), "Retour", back.w - iconed, back.h);
-                    let defaults = layout.defaults;
-                    audit.check(
-                        &at("settings defaults"),
-                        "Par défaut",
-                        defaults.w - plain,
-                        defaults.h,
-                    );
-                    let title = layout.title;
-                    for text in [
-                        "Réglages",
-                        "Appuyez sur une touche",
-                        "Appuyez sur un bouton",
-                    ] {
-                        audit.check(&at("settings title"), text, title.w, title.h);
+            audit.check(&at("back"), tr("Retour"), plan.back.w - iconed, plan.back.h);
+            audit.check(&at("action"), tr("Valider"), action.w - iconed, action.h);
+            audit.check(&at("action"), tr("Par défaut"), action.w - plain, action.h);
+            for title in ["Apparence", "Réglages"] {
+                audit.check(&at("title"), tr(title), plan.title.w, plan.title.h);
+            }
+            let skin = skin_layout(screen, metrics);
+            audit.check(
+                &at("skin back"),
+                tr("Retour"),
+                skin.back.w - iconed,
+                skin.back.h,
+            );
+            audit.check(
+                &at("skin confirm"),
+                tr("Valider"),
+                skin.confirm.w - iconed,
+                skin.confirm.h,
+            );
+            audit.check(
+                &at("skin title"),
+                tr("Apparence"),
+                skin.title.w,
+                skin.title.h,
+            );
+            let shuffle = icon_side_label(
+                tr(SHUFFLE_LABEL),
+                &skin.shuffle,
+                metrics,
+                audit.width(tr(SHUFFLE_LABEL)),
+            );
+            audit.check(
+                &at("skin"),
+                shuffle,
+                skin.shuffle.w - iconed,
+                skin.shuffle.h,
+            );
+            if LANDSCAPE_PHONES.contains(&screen) {
+                let cramped = [(640, 360), (667, 375)].contains(&screen);
+                if current() == Lang::Fr || !cramped {
+                    assert_eq!(shuffle.is_empty(), cramped, "{:?} {screen:?}", current());
+                }
+            }
+            for canopy in Canopy::ALL {
+                let worn = Skin {
+                    canopy,
+                    ..Skin::default_for(0)
+                };
+                for (caption, row) in option_captions(&worn).iter().zip(&skin.rows) {
+                    audit.check(&at("skin"), caption, row.label.w, row.label.h);
+                }
+            }
+            for web in [false, true] {
+                for tab in SETTINGS_TABS {
+                    let layout = settings_layout(tab, screen, scale, true, web);
+                    if layout.compact {
+                        let back = layout.back;
+                        audit.check(&at("settings back"), tr("Retour"), back.w - iconed, back.h);
+                        let defaults = layout.defaults;
+                        audit.check(
+                            &at("settings defaults"),
+                            tr("Par défaut"),
+                            defaults.w - plain,
+                            defaults.h,
+                        );
+                        let title = layout.title;
+                        for text in [
+                            "Réglages",
+                            "Appuyez sur une touche",
+                            "Appuyez sur un bouton",
+                        ] {
+                            audit.check(&at("settings title"), tr(text), title.w, title.h);
+                        }
+                    }
+                    for (rect, tab) in layout.tabs.iter().zip(SETTINGS_TABS) {
+                        audit.check(&at("settings tab"), tr(tab.label()), rect.w - plain, rect.h);
                     }
                 }
-                for (rect, tab) in layout.tabs.iter().zip(SETTINGS_TABS) {
-                    audit.check(&at("settings tab"), tab.label(), rect.w - plain, rect.h);
-                }
             }
         }
-    }
-    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+    });
+    audit.assert_clean();
 }
 
 #[test]
@@ -354,232 +427,240 @@ fn every_end_card_label_fits() {
         (Outcome::Lost(Defeat::Stuck), 0),
     ];
     let mut audit = Audit::new();
-    for (screen, coarse) in TEST_SCREENS {
-        audit.screen = screen;
-        audit.scale = ui_scale(screen, coarse);
-        let scale = audit.scale;
-        let metrics = MenuMetrics { scale, coarse };
-        let area = Rect {
-            x: 0,
-            y: 0,
-            w: screen.0,
-            h: screen.1,
-        };
-        let card = end_card(&area, &metrics, 1);
-        let plain = 2 * metrics.text_pad() * scale;
-        for weapon in WeaponKind::ALL {
-            let name = Mission::of(weapon).title;
-            audit.check(&format!("{screen:?} name"), name, card.name.w, card.name.h);
-        }
-        let lessons = Material::paintable()
-            .flat_map(|element| [1, lessons()].map(|done| lesson_end_content(done, element)));
-        let contents = outcomes
-            .iter()
-            .map(|&(outcome, done)| end_content(outcome, done, ""));
-        for content in contents.chain(lessons) {
-            let what = format!("{screen:?} end card");
-            let lines = if audit.width(&content.note) <= card.note.w {
-                1
-            } else {
-                2
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let metrics = MenuMetrics { scale, coarse };
+            let area = Rect {
+                x: 0,
+                y: 0,
+                w: screen.0,
+                h: screen.1,
             };
-            let mut card = end_card(&area, &metrics, lines);
-            card.share_others(
-                content
-                    .others
-                    .map(|button| audit.width(button.label) + plain),
-            );
-            audit.check(&what, content.name, card.name.w, card.name.h);
-            audit.check(&what, &content.note, card.note.w, card.note.h);
-            audit.scale = 2 * scale;
-            let double = audit.width(content.title);
-            audit.scale = title_scale(double, card.title.w, scale);
-            audit.check_lines(&what, content.title, card.title.w, 1);
-            audit.scale = scale;
-            let buttons = [
-                (card.primary, content.primary),
-                (card.others[0], content.others[0]),
-                (card.others[1], content.others[1]),
-            ];
-            for (rect, button) in buttons {
-                let iconed = iconed_room(&rect, &metrics);
-                let room = if audit.width(button.label) <= iconed {
-                    iconed
+            let card = end_card(&area, &metrics, 1);
+            let plain = 2 * metrics.text_pad() * scale;
+            for weapon in WeaponKind::ALL {
+                let name = Mission::of(weapon).title;
+                audit.check(
+                    &format!("{screen:?} name"),
+                    tr(name),
+                    card.name.w,
+                    card.name.h,
+                );
+            }
+            let lessons = Material::paintable()
+                .flat_map(|element| [1, lessons()].map(|done| lesson_end_content(done, element)));
+            let contents = outcomes
+                .iter()
+                .map(|&(outcome, done)| end_content(outcome, done, ""));
+            for content in contents.chain(lessons) {
+                let what = format!("{screen:?} end card");
+                let lines = if audit.width(&content.note) <= card.note.w {
+                    1
                 } else {
-                    rect.w - plain
+                    2
                 };
-                audit.check(&what, button.label, room, rect.h);
+                let mut card = end_card(&area, &metrics, lines);
+                card.share_others(
+                    content
+                        .others
+                        .map(|button| audit.width(button.label) + plain),
+                );
+                audit.check(&what, content.name, card.name.w, card.name.h);
+                audit.check(&what, &content.note, card.note.w, card.note.h);
+                audit.scale = 2 * scale;
+                let double = audit.width(content.title);
+                audit.scale = title_scale(double, card.title.w, scale);
+                audit.check_lines(&what, content.title, card.title.w, 1);
+                audit.scale = scale;
+                let buttons = [
+                    (card.primary, content.primary),
+                    (card.others[0], content.others[0]),
+                    (card.others[1], content.others[1]),
+                ];
+                for (rect, button) in buttons {
+                    let iconed = iconed_room(&rect, &metrics);
+                    let room = if audit.width(button.label) <= iconed {
+                        iconed
+                    } else {
+                        rect.w - plain
+                    };
+                    audit.check(&what, button.label, room, rect.h);
+                }
             }
         }
-    }
-    audit.failures.sort_unstable();
-    audit.failures.dedup();
-    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+    });
+    audit.assert_clean();
 }
 
 #[test]
 fn every_tutorial_page_label_fits() {
     let mut audit = Audit::new();
-    for (screen, coarse) in TEST_SCREENS {
-        audit.screen = screen;
-        audit.scale = ui_scale(screen, coarse);
-        let scale = audit.scale;
-        let metrics = MenuMetrics { scale, coarse };
-        let weapons = TutorialTab::Weapons(WeaponCategory::Shots);
-        let lessons = audit.width(ELEMENTS_TAB);
-        let layout = tutorial_layout(screen, &metrics, weapons, lessons);
-        let elements = tutorial_layout(screen, &metrics, TutorialTab::Elements, lessons);
-        let what = format!("{screen:?}");
-        let back = layout.back;
-        audit.check(&what, "Retour", iconed_room(&back, &metrics), back.h);
-        let count = layout.count;
-        audit.check(&what, "30 / 30", count.w - 19 * scale, count.h);
-        for page in [&layout, &elements] {
-            let Some(tab) = page.pages.last() else {
-                audit
-                    .failures
-                    .push(format!("{what}: {ELEMENTS_TAB} absent"));
-                continue;
-            };
-            let plain = tab.w - 2 * metrics.text_pad() * scale;
-            audit.check(&what, ELEMENTS_TAB, plain, tab.h);
-            if let [armes, sandbox] = page.pages[..] {
-                let plain = armes.w - 2 * metrics.text_pad() * scale;
-                audit.check(&what, WEAPONS_TAB, plain, armes.h);
-                if layout.shelves.len() == 4 {
-                    let room = iconed_room(&armes, &metrics);
-                    audit.check(&what, &format!("{WEAPONS_TAB} 20/20"), room, armes.h);
-                    audit.check(&what, &format!("{ELEMENTS_TAB} 10/10"), room, sandbox.h);
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let metrics = MenuMetrics { scale, coarse };
+            let weapons = TutorialTab::Weapons(WeaponCategory::Shots);
+            let lessons = audit.width(tr(ELEMENTS_TAB));
+            let layout = tutorial_layout(screen, &metrics, weapons, lessons);
+            let elements = tutorial_layout(screen, &metrics, TutorialTab::Elements, lessons);
+            let what = format!("{screen:?}");
+            let back = layout.back;
+            audit.check(&what, tr("Retour"), iconed_room(&back, &metrics), back.h);
+            let count = layout.count;
+            audit.check(&what, "30 / 30", count.w - 19 * scale, count.h);
+            for page in [&layout, &elements] {
+                let Some(tab) = page.pages.last() else {
+                    audit.fail(format!("{what}: {ELEMENTS_TAB} absent"));
+                    continue;
+                };
+                let plain = tab.w - 2 * metrics.text_pad() * scale;
+                audit.check(&what, tr(ELEMENTS_TAB), plain, tab.h);
+                if let [armes, sandbox] = page.pages[..] {
+                    let plain = armes.w - 2 * metrics.text_pad() * scale;
+                    audit.check(&what, tr(WEAPONS_TAB), plain, armes.h);
+                    if layout.shelves.len() == 4 {
+                        let room = iconed_room(&armes, &metrics);
+                        audit.check(&what, &format!("{} 20/20", tr(WEAPONS_TAB)), room, armes.h);
+                        audit.check(
+                            &what,
+                            &format!("{} 10/10", tr(ELEMENTS_TAB)),
+                            room,
+                            sandbox.h,
+                        );
+                    }
+                }
+            }
+            for (card, element) in elements.elements.iter().zip(Material::paintable()) {
+                let width = card.w / scale;
+                let room = match elements.face {
+                    CardFace::Tall => width - 6,
+                    CardFace::Wide if width >= 120 => width - 44,
+                    CardFace::Wide => width - 28,
+                } * scale;
+                let name = fitted_material_label(element, room, |text| audit.width(text));
+                audit.check_lines(&what, name, room, 1);
+            }
+            for (shelf, category) in layout.shelves.iter().zip(WeaponCategory::ALL) {
+                if let Some(heading) = shelf.heading {
+                    let room = heading.w - 18 * scale;
+                    audit.check(&what, tr(category.name_fr()), room, heading.h);
                 }
             }
         }
-        for (card, element) in elements.elements.iter().zip(Material::paintable()) {
-            let width = card.w / scale;
-            let room = match elements.face {
-                CardFace::Tall => width - 6,
-                CardFace::Wide if width >= 120 => width - 44,
-                CardFace::Wide => width - 28,
-            } * scale;
-            let name = fitted_material_label(element, room, |text| audit.width(text));
-            audit.check_lines(&what, name, room, 1);
-        }
-        for (shelf, category) in layout.shelves.iter().zip(WeaponCategory::ALL) {
-            if let Some(heading) = shelf.heading {
-                let room = heading.w - 18 * scale;
-                audit.check(&what, category.name_fr(), room, heading.h);
-            }
-        }
-    }
-    audit.failures.sort_unstable();
-    audit.failures.dedup();
-    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+    });
+    audit.assert_clean();
 }
 
 #[test]
 fn every_lesson_text_fits_its_panel_and_its_bar() {
     let mut audit = Audit::new();
-    for (screen, coarse) in TEST_SCREENS {
-        audit.screen = screen;
-        audit.scale = ui_scale(screen, coarse);
-        let scale = audit.scale;
-        let metrics = MenuMetrics { scale, coarse };
-        let safe = SafeScreen::new(screen, Insets::default(), scale);
-        let line = audit.font.height() as i32 * scale;
-        for lesson in &LESSONS {
-            for free in [false, true] {
-                let tools: Vec<LessonTools> = if free {
-                    let workshop = Workshop::free(lesson.element).unwrap();
-                    vec![LessonTools::of(&workshop)]
-                } else {
-                    lesson.tasks.iter().map(LessonTools::from).collect()
-                };
-                for tools in tools {
-                    let found = {
-                        let measure = |text: &str| audit.width(text);
-                        let text = TextMetrics {
-                            scale,
-                            line,
-                            measure: &measure,
-                        };
-                        lesson_screen(&safe, &metrics, lesson, &tools, free, &text)
-                    };
-                    let what = format!("{screen:?} {:?} {free}", lesson.element);
-                    let texts: Vec<(&str, &str)> = if free {
-                        LESSONS
-                            .iter()
-                            .map(|lesson| Tool::Paint(lesson.element))
-                            .chain([Tool::Erase, Tool::Explode])
-                            .map(tool_text)
-                            .collect()
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let metrics = MenuMetrics { scale, coarse };
+            let safe = SafeScreen::new(screen, Insets::default(), scale);
+            let line = audit.font.height() as i32 * scale;
+            for lesson in &LESSONS {
+                for free in [false, true] {
+                    let tools: Vec<LessonTools> = if free {
+                        let workshop = Workshop::free(lesson.element).unwrap();
+                        vec![LessonTools::of(&workshop)]
                     } else {
-                        lesson
-                            .tasks
-                            .iter()
-                            .map(|task| (lesson.title, task.text))
-                            .collect()
+                        lesson.tasks.iter().map(LessonTools::from).collect()
                     };
-                    let panel = &found.panel;
-                    let lines = (panel.objective.h / line).clamp(1, 2) as usize;
-                    for (title, objective) in texts {
-                        if let Some(rect) = panel.title {
-                            audit.check_lines(&what, title, rect.w, 1);
+                    for tools in tools {
+                        let found = {
+                            let measure = |text: &str| audit.width(text);
+                            let text = TextMetrics {
+                                scale,
+                                line,
+                                measure: &measure,
+                            };
+                            lesson_screen(&safe, &metrics, lesson, &tools, free, &text)
+                        };
+                        let what = format!("{screen:?} {:?} {free}", lesson.element);
+                        let texts: Vec<(&str, &str)> = if free {
+                            LESSONS
+                                .iter()
+                                .map(|lesson| Tool::Paint(lesson.element))
+                                .chain([Tool::Erase, Tool::Explode])
+                                .map(tool_text)
+                                .collect()
+                        } else {
+                            lesson
+                                .tasks
+                                .iter()
+                                .map(|task| (tr(lesson.title), tr(task.text)))
+                                .collect()
+                        };
+                        let panel = &found.panel;
+                        let lines = (panel.objective.h / line).clamp(1, 2) as usize;
+                        for (title, objective) in texts {
+                            if let Some(rect) = panel.title {
+                                audit.check_lines(&what, title, rect.w, 1);
+                            }
+                            audit.check_lines(&what, objective, panel.objective.w, lines);
                         }
-                        audit.check_lines(&what, objective, panel.objective.w, lines);
-                    }
-                    if found.bar.named {
-                        let named = Material::paintable().zip(&found.bar.buttons);
-                        for (element, button) in named.take(tools.elements) {
-                            let room = button.w - (10 + SAMPLE + 4) * scale;
-                            audit.check_lines(&what, element.props().name_fr, room, 1);
+                        if found.bar.named {
+                            let named = Material::paintable().zip(&found.bar.buttons);
+                            for (element, button) in named.take(tools.elements) {
+                                let room = button.w - (10 + SAMPLE + 4) * scale;
+                                audit.check_lines(&what, tr(element.props().name_fr), room, 1);
+                            }
                         }
                     }
                 }
             }
         }
-    }
-    audit.failures.sort_unstable();
-    audit.failures.dedup();
-    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+    });
+    audit.assert_clean();
 }
 
 #[test]
 fn every_mission_text_fits_its_panel() {
     let mut audit = Audit::new();
-    for (screen, coarse) in TEST_SCREENS {
-        audit.screen = screen;
-        audit.scale = ui_scale(screen, coarse);
-        let scale = audit.scale;
-        let safe = SafeScreen::new(screen, Insets::default(), scale);
-        let line = audit.font.height() as i32 * scale;
-        for weapon in WeaponKind::ALL {
-            let mission = Mission::of(weapon);
-            let content = {
-                let measure = |text: &str| audit.width(text);
-                let text = TextMetrics {
-                    scale,
-                    line,
-                    measure: &measure,
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let safe = SafeScreen::new(screen, Insets::default(), scale);
+            let line = audit.font.height() as i32 * scale;
+            for weapon in WeaponKind::ALL {
+                let mission = Mission::of(weapon);
+                let content = {
+                    let measure = |text: &str| audit.width(text);
+                    let text = TextMetrics {
+                        scale,
+                        line,
+                        measure: &measure,
+                    };
+                    panel_content(mission, !coarse, &text)
                 };
-                panel_content(mission, !coarse, &text)
-            };
-            let panel = mission_panel(&safe, content);
-            let what = format!("{screen:?} {weapon:?}");
-            if let Some(title) = panel.title {
-                audit.check_lines(&what, mission.title, title.w, 1);
-            }
-            let lines = (panel.objective.h / line).clamp(1, 2) as usize;
-            for step in mission.steps {
-                audit.check_lines(&what, step.text, panel.objective.w, lines);
-            }
-            if let Some(progress) = panel.progress {
-                let counter = counter_text(3, 3, progress.w, scale);
-                audit.check_lines(&what, &counter, progress.w, 1);
+                let panel = mission_panel(&safe, content);
+                let what = format!("{screen:?} {weapon:?}");
+                if let Some(title) = panel.title {
+                    audit.check_lines(&what, tr(mission.title), title.w, 1);
+                }
+                let lines = (panel.objective.h / line).clamp(1, 2) as usize;
+                for step in mission.steps {
+                    audit.check_lines(&what, tr(step.text), panel.objective.w, lines);
+                }
+                if let Some(progress) = panel.progress {
+                    let counter = counter_text(3, 3, progress.w, scale);
+                    audit.check_lines(&what, &counter, progress.w, 1);
+                }
             }
         }
-    }
-    audit.failures.sort_unstable();
-    audit.failures.dedup();
-    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+    });
+    audit.assert_clean();
 }
 
 impl Audit {
@@ -656,10 +737,10 @@ impl Audit {
                     (adorn, self.width(&value))
                 };
                 let parts = row_parts(&rect, adorn, width, scale);
-                self.check(what, field.label(), parts.label.w, parts.label.h);
+                self.check(what, tr(field.label()), parts.label.w, parts.label.h);
                 if switch {
                     if parts.value.w < width {
-                        self.failures.push(format!("{what}: rail ({field:?})"));
+                        self.fail(format!("{what}: rail ({field:?})"));
                     }
                 } else {
                     self.check(what, &value, parts.value.w, parts.value.h);
@@ -682,17 +763,17 @@ impl Audit {
             tab: setup.tab,
             lobby,
             drawn,
-            tabs: SetupTab::ALL.map(|tab| self.width(tab.label())),
+            tabs: SetupTab::ALL.map(|tab| self.width(tr(tab.label()))),
             seats: setup.seats.len(),
         };
         let layout = setup_layout(screen, metrics, &content);
-        self.face(metrics, what, "Retour", &layout.back, true);
-        self.face(metrics, what, "Lancer", &layout.action, true);
+        self.face(metrics, what, tr("Retour"), &layout.back, true);
+        self.face(metrics, what, tr("Lancer"), &layout.action, true);
         if lobby.is_some() {
             let action = layout.action;
-            self.check_lines(what, WAITING_PLAYER_HINT, action.w, 2);
+            self.check_lines(what, tr(WAITING_PLAYER_HINT), action.w, 2);
         }
-        let labels = SetupTab::ALL.map(SetupTab::label);
+        let labels = SetupTab::ALL.map(|tab| tr(tab.label()));
         let widths = labels.map(|label| self.width(label));
         let iconed = icons_fit(&layout.tabs, &widths, metrics);
         for (rect, label) in layout.tabs.iter().zip(labels) {
@@ -700,7 +781,7 @@ impl Audit {
         }
         if let Some(map) = &layout.map {
             for (rect, label) in map.modes.iter().zip(["Générée", "Dessinée"]) {
-                self.face(metrics, what, label, rect, rect.w >= 96 * scale);
+                self.face(metrics, what, tr(label), rect, rect.w >= 96 * scale);
             }
             if drawn {
                 for size in MapSize::ALL {
@@ -708,11 +789,11 @@ impl Audit {
                     let room = (map.preview.w - 4 * scale, map.preview.h - 4 * scale);
                     let (width, _) = fitted((width as u32, height as u32), room);
                     let height = self.font.height() as i32 * scale;
-                    self.check(what, "À vous de dessiner", width as i32, height);
+                    self.check(what, tr("À vous de dessiner"), width as i32, height);
                 }
             } else {
-                self.face(metrics, what, "Nouvelle carte", &map.shuffle, true);
-                self.check(what, "Génération...", map.preview.w, map.preview.h);
+                self.face(metrics, what, tr("Nouvelle carte"), &map.shuffle, true);
+                self.check(what, tr("Génération..."), map.preview.w, map.preview.h);
             }
             self.option_list(metrics, what, &layout, &map.list, setup, setup.map_fields());
         }
@@ -724,27 +805,27 @@ impl Audit {
         };
         if let Some(legend) = people.legend {
             let text = if lobby.is_some() { "Salon" } else { "Joueurs" };
-            self.check(what, text, legend.w, legend.h);
+            self.check(what, tr(text), legend.w, legend.h);
         }
         if lobby.is_some() {
             let nearby = layout.clone().without_copy_link();
             let looks = nearby.people.expect("people").skin.expect("skin");
-            self.face(metrics, what, "Apparence", &looks, true);
+            self.face(metrics, what, tr("Apparence"), &looks, true);
             let code = people.code.expect("code");
-            self.check(what, VISIBLE_NEARBY, code.w, code.h);
+            self.check(what, tr(VISIBLE_NEARBY), code.w, code.h);
             for label in ["Copier le lien", "Lien copié"] {
                 let copy = people.copy.expect("copy");
-                self.face(metrics, what, label, &copy, false);
+                self.face(metrics, what, tr(label), &copy, false);
             }
             let skin = people.skin.expect("skin");
-            self.face(metrics, what, "Apparence", &skin, true);
+            self.face(metrics, what, tr("Apparence"), &skin, true);
             return;
         }
         let shown: Vec<(usize, Rect)> = (0..people.list.rows.len())
             .flat_map(|first| people.list.cells(first))
             .collect();
         for (index, row) in &shown {
-            self.face(metrics, what, "Ajouter", row, true);
+            self.face(metrics, what, tr("Ajouter"), row, true);
             let field = SetupField::Seat(0);
             let parts = seat_parts(row, metrics);
             for choice in 0..4 {
@@ -764,27 +845,261 @@ impl Audit {
 #[test]
 fn every_option_fits_its_row() {
     let mut audit = Audit::new();
-    for (screen, coarse) in TEST_SCREENS {
-        audit.screen = screen;
-        audit.scale = ui_scale(screen, coarse);
-        let metrics = MenuMetrics {
-            scale: audit.scale,
-            coarse,
-        };
-        for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
-            for terrain in TerrainMode::ALL {
-                for (seats, lobby) in [(2, None), (4, Some(4)), (8, None), (8, Some(8))] {
-                    let mut setup = LocalSetup::new();
-                    setup.set_seat_count(seats);
-                    setup.tab = tab;
-                    setup.settings.terrain = terrain;
-                    let what = format!("{screen:?} {tab:?} {terrain:?} {seats} {lobby:?}");
-                    audit.setup_page(metrics, &what, &setup, lobby);
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let metrics = MenuMetrics {
+                scale: audit.scale,
+                coarse,
+            };
+            for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
+                for terrain in TerrainMode::ALL {
+                    for (seats, lobby) in [(2, None), (4, Some(4)), (8, None), (8, Some(8))] {
+                        let mut setup = LocalSetup::new();
+                        setup.set_seat_count(seats);
+                        setup.tab = tab;
+                        setup.settings.terrain = terrain;
+                        let what = format!("{screen:?} {tab:?} {terrain:?} {seats} {lobby:?}");
+                        audit.setup_page(metrics, &what, &setup, lobby);
+                    }
                 }
             }
         }
-    }
-    audit.failures.sort_unstable();
-    audit.failures.dedup();
-    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_general_value_fits_its_box() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        let menus = landscape_menu_areas().map(|screen| (screen, true));
+        for (screen, coarse) in [(SCREEN, false)].into_iter().chain(menus) {
+            audit.scale = ui_scale(screen, coarse);
+            let metrics = MenuMetrics {
+                scale: audit.scale,
+                coarse,
+            };
+            let layout = settings_layout(SettingsTab::General, screen, audit.scale, coarse, false);
+            let value = layout.option_rects(0).value;
+            let widest = value_room(&value, metrics, i32::MAX);
+            let mut texts = Vec::new();
+            for option in GENERAL_OPTIONS {
+                let mut settings = Settings::default();
+                for direction in [-1, 1] {
+                    for _ in 0..16 {
+                        settings.step_general(option, direction);
+                        texts.push(
+                            settings.shown_general_value(option, widest, |text| audit.width(text)),
+                        );
+                    }
+                }
+            }
+            for choice in LanguageChoice::offered() {
+                for system in Lang::ALL.into_iter().filter(|lang| lang.drawable()) {
+                    texts.push(fitted_language_value(choice, system, widest, |text| {
+                        audit.width(text)
+                    }));
+                }
+            }
+            for text in texts {
+                let room = value_room(&value, metrics, audit.width(&text));
+                audit.check(&format!("{screen:?} value"), &text, room, value.h);
+            }
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_option_label_fits_the_option_label_column() {
+    let mut audit = Audit::new();
+    audit.scale = 1;
+    in_every_language(|| {
+        for option in GENERAL_OPTIONS {
+            let label = tr(option.label());
+            audit.check_lines("general column", label, OPTION_LABEL_WIDTH - 4, 1);
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_weapon_menu_and_card_name_fits() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let what = format!("{screen:?}");
+            let hud = hud_layout(screen, scale);
+            if !hud.weapon_label_icons {
+                for (category, label) in WeaponCategory::ALL.into_iter().zip(&hud.weapon_labels) {
+                    audit.check_lines(&what, tr(category.name_fr()), label.w + scale, 1);
+                }
+            }
+            let metrics = MenuMetrics { scale, coarse };
+            for category in WeaponCategory::ALL {
+                let shown = TutorialTab::Weapons(category);
+                let lessons = audit.width(tr(ELEMENTS_TAB));
+                let layout = tutorial_layout(screen, &metrics, shown, lessons);
+                for shelf in &layout.shelves {
+                    for (card, weapon) in shelf.cards.iter().zip(shelf.category.weapons()) {
+                        let width = card.w / scale;
+                        let room = match layout.face {
+                            CardFace::Tall => width - 6,
+                            CardFace::Wide if width >= 120 => width - 44,
+                            CardFace::Wide => width - 28,
+                        } * scale;
+                        let name = weapon.spec().name_fr;
+                        if audit.fits(name, room, 2) {
+                            audit.check_lines(&what, tr(name), room, 2);
+                        }
+                    }
+                }
+            }
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_battle_prompt_fits() {
+    let mut audit = Audit::new();
+    let widest = FONT_CHARS
+        .chars()
+        .filter(|letter| letter.is_alphabetic())
+        .max_by_key(|&letter| audit.font.advance(letter))
+        .expect("letter");
+    let name: String = std::iter::repeat_n(widest, MAX_NAME_CHARS).collect();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let what = format!("{screen:?}");
+            let prompt = SafeScreen::new(screen, Insets::default(), scale).prompt();
+            let waiting = waiting_label(&name);
+            audit.check_lines(&what, &waiting, prompt.w - 4 * scale, 1);
+            let top = hud_layout(screen, scale).top_bar;
+            let top = top.y + top.h;
+            let prompt = prompt_rect(screen, scale, top);
+            let chosen = fill(tr("{0} ({1} s)"), &[&tr(PROMPT), &10]);
+            audit.check(&what, &chosen, prompt.w, prompt.h);
+            for label in [BUTTON_LABELS[0], BUTTON_LABELS[1]] {
+                let shared = fill(tr("{0} : {1}"), &[&tr(WAITING), &tr(label)]);
+                audit.check(&what, &shared, prompt.w, prompt.h);
+            }
+            let buttons = choice_buttons(screen, scale, top);
+            for (button, label) in buttons.iter().zip(BUTTON_LABELS) {
+                audit.check(&what, tr(label), button.w, button.h);
+            }
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_blast_prompt_fits() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let what = format!("{screen:?}");
+            let safe = SafeScreen::new(screen, Insets::default(), scale);
+            let hud = safe.hud();
+            let text = weapon_card_text(&hud.weapon_card, scale);
+            let room = text.w.min(screen.0 - text.x);
+            audit.check_lines(&what, tr("Choisir une cible"), room, 1);
+
+            let top = hud.top_bar.y + hud.top_bar.h;
+            let zone = Rect {
+                x: safe.area.x,
+                y: top,
+                w: safe.area.w,
+                h: safe.notice(0, false).1 - top,
+            };
+            let line = audit.font.height() as i32 * scale;
+            for device in [Device::Keyboard, Device::Gamepad, Device::Touch] {
+                let hint = Controls {
+                    device,
+                    keys: &Bindings::default(),
+                    names: &KeyNames::default(),
+                    pad: &PadBindings::default(),
+                }
+                .hatch(Hatch::Detonate);
+                let size = {
+                    let measure = |text: &str| audit.width(text);
+                    let metrics = TextMetrics {
+                        scale,
+                        line,
+                        measure: &measure,
+                    };
+                    chip_size(&hint, None, &metrics)
+                };
+                let chips = hatch_chip(&zone, scale, size, &[], top + 2 * scale, &[]);
+                let frame = chips[0].frame;
+                if frame.x < zone.x || frame.x + frame.w > zone.x + zone.w {
+                    audit.fail(format!("{what} {device:?}: {} ({})", hint.label, frame.w));
+                }
+            }
+
+            let legend = hatch_fit(PadControl::Cross, Some(Hatch::Detonate)).expect("legend");
+            let room = legend_room(safe.pad().face.radius);
+            let width = audit.width(legend) / scale;
+            if width as f32 > room {
+                audit.fail(format!("{what}: {legend} ({room}, {width})"));
+            }
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_build_panel_label_fits() {
+    let mut audit = Audit::new();
+    let count = Material::paintable().count();
+    in_every_language(|| {
+        for screen in [(800, 600), (1280, 720)] {
+            let layout = layout(screen, count, false, PanelView::default());
+            audit.scale = layout.scale;
+            let side = layout.row * layout.scale - 4;
+            for (rect, material) in layout.materials.iter().zip(Material::paintable()) {
+                let room = rect.w - 2 - SWATCH_INSET - side - SWATCH_MARGIN;
+                let what = format!("{screen:?} material");
+                audit.check_lines(&what, tr(material.props().name_fr), room, 1);
+            }
+        }
+        for screen in [(844, 390), (740, 360), (667, 375), (932, 430)] {
+            let layout = layout(screen, count, true, PanelView::default());
+            audit.scale = layout.scale;
+            let side = layout.row * layout.scale - 4;
+            for (rect, material) in layout.materials.iter().zip(Material::paintable()) {
+                let room = material_label_rect(rect, side).w - 2;
+                let name = fitted_material_label(material, room, |text| audit.width(text));
+                audit.check_lines(&format!("{screen:?} material"), name, room, 1);
+            }
+        }
+        let floating = layout(
+            (844, 390),
+            count,
+            true,
+            PanelView {
+                scroll: 0,
+                collapsed: true,
+            },
+        );
+        audit.scale = floating.scale;
+        if let Some(bar) = floating.floating {
+            let player = fill(tr("Joueur {0}"), &[&4]);
+            let timer = fill(tr("{0} : {1} s"), &[&player, &120]);
+            let room = bar.timer.w - PAD * floating.scale;
+            audit.check_lines("floating timer", &timer, room, 1);
+            audit.check_lines("floating done", tr("Terminé"), bar.done.w - 4, 1);
+        }
+    });
+    audit.assert_clean();
 }

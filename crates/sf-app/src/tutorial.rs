@@ -6,6 +6,7 @@ use sf_assets::Team;
 use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
 use sf_game::tutorial::{Defeat, Goal, Lesson, Outcome, Role, Step};
 use sf_game::{WeaponCategory, WeaponKind};
+use sf_lang::{fill, tr};
 use sf_sim::Material;
 
 pub const MISSIONS: usize = WeaponKind::COUNT;
@@ -191,58 +192,66 @@ const SKIP: EndButton = button(EndAction::Next, "Suivante", Icon::ChevronRight);
 const EXPERIMENT: EndButton = button(EndAction::Experiment, "Expérimenter", Icon::Paintbrush);
 const LESSON_LIST: EndButton = button(EndAction::List, "Leçons", Icon::GraduationCap);
 
+fn translated(button: EndButton) -> EndButton {
+    EndButton {
+        label: tr(button.label),
+        ..button
+    }
+}
+
 pub fn lesson_end_content(done: usize, element: Material) -> EndContent {
-    let name = element.props().name_fr;
+    let name = tr(element.props().name_fr);
     let note = Lesson::of(element)
-        .map_or("", |lesson| lesson.fact)
+        .map_or("", |lesson| tr(lesson.fact))
         .to_string();
     if done < lessons() {
         EndContent {
             won: true,
-            title: "Leçon réussie",
+            title: tr("Leçon réussie"),
             name,
             note,
-            primary: button(EndAction::Next, "Leçon suivante", Icon::ChevronRight),
-            others: [EXPERIMENT, LESSON_LIST],
+            primary: button(EndAction::Next, tr("Leçon suivante"), Icon::ChevronRight),
+            others: [translated(EXPERIMENT), translated(LESSON_LIST)],
         }
     } else {
         EndContent {
             won: true,
-            title: "Leçons terminées",
+            title: tr("Leçons terminées"),
             name,
             note,
-            primary: EXPERIMENT,
-            others: [SKIP, LESSON_LIST],
+            primary: translated(EXPERIMENT),
+            others: [translated(SKIP), translated(LESSON_LIST)],
         }
     }
 }
 
 pub fn end_content(outcome: Outcome, done: usize, name: &'static str) -> EndContent {
-    let count = format!("{done} / {MISSIONS} missions");
+    let name = tr(name);
+    let count = fill(tr("{0} / {1} missions"), &[&done, &MISSIONS]);
     match outcome {
         Outcome::Won if done < MISSIONS => EndContent {
             won: true,
-            title: "Mission réussie",
+            title: tr("Mission réussie"),
             name,
             note: count,
-            primary: button(EndAction::Next, "Mission suivante", Icon::ChevronRight),
-            others: [REPLAY, MISSION_LIST],
+            primary: button(EndAction::Next, tr("Mission suivante"), Icon::ChevronRight),
+            others: [translated(REPLAY), translated(MISSION_LIST)],
         },
         Outcome::Won => EndContent {
             won: true,
-            title: "Tutoriel terminé",
+            title: tr("Tutoriel terminé"),
             name,
             note: count,
-            primary: MISSION_LIST,
-            others: [REPLAY, SKIP],
+            primary: translated(MISSION_LIST),
+            others: [translated(REPLAY), translated(SKIP)],
         },
         Outcome::Lost(defeat) => EndContent {
             won: false,
-            title: "Mission ratée",
+            title: tr("Mission ratée"),
             name,
-            note: defeat_text(defeat).to_string(),
-            primary: button(EndAction::Replay, "Réessayer", Icon::Refresh),
-            others: [SKIP, MISSION_LIST],
+            note: tr(defeat_text(defeat)).to_string(),
+            primary: button(EndAction::Replay, tr("Réessayer"), Icon::Refresh),
+            others: [translated(SKIP), translated(MISSION_LIST)],
         },
     }
 }
@@ -352,7 +361,7 @@ mod tests {
             [content.primary, content.others[0], content.others[1]].map(|button| button.action)
         };
         let won = end_content(Outcome::Won, 7, "Tir en cloche");
-        assert_eq!(won.note, "7 / 21 missions");
+        assert_eq!(won.note, "7 / 29 missions");
         assert_eq!(
             actions(&won),
             [EndAction::Next, EndAction::Replay, EndAction::List]

@@ -2915,6 +2915,7 @@ dependencies = [
  "sf-bluetooth",
  "sf-core",
  "sf-game",
+ "sf-lang",
  "sf-net",
  "sf-profile",
  "sf-session",
@@ -2991,6 +2992,10 @@ dependencies = [
  "sf-sim",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "sf-lang"
+version = "0.1.0"
 
 [[package]]
 name = "sf-mobile"

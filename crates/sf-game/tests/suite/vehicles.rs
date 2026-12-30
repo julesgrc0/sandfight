@@ -1,4 +1,4 @@
-use crate::support::turns::{bot_input, bots_of};
+use crate::support::turns::{bot_input, reference_bots_of};
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{IRect, IVec2, Rng};
 use sf_game::tuning::{FLIGHT_TICKS, HELICOPTER_ROUNDS, MAX_VEHICLES};
@@ -49,7 +49,7 @@ fn next_turn(game: &mut Game) -> Vec<GameEvent> {
 #[test]
 fn nothing_is_dropped_without_the_option() {
     let mut game = Game::new(GameSettings::default(), 2, &flat_map(), 7);
-    let mut bots = bots_of(&[BotLevel::Moyen, BotLevel::Moyen], 3);
+    let mut bots = reference_bots_of(&[BotLevel::Moyen, BotLevel::Moyen], 3);
     let mut sums = Vec::new();
     for tick in 0..4000 {
         let input = bot_input(&mut bots, &game);
@@ -63,11 +63,11 @@ fn nothing_is_dropped_without_the_option() {
     assert_eq!(
         sums,
         [
-            10654725876892688430,
-            12643849937958683923,
-            3727108737225831094,
-            10174247103602349981,
-            10718933266631433331,
+            8191556152339050177,
+            10675379853701366842,
+            12911472208162735966,
+            11630636413491364575,
+            9389394417900022148,
         ]
     );
 }

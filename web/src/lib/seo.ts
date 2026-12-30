@@ -1,9 +1,21 @@
+import {
+	HTML_TAGS,
+	LANGS,
+	PAGE_PATHS,
+	SOURCE_LANG,
+	localizedPath,
+	type Lang
+} from './i18n/lang.ts';
+import type { Messages } from './i18n/messages/fr.ts';
+
 export type PageSeo = {
 	title: string;
 	description: string;
 	path: string;
 	noindex: boolean;
 };
+
+export type Alternate = { hreflang: string; href: string };
 
 export const SITE_NAME = 'Sand Fight';
 export const OG_IMAGE_PATH = '/og.png';
@@ -12,46 +24,47 @@ export const OG_IMAGE_HEIGHT = 630;
 
 const BACKSLASH = String.fromCharCode(92);
 
-const DESCRIPTION =
-	'Artillerie sur terrain de sable destructible, de 2 à 8 joueurs, en ligne ou contre des bots. Jouable dans le navigateur, sur Windows, macOS, Linux, Android et iOS.';
+type PagePath = (typeof PAGE_PATHS)[number];
 
-export const pages: Record<string, PageSeo> = {
-	'/': {
-		title: 'Sand Fight - Artillerie sur sable destructible',
-		description: DESCRIPTION,
-		path: '/',
-		noindex: false
-	},
-	'/credits': {
-		title: 'Crédits - Sand Fight',
-		description: 'Les ressources open source utilisées par Sand Fight : police, icônes, moteur et bibliothèques.',
-		path: '/credits',
-		noindex: false
-	},
-	'/play': {
-		title: 'Jouer - Sand Fight',
-		description: DESCRIPTION,
-		path: '/play',
-		noindex: true
-	}
+const UNINDEXED: readonly PagePath[] = ['/play'];
+
+const texts: Record<PagePath, (t: Messages) => { title: string; description: string }> = {
+	'/': (t) => ({ title: t.seo.homeTitle, description: t.seo.description }),
+	'/credits': (t) => ({ title: t.seo.creditsTitle, description: t.seo.creditsDescription }),
+	'/play': (t) => ({ title: t.seo.playTitle, description: t.seo.description })
 };
 
-export const seoFor = (routeId: string | null): PageSeo => pages[routeId ?? '/'] ?? pages['/'];
+export const seoFor = (page: string | null, lang: Lang, t: Messages): PageSeo => {
+	const path = PAGE_PATHS.find((known) => known === page) ?? '/';
+	return {
+		...texts[path](t),
+		path: localizedPath(path, lang),
+		noindex: UNINDEXED.includes(path)
+	};
+};
 
 export const absoluteUrl = (site: string, path: string): string => {
 	const root = site.replace(/\/+$/, '');
 	return path === '/' ? root + '/' : root + path;
 };
 
-export const gameJsonLd = (site: string): Record<string, unknown> => ({
+export const alternatesFor = (site: string, page: string): Alternate[] => [
+	...LANGS.map((lang) => ({
+		hreflang: HTML_TAGS[lang],
+		href: absoluteUrl(site, localizedPath(page, lang))
+	})),
+	{ hreflang: 'x-default', href: absoluteUrl(site, localizedPath(page, SOURCE_LANG)) }
+];
+
+export const gameJsonLd = (site: string, lang: Lang, t: Messages): Record<string, unknown> => ({
 	'@context': 'https://schema.org',
 	'@type': 'VideoGame',
 	name: SITE_NAME,
-	description: DESCRIPTION,
-	url: absoluteUrl(site, '/'),
+	description: t.seo.description,
+	url: absoluteUrl(site, localizedPath('/', lang)),
 	image: absoluteUrl(site, OG_IMAGE_PATH),
-	inLanguage: 'fr',
-	genre: ['Artillerie', 'Stratégie', 'Multijoueur'],
+	inLanguage: HTML_TAGS[lang],
+	genre: [t.seo.genreArtillery, t.seo.genreStrategy, t.seo.genreMultiplayer],
 	gamePlatform: ['Web browser', 'Windows', 'macOS', 'Linux', 'Android', 'iOS'],
 	operatingSystem: 'Windows, macOS, Linux, Android, iOS, Web browser',
 	applicationCategory: 'Game',
@@ -65,12 +78,21 @@ export const jsonLdScript = (data: Record<string, unknown>): string =>
 	JSON.stringify(data).replace(/</g, BACKSLASH + 'u003c') +
 	'</script>';
 
+const sitemapEntry = (site: string, page: string, lang: Lang): string =>
+	`\t<url>\n\t\t<loc>${absoluteUrl(site, localizedPath(page, lang))}</loc>\n` +
+	alternatesFor(site, page)
+		.map(
+			({ hreflang, href }) =>
+				`\t\t<xhtml:link rel="alternate" hreflang="${hreflang}" href="${href}"/>\n`
+		)
+		.join('') +
+	'\t</url>\n';
+
 export const sitemapXml = (site: string): string =>
 	'<?xml version="1.0" encoding="UTF-8"?>\n' +
-	'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-	Object.values(pages)
-		.filter((page) => !page.noindex)
-		.map((page) => `\t<url><loc>${absoluteUrl(site, page.path)}</loc></url>\n`)
+	'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' +
+	PAGE_PATHS.filter((page) => !UNINDEXED.includes(page))
+		.flatMap((page) => LANGS.map((lang) => sitemapEntry(site, page, lang)))
 		.join('') +
 	'</urlset>\n';
 

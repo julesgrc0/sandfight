@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sf_lang::tr;
 
 use crate::platform::IS_MOBILE;
 
@@ -222,7 +223,7 @@ impl GraphicsOption {
 }
 
 fn yes_no(value: bool) -> String {
-    if value { "Oui" } else { "Non" }.to_string()
+    tr(if value { "Oui" } else { "Non" }).to_string()
 }
 
 fn cycled<T: Copy + PartialEq>(choices: &[T], current: T, direction: i32) -> T {
@@ -362,17 +363,17 @@ impl GraphicsSettings {
 
     pub fn value_label(&self, option: GraphicsOption) -> String {
         match option {
-            GraphicsOption::FpsLimit => self.fps_limit.label().to_string(),
+            GraphicsOption::FpsLimit => tr(self.fps_limit.label()).to_string(),
             GraphicsOption::Vsync => yes_no(self.vsync),
             GraphicsOption::Interpolation => yes_no(self.interpolation),
             GraphicsOption::Animations => yes_no(self.animations),
             GraphicsOption::ScreenShake => yes_no(self.screen_shake),
-            GraphicsOption::Particles => self.particles.label().to_string(),
+            GraphicsOption::Particles => tr(self.particles.label()).to_string(),
             GraphicsOption::ExplosionLight => yes_no(self.explosion_light),
             GraphicsOption::AnimatedFog => yes_no(self.animated_fog),
             GraphicsOption::TerrainRate => match self.terrain_rate {
-                TerrainRate::EveryFrame => "Chaque image".to_string(),
-                TerrainRate::ThirtyHz => "30 Hz".to_string(),
+                TerrainRate::EveryFrame => tr("Chaque image").to_string(),
+                TerrainRate::ThirtyHz => tr("30 Hz").to_string(),
             },
         }
     }

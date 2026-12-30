@@ -25,6 +25,14 @@ pub enum WeaponKind {
     Clone,
     FragGrenade,
     Bubble,
+    Bat,
+    MachineGun,
+    Girder,
+    BlessedGrenade,
+    Banana,
+    Napalm,
+    Sheep,
+    HomingMissile,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -32,14 +40,16 @@ pub enum WeaponCategory {
     Shots,
     Explosives,
     Materials,
+    Support,
     Tools,
 }
 
 impl WeaponCategory {
-    pub const ALL: [WeaponCategory; 4] = [
+    pub const ALL: [WeaponCategory; 5] = [
         WeaponCategory::Shots,
         WeaponCategory::Explosives,
         WeaponCategory::Materials,
+        WeaponCategory::Support,
         WeaponCategory::Tools,
     ];
 
@@ -48,6 +58,7 @@ impl WeaponCategory {
             WeaponCategory::Shots => "Tirs",
             WeaponCategory::Explosives => "Explosifs",
             WeaponCategory::Materials => "Matières",
+            WeaponCategory::Support => "Renforts",
             WeaponCategory::Tools => "Outils",
         }
     }
@@ -55,24 +66,44 @@ impl WeaponCategory {
     pub fn weapons(self) -> &'static [WeaponKind] {
         use WeaponKind as W;
         match self {
-            WeaponCategory::Shots => &[W::Rocket, W::Rifle, W::XRay, W::Airstrike, W::AtomicBomb],
-            WeaponCategory::Explosives => {
-                &[W::Grenade, W::FragGrenade, W::Dynamite, W::Mine, W::Clone]
-            }
+            WeaponCategory::Shots => &[
+                W::Rocket,
+                W::Rifle,
+                W::MachineGun,
+                W::HomingMissile,
+                W::XRay,
+            ],
+            WeaponCategory::Explosives => &[
+                W::Grenade,
+                W::FragGrenade,
+                W::BlessedGrenade,
+                W::Banana,
+                W::Dynamite,
+                W::Mine,
+            ],
             WeaponCategory::Materials => &[
                 W::SandBomb,
                 W::WaterBomb,
                 W::LavaCocktail,
                 W::AcidFlask,
                 W::RockWall,
+                W::Girder,
+            ],
+            WeaponCategory::Support => &[
+                W::Airstrike,
+                W::Napalm,
+                W::AtomicBomb,
+                W::Sheep,
+                W::Clone,
+                W::Bubble,
             ],
             WeaponCategory::Tools => &[
                 W::Fist,
+                W::Bat,
                 W::Drill,
                 W::Grapple,
                 W::Teleporter,
                 W::TimePill,
-                W::Bubble,
             ],
         }
     }
@@ -97,6 +128,12 @@ pub enum Behavior {
     Beam,
     Clone,
     Shield,
+    Bat,
+    Burst,
+    Girder,
+    Napalm,
+    Sheep,
+    Homing,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -105,12 +142,20 @@ pub enum Aiming {
     Angle,
     AngleAndPower,
     Target,
+    TargetAndPower,
     Power,
 }
 
 impl Aiming {
     pub fn charges(self) -> bool {
-        matches!(self, Aiming::AngleAndPower | Aiming::Power)
+        matches!(
+            self,
+            Aiming::AngleAndPower | Aiming::TargetAndPower | Aiming::Power
+        )
+    }
+
+    pub fn needs_target(self) -> bool {
+        matches!(self, Aiming::Target | Aiming::TargetAndPower)
     }
 }
 
@@ -339,11 +384,83 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (0, 0, Fx::ZERO),
         false,
     ),
+    spec(
+        "Batte",
+        Aiming::Angle,
+        false,
+        1,
+        2,
+        (0, 20, Fx::from_int(7)),
+        false,
+    ),
+    spec(
+        "Mitraillette",
+        Aiming::Angle,
+        false,
+        1,
+        3,
+        (1, 6, Fx::HALF),
+        false,
+    ),
+    spec(
+        "Poutre",
+        Aiming::Target,
+        false,
+        1,
+        2,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Grenade bénie",
+        Aiming::AngleAndPower,
+        true,
+        1,
+        1,
+        (26, 90, Fx::from_int(4)),
+        false,
+    ),
+    spec(
+        "Banane explosive",
+        Aiming::AngleAndPower,
+        true,
+        1,
+        1,
+        (9, 45, Fx::from_ratio(5, 2)),
+        false,
+    ),
+    spec(
+        "Frappe au napalm",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (6, 10, Fx::HALF),
+        true,
+    ),
+    spec(
+        "Mouton explosif",
+        Aiming::None,
+        false,
+        1,
+        1,
+        (14, 60, Fx::from_int(3)),
+        false,
+    ),
+    spec(
+        "Missile guidé",
+        Aiming::TargetAndPower,
+        false,
+        1,
+        1,
+        (10, 45, Fx::from_ratio(5, 2)),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 21;
-    pub const ALL: [WeaponKind; 21] = [
+    pub const COUNT: usize = 29;
+    pub const ALL: [WeaponKind; 29] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -365,6 +482,14 @@ impl WeaponKind {
         WeaponKind::Clone,
         WeaponKind::FragGrenade,
         WeaponKind::Bubble,
+        WeaponKind::Bat,
+        WeaponKind::MachineGun,
+        WeaponKind::Girder,
+        WeaponKind::BlessedGrenade,
+        WeaponKind::Banana,
+        WeaponKind::Napalm,
+        WeaponKind::Sheep,
+        WeaponKind::HomingMissile,
     ];
 
     pub fn index(self) -> usize {
@@ -379,25 +504,33 @@ impl WeaponKind {
         match self {
             WeaponKind::Rocket
             | WeaponKind::Rifle
-            | WeaponKind::XRay
-            | WeaponKind::Airstrike
-            | WeaponKind::AtomicBomb => WeaponCategory::Shots,
+            | WeaponKind::MachineGun
+            | WeaponKind::HomingMissile
+            | WeaponKind::XRay => WeaponCategory::Shots,
             WeaponKind::Grenade
             | WeaponKind::FragGrenade
             | WeaponKind::Dynamite
             | WeaponKind::Mine
-            | WeaponKind::Clone => WeaponCategory::Explosives,
+            | WeaponKind::BlessedGrenade
+            | WeaponKind::Banana => WeaponCategory::Explosives,
             WeaponKind::SandBomb
             | WeaponKind::WaterBomb
             | WeaponKind::LavaCocktail
             | WeaponKind::AcidFlask
-            | WeaponKind::RockWall => WeaponCategory::Materials,
+            | WeaponKind::RockWall
+            | WeaponKind::Girder => WeaponCategory::Materials,
+            WeaponKind::Airstrike
+            | WeaponKind::Napalm
+            | WeaponKind::AtomicBomb
+            | WeaponKind::Sheep
+            | WeaponKind::Clone
+            | WeaponKind::Bubble => WeaponCategory::Support,
             WeaponKind::Fist
+            | WeaponKind::Bat
             | WeaponKind::Drill
             | WeaponKind::Grapple
             | WeaponKind::Teleporter
-            | WeaponKind::TimePill
-            | WeaponKind::Bubble => WeaponCategory::Tools,
+            | WeaponKind::TimePill => WeaponCategory::Tools,
         }
     }
 
@@ -428,6 +561,13 @@ impl WeaponKind {
             WeaponKind::Clone => Behavior::Clone,
             WeaponKind::FragGrenade => Behavior::Bouncing,
             WeaponKind::Bubble => Behavior::Shield,
+            WeaponKind::Bat => Behavior::Bat,
+            WeaponKind::MachineGun => Behavior::Burst,
+            WeaponKind::Girder => Behavior::Girder,
+            WeaponKind::BlessedGrenade | WeaponKind::Banana => Behavior::Bouncing,
+            WeaponKind::Napalm => Behavior::Napalm,
+            WeaponKind::Sheep => Behavior::Sheep,
+            WeaponKind::HomingMissile => Behavior::Homing,
         }
     }
 }

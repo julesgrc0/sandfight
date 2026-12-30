@@ -1,3 +1,5 @@
+use sf_lang::tr;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
@@ -248,14 +250,14 @@ pub fn fitted_material_label(
     width: impl Fn(&str) -> i32,
 ) -> &'static str {
     use sf_sim::Material;
-    let full = material.props().name_fr;
+    let full = tr(material.props().name_fr);
     if width(full) <= room {
         return full;
     }
     match material {
-        Material::Gunpowder => "Poudre",
-        Material::Obsidian => "Obsid.",
-        Material::Leaves => "Feuilles",
+        Material::Gunpowder => tr("Poudre"),
+        Material::Obsidian => tr("Obsid."),
+        Material::Leaves => tr("Feuilles"),
         _ => full,
     }
 }

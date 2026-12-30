@@ -1,4 +1,5 @@
 use super::*;
+use crate::chat_table::table;
 
 pub struct BubbleFace<'a> {
     pub emote: Emote,
@@ -250,6 +251,7 @@ impl BattleView {
             tint,
         );
         if let Some(line) = spec.line {
+            let line = &table().shown(line);
             let text_width = ui.text_width(line, label_scale);
             let text_height = ui.text_size(label_scale);
             let pad = gap * 2;
@@ -410,33 +412,15 @@ impl BattleView {
         &self,
         d: &mut impl RaylibDraw,
         game: &Game,
+        reticle: Option<IVec2>,
         zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
-        if game.phase() != Phase::Action {
-            return;
-        }
-        let Some(unit) = game
-            .active_unit()
-            .filter(|&id| game.vehicle_of(id).is_none())
-            .and_then(|id| game.units().get(usize::from(id)))
-        else {
-            return;
-        };
-        let cell = match game.selected_weapon().spec().aiming {
-            Aiming::None | Aiming::Power => return,
-            Aiming::Target => match game.target() {
-                Some(target) => (target.x, target.y),
-                None => return,
-            },
-            Aiming::Angle | Aiming::AngleAndPower => {
-                let aim = crosshair_cell(unit);
-                (aim.x, aim.y)
-            }
-        };
         let (width, height) = self.sprite_size(SpriteId::Crosshair);
-        let origin = to_screen((cell.0 - width / 2, cell.1 - height / 2));
-        self.draw_sprite(d, SpriteId::Crosshair, &Placement::neutral(0, origin, zoom));
+        for cell in crosshair_cells(game, reticle).into_iter().flatten() {
+            let origin = to_screen((cell.x - width / 2, cell.y - height / 2));
+            self.draw_sprite(d, SpriteId::Crosshair, &Placement::neutral(0, origin, zoom));
+        }
     }
 }
 

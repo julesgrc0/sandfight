@@ -3,9 +3,10 @@ use crate::theme::theme;
 use crate::time_view::draw_panel;
 use crate::ui::UiResources;
 use raylib::prelude::*;
+use sf_lang::{fill, tr};
 
 pub fn waiting_label(name: &str) -> String {
-    format!("Attente de {name}")
+    fill(tr("Attente de {0}"), &[&name])
 }
 
 pub fn draw_waiting(

@@ -121,7 +121,7 @@ stateDiagram-v2
     RoundOver --> MatchOver : manches gagnantes atteintes
 ```
 
-- Ordre d'un tick : corps retirés, commandes, avions, unités, foreuse, corde, clones, projectiles, mines, caisses, saison, corps tamponnés, grille, phase.
+- Ordre d'un tick : corps retirés, commandes, avions, unités, foreuse, corde, marcheurs (clones et mouton), projectiles, mines, caisses, saison, corps tamponnés, grille, phase.
 - Drop : manche impaire depuis la gauche, paire depuis la droite ; en Caverne aucun avion, les unités apparaissent une à une.
 - Caverne : Frappe aérienne et Bombe atomique interdites (`allows`), ni saison ni engin, caisses au sol.
 
@@ -195,12 +195,16 @@ flowchart LR
 
 - `Aboard` et `Driving` ne sont pas exposés (`Unit::exposed`) : ni simulés ni touchés ; seul l'engin l'est.
 - Une unité morte ne subit que la gravité (`step_grave`) et finit en `Grounded` sans rien écrire.
-- Foreuse, grappin et clone restent exposés à l'eau, à la lave, à l'acide et au courant hors carte ; une bulle annule dégâts et recul.
+- Foreuse, grappin, clone et mouton restent exposés à l'eau, à la lave, à l'acide et au courant hors carte ; une bulle annule dégâts et recul.
 - Hors carte (`SEA_MARGIN` de mer simulée) : 2 PV par 30 ticks et courant vers la zone jouable (`outside_clock`, haché).
 
 ## Projectiles, explosions et clusters
 
-`WeaponKind` compte 21 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+`WeaponKind` compte 29 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+
+- Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
+- Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.
+- Armes à cible à la manette : le stick déplace le réticule, Croix pose la cible (puis charge le missile), la croix directionnelle garde marche et visée.
 
 ```mermaid
 sequenceDiagram
@@ -305,24 +309,56 @@ Une mission par arme (`crates/sf-game/src/tutorial/`) et une leçon par élémen
 
 Ils ne produisent que des `TickInput`, avec un `Rng` à graine, et ne tournent jamais en ligne : un seul pair les calcule, le protocole ne change pas.
 
+Les réglages et le diagramme de décision de chaque niveau sont dans `crates/sf-game/data/bots.json`. Les étapes du diagramme (`CodeStep`) sont du code ; les blocs Test et Réglage se placent entre elles.
+
 ```mermaid
 stateDiagram-v2
     [*] --> Assess
-    Assess --> Collect : caisse accessible
-    Assess --> Reposition : déplacement prévu
-    Assess --> Aim : tir depuis la position
-    Collect --> Aim
-    Reposition --> Aim : destination atteinte
-    Aim --> Assess : tir refusé, replanification
-    Aim --> Fire : tir vérifié
+    Assess --> Vehicles
+    Vehicles --> Plan
+    Plan --> Choose
+    Choose --> Move : destination
+    Choose --> Aim : tir depuis la position
+    Choose --> Fire : pilule
+    Choose --> Assess
+    Choose --> EndTurn : aucun plan, ou mort par le feu
+    Move --> Aim : destination atteinte
+    Move --> Fire : engin
+    Move --> Assess : replanification
+    Move --> EndTurn
+    Aim --> Check
+    Aim --> Fire : char
+    Aim --> Move : sortie d'engin
+    Aim --> Assess
+    Aim --> EndTurn
+    Check --> Forecast
+    Check --> Fire
+    Check --> Aim : tir sans bruit
+    Check --> Assess : tir refusé
+    Check --> EndTurn
+    Forecast --> Fire : tir vérifié
+    Forecast --> Assess : tir refusé
+    Forecast --> EndTurn
+    Fire --> Check : salve
+    Fire --> Move : grappin
+    Fire --> Aim : après la pilule
     Fire --> Retreat
-    Retreat --> EndTurn
-    Assess --> EndTurn : aucun plan
+    Fire --> Assess
+    Fire --> EndTurn
+    Retreat --> Assess : tour suivant
+    EndTurn --> Assess : tour suivant
 ```
 
-- Conduire un engin est `BotTask::Pilot`, la pilule `PillStep`, et `TimeChoice` a son choisisseur : aucun n'est un `BotState`.
+- Un bloc Test lit un fait de la partie et choisit une de ses deux sorties ; un bloc Réglage multiplie un poids (état, danger, arme, caprice). Les faits sur les tirs n'existent qu'entre Plan et Choose, et les poids déjà consommés par la planification y sont refusés.
+- `BotState` (Collect, Reposition, etc.) qualifie un plan, pas une étape du diagramme. Conduire un engin est `BotTask::Pilot`, la pilule `PillStep`, et `TimeChoice` a son choisisseur.
 - Planificateur (`bot_planner.rs`) : chaque destination est simulée sur une copie ; `shot_is_safe` écarte les tirs contre son camp.
 - Prévision (`bot_forecast.rs`) : tir et retraite joués sur une copie, par tranches ; un tir refusé est banni, 4 replanifications au plus.
+- Niveaux : Moyen et Fort ne creusent pas pour se cacher quand ils sont repérés, cèdent peu au caprice et préfèrent le cocktail de lave ; Moyen décote les tirs que sa propre erreur ferait manquer ; tous deux passent leur tour quand le feu va les achever. Faible n'a rien de cela.
+- Un changement de comportement écrit dans le code passe par un champ de `Tuning`, dont l'ancienne valeur est dans `crates/sf-game/tests/data/bots-reference.json` : les deux camps d'un duel partagent le même code.
+- Armes à part (`bot_worms.rs`), simulées avec les fonctions du jeu : la batte cherche la lave, l'acide, l'eau ou le bas de la carte, la mitraillette tire à courte portée en vue directe, la poutre abrite d'un tir ou franchit un trou, le missile guidé sert surtout quand la ligne droite est coupée. Grenade bénie, banane et napalm comptent leur grand rayon, leurs morceaux et leur feu.
+- Mouton : envisagé depuis la position de départ seulement (son parcours coûte cher) ; l'instant de l'explosion est choisi au lâcher, puis FEU est pressé une seule fois dès qu'aucune unité amie n'est à portée.
+- Engin ou tir : face à un engin, un tir d'une arme à munitions limitées perd `SCARCE_AMMO_VALUE` divisé par le stock restant ; arme illimitée et tir qui élimine ne perdent rien.
+- En Faible : ni mine, téléporteur, foreuse, grappin, pilule, bulle, poutre, mouton ni missile guidé, hors cas de secours.
 - Limites : mine, mur de roche et poing sont rarement choisis ; en Faible sans mort subite, deux unités séparées par un liquide peuvent ne jamais conclure.
 
 ## Réseau et session
@@ -387,6 +423,23 @@ flowchart LR
 - Un changement repeint son rectangle élargi de `SHADE_FADE` (`with_shade_reach`) ; le résultat égale un repeint complet (`partial_repaints_match_a_full_paint`).
 - Web et mobile : `sharp_shader.rs` remplace le shader `mediump` de raylib par un `highp` (texel exact) ; finir un mode shader par `apply()`.
 
+## Langues
+
+`sf-lang` porte la langue courante (une par fil, français au départ) et un catalogue par langue ; la clé est le texte français du code.
+
+- Format de `crates/sf-lang/data/<code>.lang` : blocs de deux lignes, la clé puis la traduction, séparés par une ligne vide ; les repères `{0}`, `{1}` et `{rival}` restent, dans l'ordre voulu.
+- `tr` rend la clé si la traduction manque ; `install` refuse un fichier incomplet, à clé en double ou aux repères `{0}` différents.
+- Réglage "Langue" (`language.rs`) : "auto" (Système) ou un code, enregistré sous `language` ; seules les langues `Lang::drawable` sont proposées, un code inconnu se lit "auto". Le changement s'applique sans redémarrer, sur le fil de l'interface.
+- Natif : les fichiers sont embarqués dans le binaire. "auto" suit `platform::system_languages` ; une langue inconnue ou non affichable donne l'anglais.
+- Web : rien n'est embarqué ; `cargo xtask web` et `site` copient les fichiers dans `game/lang/`, mis en cache par le service worker.
+- Ordre de choix sur le web (`web/src/lib/play/language.ts`) : réglage du jeu s'il n'est pas "auto", sinon `localStorage["sandfight-language"]`, sinon la langue de l'adresse (`/ru/play` ; `/play` ne compte pas), sinon `navigator.languages` ; une langue non affichable donne l'anglais.
+- La page pose `window.sandfightLanguage = { code, system, text }` ; le jeu la lit à chaque image (`sf_language_take`) et n'installe une langue qu'une fois par exécution. `system` est le choix "auto" de la page, affiché dans le réglage.
+- La page lance le jeu au bout de 3 s au plus : un fichier en retard est installé à son arrivée, un fichier introuvable laisse le français.
+- Au changement de réglage, le jeu demande le fichier par `sf_language_request` ; seule la réponse à la dernière demande est posée.
+- Ajouter une langue : écrire son fichier avec les mêmes clés que `en.lang`, l'ajouter à `embedded` (`catalog.rs`), et pour une langue neuve à `Lang` et `languages.txt`.
+- La police ne couvre que le latin et le cyrillique : une autre écriture reste hors de `Lang::drawable`.
+- Contrôles : `every_catalog_has_the_same_keys`, `every_translation_can_be_drawn` et les audits de largeur de `fit_audit.rs`, joués pour chaque langue affichable.
+
 ## Thèmes du jour
 
 Un `Theme` (`calendar.rs`) est une saison ou une fête ; en partie la saison vient de la partie, la fête du calendrier. `?theme=<nom>` ou l'argument de ligne de commande le force.
@@ -407,8 +460,11 @@ flowchart LR
 
 ## Mode dev
 
-Le menu Développement (build debug natif) ouvre éditeurs de sprites, de sons et de chat, terrain d'essai et salon simulé (`dev/room.rs`).
+Le menu Développement (build debug natif) ouvre éditeurs de sprites, de sons et de chat, terrain d'essai, salon simulé (`dev/room.rs`) et la page Intelligence des bots.
 
+- Intelligence des bots (`dev/brain_*.rs`) : un onglet par niveau, le diagramme éditable et les réglages ; "Enregistrer" réécrit `bots.json`, lu à la compilation par `Brains::shipped`.
+- Essayer : une partie de quatre bots avec le cerveau affiché, dont le chemin suivi et les faits lus (la trace, `Bot::path`) sont montrés sur le diagramme.
+- Duel : 100 parties du cerveau modifié contre le cerveau enregistré, et un verdict. En ligne de commande : `sf-stress duel`.
 - Chaque branche est gardée par `DEV_TOOLS`, faux en release ; `web --release`, `site --release`, `package` et mobile échouent s'il en reste (`shipped.rs`).
 - Hors `dev/`, réglages, lien profond et banc, `sf-app` ne lit aucune donnée à l'exécution (voir `docs/ASSETS.md`).
 

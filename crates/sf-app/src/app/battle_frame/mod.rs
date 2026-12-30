@@ -17,7 +17,7 @@ mod ticks;
 mod world;
 
 use camera::{CameraOut, ViewGestures};
-use events::{EventMoment, EventSinks, apply_event};
+pub(in crate::app) use events::{EventMoment, EventSinks, apply_event};
 use hud::{HudCtx, HudOutcome, draw_hud_layer};
 use inputs::FrameInputs;
 use scenery::SceneryFrame;

@@ -8,6 +8,7 @@ const browser = await chromium.launch({
 	args: ['--autoplay-policy=user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader']
 });
 const context = await browser.newContext({
+	locale: 'fr-FR',
 	viewport: { width: 844, height: 390 },
 	hasTouch: true,
 	isMobile: true,

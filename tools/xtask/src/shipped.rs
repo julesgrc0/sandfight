@@ -2,14 +2,16 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-const DEV_MARKS: [(&str, &str); 9] = [
+const DEV_MARKS: [(&str, &str); 11] = [
     ("Sprites et animations", "crates/sf-app/src/screens.rs"),
     ("Terrain d'essai", "crates/sf-app/src/screens.rs"),
     ("Salon simulé", "crates/sf-app/src/screens.rs"),
+    ("Intelligence des bots", "crates/sf-app/src/screens.rs"),
     (
         "Modifications non enregistrées",
         "crates/sf-app/src/dev/sprite_view.rs",
     ),
+    ("Cerveaux identiques", "crates/sf-app/src/dev/brain_duel.rs"),
     ("Fête nationale", "crates/sf-app/src/dev/playground.rs"),
     ("simulation.tick", "crates/sf-profile/src/catalogue.rs"),
     ("image.reaction", "crates/sf-profile/src/catalogue.rs"),
@@ -17,7 +19,13 @@ const DEV_MARKS: [(&str, &str); 9] = [
     ("application/octet-stream", "crates/sf-app/js/sf_net.js"),
 ];
 
-const PAGE_BRIDGE: [&str; 3] = ["sandfightText", "sandfightSafeArea", "sandfightHardware"];
+const PAGE_BRIDGE: [&str; 5] = [
+    "sandfightText",
+    "sandfightSafeArea",
+    "sandfightHardware",
+    "sandfightLanguage",
+    "sandfightLoadLanguage",
+];
 
 fn refuse(name: &str, contents: &[u8]) -> Result<()> {
     let text = String::from_utf8_lossy(contents);
@@ -125,7 +133,7 @@ mod tests {
 
     #[test]
     fn a_page_bridge_with_every_shared_name_is_accepted() {
-        let contents = "window.sandfightText.show();window.sandfightSafeArea();window.sandfightHardware.keyboard";
+        let contents = "window.sandfightText.show();window.sandfightSafeArea();window.sandfightHardware.keyboard;window.sandfightLanguage;window.sandfightLoadLanguage()";
         assert!(missing_bridge("sandfight.js", contents.as_bytes()).is_ok());
     }
 

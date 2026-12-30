@@ -18,6 +18,7 @@ use crate::widget_style::{SHADOW, border, button_shadow};
 use crate::zoom_sensitivity::ZoomSensitivity;
 use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
+use sf_lang::tr;
 
 const PRESS_STIFFNESS: f32 = 900.0;
 const PRESS_DAMPING: f32 = 28.0;
@@ -685,23 +686,34 @@ pub(crate) fn draw_symbol(
 
 fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
     match control {
-        PadControl::Square if hatch.is_some() => hatch.map(Hatch::label),
-        PadControl::Cross => Some("Tir"),
-        PadControl::Circle => Some("Saut"),
-        PadControl::Square => Some("Salto"),
-        PadControl::Triangle => Some("Arme"),
+        PadControl::Square if hatch.is_some_and(|hatch| hatch != Hatch::Detonate) => {
+            hatch.map(|found| tr(found.label()))
+        }
+        PadControl::Cross if hatch == Some(Hatch::Detonate) => Some(tr("Boum")),
+        PadControl::Cross => Some(tr("Tir")),
+        PadControl::Circle => Some(tr("Saut")),
+        PadControl::Square => Some(tr("Salto")),
+        PadControl::Triangle => Some(tr("Arme")),
         _ => None,
     }
 }
 
-fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
-    (control == PadControl::Square)
-        .then(|| hatch.map(Hatch::label))
-        .flatten()
+pub(crate) fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
+    hatch
+        .filter(|hatch| match control {
+            PadControl::Square => *hatch != Hatch::Detonate,
+            PadControl::Cross => *hatch == Hatch::Detonate,
+            _ => false,
+        })
+        .and_then(|_| face_legend(control, hatch))
 }
 
 fn body_radius(radius: f32) -> f32 {
     radius * FACE_BODY
+}
+
+pub(crate) fn legend_room(radius: f32) -> f32 {
+    body_radius(radius) * LEGEND_WIDTH
 }
 
 fn legend_scale(radius: f32, scale: i32, width_of: impl Fn(&str, i32) -> i32) -> Option<i32> {
@@ -756,7 +768,9 @@ fn draw_face_button(
         Some(label) => Some(
             (1..=view.scale)
                 .rev()
-                .find(|size| ui.text_width(label, *size) as f32 <= rest_radius * LEGEND_WIDTH)
+                .find(|size| {
+                    ui.text_width(label, *size) as f32 <= legend_room(view.layout.face.radius)
+                })
                 .unwrap_or(1),
         ),
         None => size,
@@ -821,8 +835,8 @@ fn draw_content(
         PadControl::Options => icon(d, body, Icon::Pause),
         PadControl::Chat => icon(d, body, Icon::MessageCircle),
         PadControl::L2 => {
-            let text = if ui.text_width("Précis", view.scale) < body.w {
-                "Précis"
+            let text = if ui.text_width(tr("Précis"), view.scale) < body.w {
+                tr("Précis")
             } else {
                 "L2"
             };
@@ -1114,6 +1128,15 @@ mod tests {
             face_legend(PadControl::Circle, Some(Hatch::Land)),
             Some("Saut")
         );
+    }
+
+    #[test]
+    fn the_cross_says_it_blows_the_sheep_up() {
+        let hatch = Some(Hatch::Detonate);
+        assert_eq!(face_legend(PadControl::Cross, hatch), Some("Boum"));
+        assert_eq!(face_legend(PadControl::Square, hatch), Some("Salto"));
+        assert_eq!(hatch_fit(PadControl::Cross, hatch), Some("Boum"));
+        assert_eq!(hatch_fit(PadControl::Square, hatch), None);
     }
 
     #[test]

@@ -16,6 +16,7 @@ use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
 use crate::cues::{VehicleHum, cues_for_tick, match_end_cue, timer_cue};
 use crate::dev::DEV_TOOLS;
+use crate::dev::brain_input::BrainEvent;
 use crate::dev::chat_view::ChatEvent;
 use crate::dev::playground::Playground;
 use crate::dev::playground_view::{OverlayFrame, draw_overlays, draw_panel, playground_layout};
@@ -56,6 +57,7 @@ use crate::input::{ALL_KEYS, ARROW_PAN_CELLS, Command, FrameInput, commands};
 use crate::interp::Motion;
 use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
+use crate::language;
 use crate::layout::{
     GestureStep, Insets, Layout, PanelGesture, PanelView, Rect as ViewRect, ScrollbarGrab,
     inset_layout, layout, ui_scale, wheel_scroll,
@@ -149,6 +151,7 @@ use sf_game::{
     TimeStage, VehicleKind, WIND_MAX,
 };
 use sf_game::{Load, SHELL_FIRE_RADIUS};
+use sf_lang::tr;
 use sf_net::SignalingServer;
 use sf_profile::{Name, Recording};
 use sf_sim::{Material, World};
@@ -187,7 +190,7 @@ const DECOR_DUST_RADIUS: i32 = 2;
 
 fn player_name_buffer() -> String {
     let mut name = String::with_capacity(NAME_TEXT_CAPACITY);
-    name.push_str(DEFAULT_PLAYER_NAME);
+    name.push_str(tr(DEFAULT_PLAYER_NAME));
     name
 }
 
@@ -207,6 +210,7 @@ fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
 
 mod battle;
 mod battle_frame;
+mod brain_stage;
 mod dev;
 mod input;
 mod launch;
@@ -248,6 +252,7 @@ pub struct App {
     run: Option<MatchRun>,
     online: Option<OnlineMatch<AppTransport>>,
     join_code: String,
+    default_name: &'static str,
     join_name: String,
     join_editing: Option<usize>,
     room: Option<Room>,
@@ -299,6 +304,7 @@ pub struct App {
     backdrop: Backdrop,
     source: SpriteSource,
     dev: DevSession,
+    trial_stage: Option<brain_stage::TrialStage>,
     playground: Option<Playground>,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
@@ -332,6 +338,7 @@ impl App {
     pub fn new() -> Self {
         profile::restart();
         let settings = settings::load();
+        language::apply(settings.language);
         let mut builder = raylib::init();
         let size = platform::initial_window_size(WINDOW_SIZE);
         builder
@@ -382,6 +389,7 @@ impl App {
             online: None,
             join_code: String::with_capacity(JOIN_TEXT_CAPACITY),
             join_name: player_name_buffer(),
+            default_name: tr(DEFAULT_PLAYER_NAME),
             join_editing: None,
             room: None,
             #[cfg(not(target_os = "emscripten"))]
@@ -433,6 +441,7 @@ impl App {
             backdrop,
             source,
             dev: DevSession::default(),
+            trial_stage: None,
             playground: None,
             launch_theme,
             probe: None,
@@ -485,6 +494,18 @@ impl App {
         if let Some(run) = self.run.as_mut() {
             run.grid.set_upload_interval(interval);
         }
+    }
+
+    fn follow_default_name(&mut self) {
+        let default = tr(DEFAULT_PLAYER_NAME);
+        if default == self.default_name {
+            return;
+        }
+        if self.join_name == self.default_name {
+            self.join_name.clear();
+            self.join_name.push_str(default);
+        }
+        self.default_name = default;
     }
 
     fn toggle_stats(&mut self) {
@@ -631,6 +652,8 @@ impl App {
             self.follow_recording();
         }
         let _image = self.open_image();
+        language::follow();
+        self.follow_default_name();
         self.gather_gestures();
         self.sharp_shader.apply();
         let mut part = sf_profile::phase(Name::Inputs);
@@ -695,7 +718,12 @@ impl App {
             Screen::DevSprites if DEV_TOOLS => self.frame_dev_sprites(),
             Screen::DevSounds if DEV_TOOLS => self.frame_dev_sounds(),
             Screen::DevChat if DEV_TOOLS => self.frame_dev_chat(),
-            Screen::Dev | Screen::DevSprites | Screen::DevSounds | Screen::DevChat => {
+            Screen::DevBots if DEV_TOOLS => self.frame_dev_bots(),
+            Screen::Dev
+            | Screen::DevSprites
+            | Screen::DevSounds
+            | Screen::DevChat
+            | Screen::DevBots => {
                 self.screen = Screen::Menu;
             }
             Screen::LocalSetup => self.frame_setup(),

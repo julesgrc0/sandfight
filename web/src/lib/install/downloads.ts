@@ -1,3 +1,7 @@
+import type { Messages } from '../i18n/messages/fr.ts';
+
+type InstallWords = Messages['install'];
+
 export type OsKey = 'macos-arm64' | 'macos-x64' | 'linux' | 'windows';
 
 export type Download = {
@@ -95,21 +99,21 @@ export const fetchDownloads = async (
 	}
 };
 
-export const formatSize = (bytes: number): string =>
-	`${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
+export const formatSize = (bytes: number, words: InstallWords): string =>
+	words.size((bytes / (1024 * 1024)).toFixed(1).replace('.', words.decimal));
 
-export const formatDate = (iso: string): string => {
+export const formatDate = (iso: string, words: InstallWords): string => {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return '';
 	const day = String(date.getUTCDate()).padStart(2, '0');
 	const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-	return `${day}/${month}/${date.getUTCFullYear()}`;
+	return words.date(day, month, String(date.getUTCFullYear()));
 };
 
-export const versionLabel = (downloads: Downloads): string | null => {
+export const versionLabel = (downloads: Downloads, words: InstallWords): string | null => {
 	if (!downloads.tag) return null;
-	const date = downloads.publishedAt ? formatDate(downloads.publishedAt) : '';
-	return date ? `Version ${downloads.tag} du ${date}` : `Version ${downloads.tag}`;
+	const date = downloads.publishedAt ? formatDate(downloads.publishedAt, words) : '';
+	return date ? words.versionOn(downloads.tag, date) : words.version(downloads.tag);
 };
 
 export type DetectedOs = 'macos' | 'linux' | 'windows' | 'android' | 'ios' | 'other';

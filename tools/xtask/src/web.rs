@@ -15,6 +15,8 @@ pub const CLEARED_VARS: [&str; 3] = [
     "CARGO_BUILD_RUSTFLAGS",
 ];
 pub const DIST_FILES: [&str; 2] = ["sandfight.js", "sandfight.wasm"];
+pub const LANGUAGE_SOURCES: &str = "crates/sf-lang/data";
+pub const LANGUAGE_DIR: &str = "lang";
 
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -137,6 +139,23 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+pub fn copy_languages(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to).with_context(|| format!("création de {}", to.display()))?;
+    let entries =
+        std::fs::read_dir(from).with_context(|| format!("lecture de {}", from.display()))?;
+    for entry in entries {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "lang")
+            && let Some(name) = path.file_name()
+        {
+            copy_file(&path, &to.join(name))?;
+        }
+    }
+    Ok(())
+}
+
 fn build_command(env: &HashMap<String, String>, cache: &str, args: &[String]) -> Command {
     let mut command = cargo();
     command.envs(env);
@@ -178,6 +197,7 @@ pub fn build_into(profile: &str, features: &[&str], folder: &str) -> Result<Path
     for name in DIST_FILES {
         copy_file(&out_dir.join(name), &dist.join(name))?;
     }
+    copy_languages(&root.join(LANGUAGE_SOURCES), &dist.join(LANGUAGE_DIR))?;
     let wasm_bytes = std::fs::metadata(dist.join("sandfight.wasm"))?.len();
     println!(
         "web : {} (sandfight.wasm {wasm_bytes} octets)",
@@ -234,6 +254,16 @@ mod tests {
             sysroot_arg("/home/u/emsdk/upstream/emscripten/cache\n"),
             "--sysroot=/home/u/emsdk/upstream/emscripten/cache/sysroot"
         );
+    }
+
+    #[test]
+    fn only_language_files_are_published() {
+        let dir = crate::test_dir("sf-xtask-language-test");
+        let out = dir.join("out");
+        copy_languages(&workspace_root().join(LANGUAGE_SOURCES), &out).unwrap();
+        assert!(out.join("en.lang").is_file());
+        assert!(!out.join("languages.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -6,6 +6,7 @@ use sf_game::{
     AimGuide, BotLevel, Caves, Climate, GameSettings, Lakes, Landform, LavaPools, MapSize, Relief,
     Season, SeasonMode, Structures, TerrainMode, Vegetation,
 };
+use sf_lang::{fill, tr};
 
 pub const MIN_SEATS: usize = 2;
 pub const MAX_SEATS: usize = 8;
@@ -136,9 +137,9 @@ pub fn seat_label(seat: Seat) -> &'static str {
 
 pub fn seconds_label(seconds: u32) -> String {
     match (seconds / 60, seconds % 60) {
-        (0, rest) => format!("{rest} s"),
-        (minutes, 0) => format!("{minutes} min"),
-        (minutes, rest) => format!("{minutes} min {rest:02}"),
+        (0, rest) => fill(tr("{0} s"), &[&rest]),
+        (minutes, 0) => fill(tr("{0} min"), &[&minutes]),
+        (minutes, rest) => fill(tr("{0} min {1}"), &[&minutes, &format_args!("{rest:02}")]),
     }
 }
 
@@ -187,7 +188,7 @@ fn with_icons(entries: impl IntoIterator<Item = (&'static str, Icon)>) -> Vec<Ch
     entries
         .into_iter()
         .map(|(label, icon)| Choice {
-            label: label.to_string(),
+            label: tr(label).to_string(),
             icon: Some(icon),
         })
         .collect()
@@ -318,7 +319,7 @@ impl LocalSetup {
 
     pub fn value_label(&self, field: SetupField) -> String {
         if !self.enabled(field) {
-            return CLOSED_LABEL.to_string();
+            return tr(CLOSED_LABEL).to_string();
         }
         let settings = &self.settings;
         let map = &settings.map;
@@ -349,7 +350,7 @@ impl LocalSetup {
                 }
             }
         };
-        label.to_string()
+        tr(label).to_string()
     }
 
     pub fn choices(&self, field: SetupField) -> Vec<Choice> {
@@ -362,20 +363,20 @@ impl LocalSetup {
                 }
                 choices
             }
-            SetupField::MapSize => plain(MapSize::ALL.map(|v| v.name_fr().to_string())),
-            SetupField::Landform => plain(Landform::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::MapSize => plain(MapSize::ALL.map(|v| tr(v.name_fr()).to_string())),
+            SetupField::Landform => plain(Landform::ALL.map(|v| tr(v.name_fr()).to_string())),
             SetupField::Climate => with_icons(Climate::ALL.map(|v| v.name_fr()).into_iter().zip([
                 Icon::Dices,
                 Icon::CloudSun,
                 Icon::Sun,
                 Icon::Snowflake,
             ])),
-            SetupField::Relief => plain(Relief::ALL.map(|v| v.name_fr().to_string())),
-            SetupField::Caves => plain(Caves::ALL.map(|v| v.name_fr().to_string())),
-            SetupField::Structures => plain(Structures::ALL.map(|v| v.name_fr().to_string())),
-            SetupField::Lakes => plain(Lakes::ALL.map(|v| v.name_fr().to_string())),
-            SetupField::Lava => plain(LavaPools::ALL.map(|v| v.name_fr().to_string())),
-            SetupField::Vegetation => plain(Vegetation::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::Relief => plain(Relief::ALL.map(|v| tr(v.name_fr()).to_string())),
+            SetupField::Caves => plain(Caves::ALL.map(|v| tr(v.name_fr()).to_string())),
+            SetupField::Structures => plain(Structures::ALL.map(|v| tr(v.name_fr()).to_string())),
+            SetupField::Lakes => plain(Lakes::ALL.map(|v| tr(v.name_fr()).to_string())),
+            SetupField::Lava => plain(LavaPools::ALL.map(|v| tr(v.name_fr()).to_string())),
+            SetupField::Vegetation => plain(Vegetation::ALL.map(|v| tr(v.name_fr()).to_string())),
             SetupField::BuildTime => plain(BUILD_SECONDS_CHOICES.map(seconds_label)),
             SetupField::Units => plain(UNIT_CHOICES.map(|v| v.to_string())),
             SetupField::TurnTime => plain(TURN_SECONDS_CHOICES.map(seconds_label)),
@@ -387,7 +388,7 @@ impl LocalSetup {
                 };
                 (season_label(mode), icon)
             })),
-            SetupField::AimGuide => plain(AimGuide::ALL.map(|v| aim_label(v).to_string())),
+            SetupField::AimGuide => plain(AimGuide::ALL.map(|v| tr(aim_label(v)).to_string())),
             SetupField::GreatBridge
             | SetupField::Wind
             | SetupField::FallDamage

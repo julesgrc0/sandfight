@@ -62,7 +62,7 @@ fn falling_payload(game: &Game) -> Option<Falling> {
         .filter(|projectile| {
             matches!(
                 projectile.weapon,
-                WeaponKind::Airstrike | WeaponKind::AtomicBomb
+                WeaponKind::Airstrike | WeaponKind::AtomicBomb | WeaponKind::Napalm
             ) && projectile.load != Load::Shard
         })
         .map(|projectile| projectile.pos.floor())
@@ -115,7 +115,7 @@ fn ground_row(game: &Game, column: i32, from: i32) -> i32 {
 
 fn aimed_column(game: &Game, flyover: &Flyover, plane_x: i32) -> i32 {
     match flyover.cargo.first() {
-        Some(&(Cargo::Missile { x } | Cargo::Atomic { x }))
+        Some(&(Cargo::Missile { x } | Cargo::Atomic { x } | Cargo::Napalm { x }))
             if !flyover.reached(game.tick(), game.world().width(), x) =>
         {
             x

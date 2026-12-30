@@ -6,6 +6,7 @@ use sf_game::{
     AimGuide, Aiming, CRATE_AMMO, CRATE_HEAL, CrateKind, Game, POWER_TICKS, Phase, Trajectory,
     VehicleKind, WeaponKind, aim_trajectory, sight_line, wall_preview,
 };
+use sf_lang::{fill, tr};
 use sf_sim::{Cell, Material, RenderPalette};
 
 pub const SHORT_TICKS: u32 = 25;
@@ -35,6 +36,7 @@ struct GuideKey {
     wind: i32,
     weapon: WeaponKind,
     fuse_seconds: u8,
+    target: Option<IVec2>,
     mode: AimGuide,
 }
 
@@ -54,6 +56,7 @@ impl GuideKey {
                 wind: game.wind(),
                 weapon: WeaponKind::Rocket,
                 fuse_seconds: game.fuse_seconds(),
+                target: None,
                 mode,
             });
         }
@@ -62,8 +65,10 @@ impl GuideKey {
             return None;
         }
         let power = match weapon.spec().aiming {
-            Aiming::AngleAndPower if game.charging() => game.power().max(1),
-            Aiming::AngleAndPower => REFERENCE_POWER,
+            Aiming::AngleAndPower | Aiming::TargetAndPower if game.charging() => {
+                game.power().max(1)
+            }
+            Aiming::AngleAndPower | Aiming::TargetAndPower => REFERENCE_POWER,
             Aiming::Angle => 0,
             _ => return None,
         };
@@ -76,6 +81,7 @@ impl GuideKey {
             wind: game.wind(),
             weapon,
             fuse_seconds: game.fuse_seconds(),
+            target: game.target(),
             mode,
         })
     }
@@ -84,7 +90,7 @@ impl GuideKey {
         let unit = game.units().get(usize::from(self.unit))?;
         let full = self.mode == AimGuide::Full;
         Some(match self.weapon.spec().aiming {
-            Aiming::AngleAndPower => {
+            Aiming::AngleAndPower | Aiming::TargetAndPower => {
                 let ticks = if full { FULL_TICKS } else { SHORT_TICKS };
                 GuideShape::Arc(aim_trajectory(game, unit, self.weapon, self.power, ticks))
             }
@@ -346,8 +352,8 @@ pub fn gauge_rects(
 
 pub fn crate_message(kind: CrateKind) -> String {
     match kind {
-        CrateKind::Health => format!("+{CRATE_HEAL} PV"),
-        CrateKind::Ammo(weapon) => format!("+{CRATE_AMMO} {}", weapon.spec().name_fr),
+        CrateKind::Health => fill(tr("+{0} PV"), &[&CRATE_HEAL]),
+        CrateKind::Ammo(weapon) => fill(tr("+{0} {1}"), &[&CRATE_AMMO, &tr(weapon.spec().name_fr)]),
     }
 }
 

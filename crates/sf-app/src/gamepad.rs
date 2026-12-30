@@ -2,6 +2,7 @@ use crate::bindings::{ALL_ACTIONS, Action, SLOTS};
 use crate::nav::{Dir, Repeater, stick_direction};
 use raylib::prelude::{GamepadAxis, GamepadButton, RaylibHandle};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use sf_lang::tr;
 use std::collections::BTreeMap;
 
 pub const DEADZONE: f32 = 0.25;
@@ -197,15 +198,19 @@ impl PadBindings {
     }
 
     pub fn slot_label(&self, action: Action, slot: usize) -> String {
-        self.slot(action, slot)
-            .map_or("Aucune", Button::short_label)
-            .to_string()
+        tr(self
+            .slot(action, slot)
+            .map_or("Aucune", Button::short_label))
+        .to_string()
     }
 
     pub fn label(&self, action: Action) -> String {
-        let labels: Vec<&str> = self.buttons(action).map(Button::label).collect();
+        let labels: Vec<&str> = self
+            .buttons(action)
+            .map(|button| tr(button.label()))
+            .collect();
         if labels.is_empty() {
-            "Aucune".to_string()
+            tr("Aucune").to_string()
         } else {
             labels.join(" / ")
         }
@@ -432,6 +437,20 @@ impl PadTracker {
     }
 }
 
+impl PadFrame {
+    pub fn release_stick(&mut self, state: &PadState, bindings: &PadBindings) {
+        let pushed = stick_actions(state.stick);
+        self.actions_down.retain(|action| {
+            !pushed
+                .into_iter()
+                .any(|(stick, active)| active && stick == *action)
+                || bindings
+                    .buttons(*action)
+                    .any(|button| state.down.contains(&button))
+        });
+    }
+}
+
 pub fn pause_requested(frame: &PadFrame) -> bool {
     frame.options
 }
@@ -526,6 +545,20 @@ mod tests {
         assert_eq!(held((0.0, -0.9)), [Action::AimUp]);
         assert_eq!(held((0.0, 0.9)), [Action::AimDown]);
         assert_eq!(held((0.5, -0.5)), [Action::Right, Action::AimUp]);
+    }
+
+    #[test]
+    fn a_released_stick_leaves_only_what_the_buttons_hold() {
+        let bindings = PadBindings::default();
+        let held = state(&[Button::DpadLeft, Button::Cross], &[], (0.0, -0.9));
+        let mut pad = frame(&mut PadTracker::default(), &held, false);
+        assert!(pad.actions_down.contains(&Action::AimUp));
+        pad.release_stick(&held, &bindings);
+        assert_eq!(pad.actions_down, [Action::Left, Action::Fire]);
+        let both = state(&[Button::DpadUp], &[], (0.0, -0.9));
+        let mut pad = frame(&mut PadTracker::default(), &both, false);
+        pad.release_stick(&both, &bindings);
+        assert_eq!(pad.actions_down, [Action::AimUp]);
     }
 
     #[test]

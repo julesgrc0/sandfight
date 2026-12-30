@@ -5,6 +5,7 @@ use crate::skin_screen::{
 };
 use sf_assets::Team;
 use sf_assets::skin::Skin;
+use sf_lang::tr;
 
 pub struct SkinView<'a> {
     pub skin: Skin,
@@ -172,7 +173,7 @@ impl UiResources {
         }
         self.draw_title(
             d,
-            "Apparence",
+            tr("Apparence"),
             &raised(&layout.title, rise),
             scale,
             colors.accent,
@@ -188,21 +189,22 @@ impl UiResources {
         self.draw_unit_preview(d, view.frames, view.frame, &preview, layout.zoom);
         self.draw_swatches(d, &layout, view.skin.color, rise, &mut actions);
         self.draw_option_rows(d, &layout, &view.skin, rise, scale, &mut actions);
+        let shuffle_text = tr(SHUFFLE_LABEL);
         let label = icon_side_label(
-            SHUFFLE_LABEL,
+            shuffle_text,
             &layout.shuffle,
             self.metrics(scale),
-            self.text_width(SHUFFLE_LABEL, scale),
+            self.text_width(shuffle_text, scale),
         );
         let shuffle = MenuButton::new(label).icon(Icon::Shuffle);
         if self.menu_button(d, &raised(&layout.shuffle, rise), &shuffle) {
             actions.push(SkinAction::Shuffle);
         }
-        let back = MenuButton::new("Retour").icon(Icon::ArrowLeft);
+        let back = MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft);
         if self.menu_button(d, &raised(&layout.back, rise), &back) {
             actions.push(SkinAction::Back);
         }
-        let confirm = MenuButton::new("Valider").icon(Icon::Check).primary();
+        let confirm = MenuButton::new(tr("Valider")).icon(Icon::Check).primary();
         if self.menu_button(d, &raised(&layout.confirm, rise), &confirm) {
             actions.push(SkinAction::Confirm);
         }

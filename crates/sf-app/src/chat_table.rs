@@ -1,5 +1,6 @@
 use crate::reactions::Emote;
 use sf_assets::{ChatData, POOL_NAMES, Team, chat_data};
+use sf_lang::tr;
 use std::sync::{OnceLock, RwLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +201,17 @@ impl ChatTable {
             .iter()
             .find(|entry| entry.line == line)
             .map_or(line, |entry| entry.by_team[team.index()])
+    }
+
+    pub fn shown(&self, line: &str) -> String {
+        self.addressed
+            .iter()
+            .find_map(|entry| {
+                let index = entry.by_team.iter().position(|spoken| *spoken == line)?;
+                let rival = tr(Team::ALL[index].name());
+                Some(tr(entry.line).replace(RIVAL, rival))
+            })
+            .unwrap_or_else(|| tr(line).to_string())
     }
 
     pub fn line(&self, text: &str) -> Option<PoolLine> {

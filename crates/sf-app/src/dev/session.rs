@@ -1,18 +1,28 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sf_assets::{CHAT_FILE, SOUNDS_FILE, Sfx, SynthParams, chat_data, write_sounds};
+use sf_game::{BrainError, Brains, SourceRef};
 
 use crate::chat_table;
+use crate::dev::brain_duel::{DUEL_MATCHES, DuelRun};
+use crate::dev::brain_editor::BrainEditor;
+use crate::dev::brain_input::BrainView;
+use crate::dev::brain_trial::BrainTrial;
 use crate::dev::chat_editor::ChatEditor;
 use crate::dev::chat_view::ChatView;
 
 use crate::dev::sound_editor::SoundEditor;
 use crate::dev::sound_view::SoundView;
 use crate::dev::source::SpriteSource;
+use crate::dev::source_link;
 use crate::dev::sprite_editor::SpriteEditor;
 use crate::dev::sprite_view::SpriteView;
 
+const TRIAL_SEED: u64 = 1;
 const SPRITES_DIR: &str = "data/sprites";
+const BOTS_FILE: &str = "crates/sf-game/data/bots.json";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct SaveReport {
@@ -91,8 +101,46 @@ pub fn save_chat(editor: &mut ChatEditor, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn repository(assets: &Path) -> Result<PathBuf, String> {
+    source_link::repository_root(assets)
+        .ok_or_else(|| format!("Dépôt introuvable : {}", assets.display()))
+}
+
+fn load_brains(assets: &Path) -> Result<Brains, String> {
+    let text = std::fs::read_to_string(repository(assets)?.join(BOTS_FILE))
+        .map_err(|error| format!("Erreur de lecture de bots.json : {error}"))?;
+    Brains::parse(&text).map_err(|error| match error {
+        BrainError::Syntax(_) => error.to_string(),
+        BrainError::Field { .. } => format!("bots.json : {error}"),
+    })
+}
+
+pub fn save_brains(editor: &mut BrainEditor, assets: &Path) -> Result<(), String> {
+    let path = repository(assets)?.join(BOTS_FILE);
+    if let Some(problem) = editor.problem() {
+        return Err(format!("Enregistrement refusé : {problem}"));
+    }
+    std::fs::write(path, editor.file_text())
+        .map_err(|error| format!("Erreur d'écriture de bots.json : {error}"))?;
+    editor.mark_saved();
+    Ok(())
+}
+
+const DUEL_SEED_SPAN: u64 = 1_000_000;
+
+fn first_duel_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(1, |elapsed| elapsed.as_secs() % DUEL_SEED_SPAN)
+}
+
 #[derive(Default)]
 pub struct DevSession {
+    pub trial: Option<BrainTrial>,
+    pub duel: Option<DuelRun>,
+    next_duel_seed: Option<u64>,
+    pub brains: Option<BrainEditor>,
+    pub brain_view: BrainView,
     pub chat: Option<ChatEditor>,
     pub chat_view: ChatView,
     pub chat_saved: bool,
@@ -182,7 +230,103 @@ impl DevSession {
         }
     }
 
+    pub fn open_brains(&mut self, assets: &Path) {
+        if self.brains.is_some() {
+            return;
+        }
+        let (brains, notice) = match load_brains(assets) {
+            Ok(brains) => (brains, String::new()),
+            Err(message) => (
+                Brains::shipped().as_ref().clone(),
+                format!("{message}, cerveau embarqué repris"),
+            ),
+        };
+        self.brains = Some(BrainEditor::new(brains));
+        self.brain_view = BrainView::default();
+        self.status = notice;
+    }
+
+    pub fn save_brains(&mut self, assets: &Path) -> bool {
+        let Some(editor) = self.brains.as_mut() else {
+            return false;
+        };
+        if !editor.is_dirty() {
+            self.status = "Rien à enregistrer".to_string();
+            return false;
+        }
+        match save_brains(editor, assets) {
+            Ok(()) => {
+                self.status = "Enregistré : bots.json".to_string();
+                true
+            }
+            Err(message) => {
+                self.status = message;
+                false
+            }
+        }
+    }
+
+    pub fn open_source(&mut self, assets: &Path, source: SourceRef) {
+        let opened = repository(assets).and_then(|root| {
+            let (path, line) = source_link::locate(&root, source).ok_or_else(|| {
+                format!("Source introuvable : {} dans {}", source.item, source.file)
+            })?;
+            source_link::open(&path, line)
+        });
+        if let Err(message) = opened {
+            self.status = message;
+        }
+    }
+
+    pub fn toggle_trial(&mut self) {
+        self.trial = match (self.trial.take(), self.brains.as_ref()) {
+            (None, Some(editor)) => editor
+                .brains()
+                .map(|brains| BrainTrial::new(editor.level(), brains, TRIAL_SEED)),
+            _ => None,
+        };
+        self.brain_view.refit();
+    }
+
+    pub fn toggle_duel(&mut self, assets: &Path) {
+        if self.duel.take().is_some() {
+            return;
+        }
+        let Some((editor, brains)) = self
+            .brains
+            .as_ref()
+            .and_then(|editor| Some((editor, editor.brains()?)))
+        else {
+            return;
+        };
+        let disk = match load_brains(assets) {
+            Ok(disk) => disk,
+            Err(message) => {
+                self.status = format!("{message}, duel contre le cerveau embarqué");
+                Brains::shipped().as_ref().clone()
+            }
+        };
+        let level = editor.level();
+        let seed = self.next_duel_seed.unwrap_or_else(first_duel_seed);
+        self.next_duel_seed = Some(seed + u64::from(DUEL_MATCHES));
+        self.duel = Some(DuelRun::start(
+            level,
+            brains,
+            Arc::new(disk),
+            DUEL_MATCHES,
+            seed,
+        ));
+        self.brain_view.refit();
+    }
+
+    pub fn end_brain_runs(&mut self) {
+        self.duel = None;
+        self.trial = None;
+    }
+
     pub fn close(&mut self) {
+        self.end_brain_runs();
+        self.brains = None;
         self.chat = None;
         self.editor = None;
         self.sounds = None;
@@ -215,6 +359,7 @@ impl DevSession {
         self.editor.as_ref().is_some_and(SpriteEditor::is_dirty)
             || self.sounds.as_ref().is_some_and(SoundEditor::is_dirty)
             || self.chat.as_ref().is_some_and(ChatEditor::is_dirty)
+            || self.brains.as_ref().is_some_and(BrainEditor::is_dirty)
     }
 }
 
@@ -224,6 +369,8 @@ mod tests {
     use crate::dev::sprite_editor::Ink;
     use sf_assets::{SpriteFile, parse_sprites, write_sprites};
     use std::path::PathBuf;
+
+    use crate::dev::brain_duel::DuelState;
 
     fn scratch(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("sf_dev_{}_{name}", std::process::id()));
@@ -359,6 +506,136 @@ mod tests {
             format!("Dossier des assets introuvable : {}", root.display())
         );
         assert!(session.is_dirty());
+    }
+
+    fn scratch_repository(name: &str) -> (PathBuf, PathBuf) {
+        let root = scratch(name);
+        std::fs::create_dir_all(root.join("crates/sf-game/data")).unwrap();
+        (root.join("crates/sf-assets"), root.join(BOTS_FILE))
+    }
+
+    #[test]
+    fn the_trial_opens_and_closes_with_the_page() {
+        let (assets, file) = scratch_repository("trial");
+        std::fs::write(&file, Brains::shipped().to_json()).unwrap();
+        let mut session = DevSession::default();
+        session.toggle_trial();
+        assert!(session.trial.is_none());
+        session.open_brains(&assets);
+        session.toggle_trial();
+        assert_eq!(
+            session.trial.as_ref().map(|trial| trial.level()),
+            Some(sf_game::BotLevel::Faible)
+        );
+        session.toggle_trial();
+        assert!(session.trial.is_none());
+        session.toggle_trial();
+        session.close();
+        assert!(session.trial.is_none());
+    }
+
+    #[test]
+    fn the_duel_compares_with_the_file_and_stops_with_the_page() {
+        let (assets, file) = scratch_repository("duel");
+        std::fs::write(&file, Brains::shipped().to_json()).unwrap();
+        let mut session = DevSession::default();
+        session.open_brains(&assets);
+        session.toggle_duel(&assets);
+        assert_eq!(
+            session.duel.as_ref().map(DuelRun::state),
+            Some(DuelState::Identical)
+        );
+        session.toggle_duel(&assets);
+        assert!(session.duel.is_none());
+        assert!(session.brains.as_mut().unwrap().set_tuning("aim_noise", 30));
+        session.toggle_duel(&assets);
+        assert_eq!(
+            session.duel.as_ref().map(DuelRun::state),
+            Some(DuelState::Running)
+        );
+        session.close();
+        assert!(session.duel.is_none());
+    }
+
+    #[test]
+    fn every_duel_draws_a_new_seed() {
+        let (assets, file) = scratch_repository("duel-seed");
+        std::fs::write(&file, Brains::shipped().to_json()).unwrap();
+        let mut session = DevSession::default();
+        session.open_brains(&assets);
+        let mut launch = || {
+            session.toggle_duel(&assets);
+            let seed = session.duel.as_ref().map(DuelRun::seed).unwrap();
+            session.toggle_duel(&assets);
+            seed
+        };
+        let (first, second) = (launch(), launch());
+        assert_eq!(second, first + u64::from(DUEL_MATCHES));
+    }
+
+    #[test]
+    fn saving_brains_writes_the_file_only_when_valid() {
+        let (assets, file) = scratch_repository("brains");
+        std::fs::write(&file, Brains::shipped().to_json()).unwrap();
+        let mut session = DevSession::default();
+        session.open_brains(&assets);
+        assert!(session.status.is_empty());
+        assert!(!session.save_brains(&assets));
+        assert_eq!(session.status, "Rien à enregistrer");
+        let block = session.brains.as_mut().unwrap().add_test((0, 0)).unwrap();
+        assert!(!session.request_leave());
+        assert!(!session.save_brains(&assets));
+        assert_eq!(
+            session.status,
+            format!("Enregistrement refusé : Faible : bloc {block} : sortie non reliée")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            Brains::shipped().to_json()
+        );
+        assert!(session.brains.as_mut().unwrap().insert_on_link(1, 0, block));
+        assert!(session.save_brains(&assets));
+        assert_eq!(session.status, "Enregistré : bots.json");
+        assert!(!session.is_dirty());
+        let written = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(written, session.brains.as_ref().unwrap().file_text());
+        session.close();
+        session.open_brains(&assets);
+        assert_eq!(session.brains.as_ref().unwrap().file_text(), written);
+        std::fs::remove_dir_all(file.ancestors().nth(4).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn an_invalid_brain_file_is_announced_and_replaced_by_the_shipped_one() {
+        let (assets, file) = scratch_repository("broken");
+        std::fs::write(&file, "{").unwrap();
+        let mut session = DevSession::default();
+        session.open_brains(&assets);
+        assert!(session.status.starts_with("bots.json illisible : "));
+        assert!(session.status.ends_with(", cerveau embarqué repris"));
+        assert_eq!(
+            session.brains.as_ref().unwrap().file_text(),
+            Brains::shipped().to_json()
+        );
+        std::fs::remove_dir_all(file.ancestors().nth(4).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn outside_the_repository_brains_are_neither_written_nor_opened() {
+        let root = std::env::temp_dir().join(format!("sf_dev_{}_norepo/a/b", std::process::id()));
+        let missing = format!("Dépôt introuvable : {}", root.display());
+        let mut session = DevSession::default();
+        session.open_brains(&root);
+        assert_eq!(
+            session.status,
+            format!("{missing}, cerveau embarqué repris")
+        );
+        session.brains.as_mut().unwrap().move_node(1, (7, 7));
+        assert!(!session.save_brains(&root));
+        assert_eq!(session.status, missing);
+        session.open_source(&root, sf_game::CodeStep::Aim.source());
+        assert_eq!(session.status, missing);
+        assert!(!root.exists());
     }
 
     #[test]

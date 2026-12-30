@@ -363,6 +363,25 @@ pub fn paste_text() -> Option<String> {
     Some(pasted)
 }
 
+pub fn system_languages() -> Vec<String> {
+    let mut count = 0;
+    let locales = unsafe { SDL_GetPreferredLocales(&mut count) };
+    if locales.is_null() {
+        return Vec::new();
+    }
+    let tags = (0..usize::try_from(count).unwrap_or(0))
+        .filter_map(|index| unsafe { (*locales.add(index)).as_ref() })
+        .filter(|locale| !locale.language.is_null())
+        .map(|locale| {
+            unsafe { CStr::from_ptr(locale.language) }
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    unsafe { SDL_free(locales.cast()) };
+    tags
+}
+
 pub fn take_launch_link() -> Option<String> {
     locked(&LAUNCH_LINK).take()
 }

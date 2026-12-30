@@ -7,6 +7,7 @@ use crate::mission_framing::TextMetrics;
 use crate::mission_layout::{HintChip, MissionPanel, PanelContent, mission_panel};
 use crate::safe_layout::SafeScreen;
 use sf_game::tutorial::{LESSONS, Lesson, Task, Workshop};
+use sf_lang::tr;
 use sf_sim::Material;
 
 pub const SCENE: (i32, i32) = (180, 98);
@@ -68,11 +69,11 @@ pub fn shown_tools(workshop: &Workshop, free: bool) -> LessonTools {
 
 pub fn lesson_hint(tool: Tool, device: Device) -> &'static str {
     match (tool, device) {
-        (Tool::Explode, Device::Keyboard) => "Cliquer pour exploser",
-        (Tool::Explode, Device::Touch) => "Toucher pour exploser",
-        (Tool::Explode, Device::Gamepad) => "Appuyer pour exploser",
-        (_, Device::Touch) => "Glisser pour dessiner",
-        (_, Device::Keyboard | Device::Gamepad) => "Maintenir pour dessiner",
+        (Tool::Explode, Device::Keyboard) => tr("Cliquer pour exploser"),
+        (Tool::Explode, Device::Touch) => tr("Toucher pour exploser"),
+        (Tool::Explode, Device::Gamepad) => tr("Appuyer pour exploser"),
+        (_, Device::Touch) => tr("Glisser pour dessiner"),
+        (_, Device::Keyboard | Device::Gamepad) => tr("Maintenir pour dessiner"),
     }
 }
 
@@ -97,11 +98,11 @@ pub fn opening_tool(palette: &[Material]) -> Tool {
 pub fn tool_text(tool: Tool) -> (&'static str, &'static str) {
     match tool {
         Tool::Paint(element) => (
-            element.props().name_fr,
-            Lesson::of(element).map_or("", |lesson| lesson.fact),
+            tr(element.props().name_fr),
+            Lesson::of(element).map_or("", |lesson| tr(lesson.fact)),
         ),
-        Tool::Erase => (ERASER_TITLE, ERASER_TEXT),
-        Tool::Explode => (BLAST_TITLE, BLAST_TEXT),
+        Tool::Erase => (tr(ERASER_TITLE), tr(ERASER_TEXT)),
+        Tool::Explode => (tr(BLAST_TITLE), tr(BLAST_TEXT)),
     }
 }
 
@@ -163,8 +164,8 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
         };
     }
     PanelContent {
-        widest_objective: widest(&mut lesson.tasks.iter().map(|task| task.text)),
-        title_width: (text.measure)(lesson.title),
+        widest_objective: widest(&mut lesson.tasks.iter().map(|task| tr(task.text))),
+        title_width: (text.measure)(tr(lesson.title)),
         steps: lesson.tasks.len(),
         measured: true,
         pausable: true,
@@ -314,7 +315,7 @@ pub fn lesson_screen(
     let panel = mission_panel(safe, lesson_content(lesson, free, text));
     let name_width = LESSONS
         .iter()
-        .map(|lesson| (text.measure)(lesson.element.props().name_fr))
+        .map(|lesson| (text.measure)(tr(lesson.element.props().name_fr)))
         .max()
         .unwrap_or(0);
     let reserved = reserved_buttons(lesson, tools, free);

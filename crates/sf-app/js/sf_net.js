@@ -582,6 +582,31 @@ addToLibrary({
     }
   },
 
+  sf_language_request__deps: ['$UTF8ToString'],
+  sf_language_request__sig: 'vp',
+  sf_language_request: (choice) => {
+    if (window.sandfightLoadLanguage) {
+      window.sandfightLoadLanguage(UTF8ToString(choice));
+    }
+  },
+
+  sf_language_take__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
+  sf_language_take__sig: 'ipi',
+  sf_language_take: (buffer, capacity) => {
+    const arrived = window.sandfightLanguage;
+    if (!arrived) {
+      return 0;
+    }
+    const message = [arrived.code, arrived.system, arrived.text].join('\n');
+    const length = lengthBytesUTF8(message);
+    if (length + 1 > capacity) {
+      return length + 1;
+    }
+    stringToUTF8(message, buffer, length + 1);
+    window.sandfightLanguage = undefined;
+    return length;
+  },
+
   sf_resume_wanted__sig: 'i',
   sf_resume_wanted: () => (window.sandfightResume && window.sandfightResume.wanted() ? 1 : 0),
 

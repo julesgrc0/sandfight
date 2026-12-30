@@ -1,4 +1,5 @@
 use super::*;
+use sf_lang::tr;
 
 impl BattleView {
     pub(crate) fn draw_card(
@@ -113,7 +114,7 @@ impl BattleView {
             ui.draw_glyph(d, label, category_icon(category), tint, frame.scale);
         } else {
             let top = label.y + (label.h - ui.text_size(frame.scale)) / 2;
-            ui.draw_text(d, category.name_fr(), (label.x, top), frame.scale, tint);
+            ui.draw_text(d, tr(category.name_fr()), (label.x, top), frame.scale, tint);
         }
     }
 
@@ -201,6 +202,7 @@ pub(crate) fn category_icon(category: WeaponCategory) -> Icon {
         WeaponCategory::Shots => Icon::Swords,
         WeaponCategory::Explosives => Icon::Alert,
         WeaponCategory::Materials => Icon::Wind,
+        WeaponCategory::Support => Icon::Users,
         WeaponCategory::Tools => Icon::Settings,
     }
 }
@@ -290,7 +292,13 @@ mod tests {
     fn every_category_has_its_own_icon() {
         assert_eq!(
             WeaponCategory::ALL.map(category_icon),
-            [Icon::Swords, Icon::Alert, Icon::Wind, Icon::Settings]
+            [
+                Icon::Swords,
+                Icon::Alert,
+                Icon::Wind,
+                Icon::Users,
+                Icon::Settings
+            ]
         );
     }
 }

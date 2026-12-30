@@ -6,7 +6,7 @@ const browser = await chromium.launch({
 	executablePath: process.env.CHROMIUM_PATH || undefined,
 	args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader']
 });
-const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+const page = await browser.newPage({ locale: 'fr-FR', viewport: { width: 844, height: 390 } });
 
 await page.addInitScript(() => {
 	const Original = window.AudioContext;

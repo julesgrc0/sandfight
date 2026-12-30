@@ -1,6 +1,6 @@
 @import 'tailwindcss';
-@import '@fontsource/pixelify-sans/latin-400.css';
-@import '@fontsource/pixelify-sans/latin-700.css';
+@import '@fontsource/pixelify-sans/400.css';
+@import '@fontsource/pixelify-sans/700.css';
 
 @plugin 'daisyui' {
 	themes: false;
@@ -393,6 +393,12 @@
 	html {
 		scroll-behavior: smooth;
 		font-family: var(--font-sans);
+	}
+	:root:is(:lang(zh), :lang(hi), :lang(ar), :lang(bn)) {
+		font-family: 'Pixelify Sans', system-ui, sans-serif;
+	}
+	:root:is(:lang(hi), :lang(ar), :lang(bn)) * {
+		letter-spacing: normal;
 	}
 	canvas,
 	img {

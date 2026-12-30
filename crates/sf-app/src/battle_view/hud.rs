@@ -1,4 +1,6 @@
 use super::*;
+use crate::hud::{weapon_card_icon, weapon_card_text};
+use sf_lang::tr;
 
 pub(super) struct Overhead {
     pub(super) unit: u8,
@@ -197,9 +199,9 @@ impl BattleView {
                 bar.h,
                 color(mixed(tint, colors.text, TRAIL_LIGHTEN)),
             );
-            let fill = bar_width(shown, maximum, bar.w);
-            d.draw_rectangle(bar.x, bar.y, fill, bar.h, color(tint));
-            let label = StackText::<32>::of(format_args!("J{} {total}", player + 1));
+            let filled = bar_width(shown, maximum, bar.w);
+            d.draw_rectangle(bar.x, bar.y, filled, bar.h, color(tint));
+            let label = health_label(player, total);
             ui.draw_centered(d, label.as_str(), &bar, frame.scale, colors.text);
         }
     }
@@ -212,32 +214,22 @@ impl BattleView {
         };
         let scale = frame.scale;
         let weapon = game.selected_weapon();
-        let side = ROW * 2 * scale;
-        let pad = PAD * scale;
         let band = &frame.layout.weapon_card;
-        let card = ViewRect {
-            x: band.x + pad,
-            y: band.y + band.h - side - pad,
-            w: side,
-            h: side,
-        };
+        let card = weapon_card_icon(band, scale);
         if let Some(vehicle) = game.vehicle_of(unit) {
             self.draw_ridden_vehicle(d, ui, frame, vehicle, &card);
             return;
         }
         self.draw_card(d, weapon, &card, None, 1.0);
-        let text_x = card.x + side + pad;
+        let text_x = weapon_card_text(band, scale).x;
         ui.draw_text(
             d,
-            weapon.spec().name_fr,
+            tr(weapon.spec().name_fr),
             (text_x, card.y),
             scale,
             colors.text,
         );
-        let ammo = StackText::<40>::of(format_args!(
-            "Munitions : {}",
-            AmmoLabel(game.ammo(unit, weapon))
-        ));
+        let ammo = ammo_label(game.ammo(unit, weapon));
         ui.draw_text(
             d,
             ammo.as_str(),
@@ -245,11 +237,17 @@ impl BattleView {
             scale,
             colors.text_dim,
         );
+        if asks_for_target(game) {
+            ui.draw_text(
+                d,
+                tr("Choisir une cible"),
+                (text_x, card.y + 2 * ui.text_size(scale)),
+                scale,
+                colors.accent,
+            );
+        }
         if game.charging() && weapon.spec().aiming.charges() {
-            let percent = StackText::<32>::of(format_args!(
-                "Puissance : {} %",
-                power_percent(game.power())
-            ));
+            let percent = power_label(power_percent(game.power()));
             let tint = gauge_tint(power_fraction(game.power()));
             ui.draw_text(
                 d,

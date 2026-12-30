@@ -30,6 +30,7 @@ Toutes les commandes se lancent depuis la racine du workspace.
 - `cargo xtask perf check [--update]` compte sous valgrind les instructions de `sf-stress` et les compare à `docs/perf-budgets.json`. Le compte ne dépend pas de la charge de la machine ; la CI le lance dans le job Linux.
 - Un dépassement de plus de 2 % échoue ; une baisse de plus de 2 % est seulement signalée. Dans les deux cas, trouver d'où vient l'écart, puis `--update` et committer les budgets avec le changement.
 - `cargo run --release -p sf-stress -- [--scenario <nom>] [--size <taille>] [--ticks <n>] [--repeat <n>] [--json]` joue les scénarios seuls. `--json` donne aussi la somme de contrôle : une somme différente entre natif et web est un défaut de déterminisme.
+- `cargo run --release -p sf-stress -- duel <bots.json> <rival.json> [--level <niveau>] [--rival <niveau>] [--matches <n>] [--seed <n>] [--size <taille>] [--json]` fait jouer deux fichiers de cerveaux de bots l'un contre l'autre et donne la part de victoires du premier avec sa marge. La référence de l'ancien comportement est `crates/sf-game/tests/data/bots-reference.json`.
 
 ## Dessin
 

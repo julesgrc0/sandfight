@@ -1,4 +1,5 @@
 use super::*;
+use sf_lang::tr;
 
 impl App {
     pub(super) fn dispatch(&mut self, event: ScreenEvent) {
@@ -40,6 +41,10 @@ impl App {
             }
             self.screen = next;
         }
+        if self.screen != Screen::DevBots {
+            self.dev.end_brain_runs();
+            self.trial_stage = None;
+        }
         match self.screen {
             Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => {
                 self.lesson = None;
@@ -68,6 +73,7 @@ impl App {
             Screen::DevSprites if DEV_TOOLS => self.dev.open(&self.source),
             Screen::DevSounds if DEV_TOOLS => self.dev.open_sounds(),
             Screen::DevChat if DEV_TOOLS => self.dev.open_chat(),
+            Screen::DevBots if DEV_TOOLS => self.dev.open_brains(&sf_assets::source_dir()),
             Screen::Skins(target, _) if opening_skins => self.begin_skin_edit(target),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
@@ -105,7 +111,7 @@ impl App {
             tab: self.setup.tab,
             lobby,
             drawn: self.setup.settings.terrain == TerrainMode::Drawn,
-            tabs: SetupTab::ALL.map(|tab| self.ui.text_width(tab.label(), metrics.scale)),
+            tabs: SetupTab::ALL.map(|tab| self.ui.text_width(tr(tab.label()), metrics.scale)),
             seats: self.setup.seats.len(),
         };
         let area = self.ui.menu_area(screen);
@@ -196,7 +202,7 @@ impl App {
         let labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label)| {
-                let button = MenuButton::new(label).icon(item.icon());
+                let button = MenuButton::new(tr(label)).icon(item.icon());
                 if *item == MenuItem::Play {
                     button.primary()
                 } else {
@@ -233,7 +239,7 @@ impl App {
         let mut labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label)| {
-                let button = MenuButton::new(label).icon(item.icon());
+                let button = MenuButton::new(tr(label)).icon(item.icon());
                 if *item == MenuItem::Local {
                     button.primary()
                 } else {
@@ -241,13 +247,13 @@ impl App {
                 }
             })
             .collect();
-        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
+        labels.push(MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft));
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
         let clicked = self
             .ui
-            .draw_buttons(&mut d, screen, scale, "Jouer", &labels);
+            .draw_buttons(&mut d, screen, scale, tr("Jouer"), &labels);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
@@ -436,6 +442,7 @@ impl App {
 
     pub(super) fn commit_settings(&mut self) {
         self.save_settings();
+        crate::language::apply(self.settings.language);
         if let Some(run) = self.run.as_mut() {
             run.controls.set_bindings(self.settings.bindings.clone());
         }
@@ -639,13 +646,13 @@ impl App {
             },
             _ => None,
         };
-        let mut buttons = vec![MenuButton::new("Reprendre").icon(Icon::Play).primary()];
+        let mut buttons = vec![MenuButton::new(tr("Reprendre")).icon(Icon::Play).primary()];
         let mut events = vec![ScreenEvent::Resume];
         if let Some(weapon) = mission {
-            buttons.push(MenuButton::new("Recommencer").icon(Icon::Refresh));
+            buttons.push(MenuButton::new(tr("Recommencer")).icon(Icon::Refresh));
             events.push(ScreenEvent::StartMission(weapon));
         }
-        buttons.push(MenuButton::new("Réglages").icon(Icon::Settings));
+        buttons.push(MenuButton::new(tr("Réglages")).icon(Icon::Settings));
         events.push(ScreenEvent::OpenSettings);
         let quit = if mission.is_some() {
             "Quitter la mission"
@@ -654,13 +661,13 @@ impl App {
         } else {
             "Abandonner"
         };
-        buttons.push(MenuButton::new(quit).icon(Icon::LogOut));
+        buttons.push(MenuButton::new(tr(quit)).icon(Icon::LogOut));
         events.push(ScreenEvent::Abandon);
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
         let clicked = self
             .ui
-            .draw_buttons(&mut d, screen, scale, "Pause", &buttons);
+            .draw_buttons(&mut d, screen, scale, tr("Pause"), &buttons);
         draw_veil(&mut d, screen, veil);
         drop(d);
         let chosen = clicked.and_then(|index| events.get(index).cloned());

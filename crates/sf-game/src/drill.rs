@@ -288,6 +288,7 @@ mod tests {
             age: 0,
             fuse: Some(1),
             load: Load::Weapon,
+            homing: None,
         });
         game.drain_events();
         for _ in 0..5 {

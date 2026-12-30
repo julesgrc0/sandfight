@@ -46,7 +46,7 @@ pub fn followed_projectile(game: &Game) -> Option<(f32, f32)> {
     let shards: Vec<(f32, f32)> = game
         .projectiles()
         .iter()
-        .filter(|projectile| projectile.load == Load::Shard)
+        .filter(|projectile| projectile.load.is_fragment())
         .map(|projectile| {
             let cell = projectile.pos.floor();
             (cell.x as f32, cell.y as f32)

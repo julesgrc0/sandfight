@@ -3,11 +3,15 @@ use crate::support::turns;
 use crate::support::{calm_settings, fill, flat_map, flat_map_of, held, to_phase};
 use sf_core::{IRect, IVec2};
 use sf_game::{
-    Bot, BotLevel, Buttons, Command, Game, GameEvent, GameSettings, MapSize, POWER_TICKS,
+    Bot, BotLevel, Brains, Buttons, Command, Game, GameEvent, GameSettings, MapSize, POWER_TICKS,
     Personality, Phase, ShotPlan, TickInput, WeaponKind,
 };
 use sf_sim::{Material, World};
-use turns::{active_player, ammo_of, bot_input, bots_of, hp_of_player, run_turn, subject_first};
+use std::sync::Arc;
+use turns::{
+    active_player, ammo_of, bot_input, bots_of, hp_of_player, reference_bots_of, run_turn,
+    subject_first,
+};
 
 const SEED: u64 = 7;
 const XRAY_SEED: u64 = 2;
@@ -42,11 +46,14 @@ fn play(game: &mut Game, level: BotLevel) -> (i32, i32) {
 }
 
 fn play_seeded(game: &mut Game, level: BotLevel, seed: u64) -> (i32, i32) {
+    play_bots(game, bots_of(&[level, level], seed))
+}
+
+fn play_bots(game: &mut Game, mut bots: Vec<Bot>) -> (i32, i32) {
     let player = active_player(game);
     let round = game.round();
     let own = hp_of_player(game, player);
     let enemy = hp_of_player(game, 1 - player);
-    let mut bots = bots_of(&[level, level], seed);
     let mut left = (own, enemy);
     run_turn(game, &mut bots, |game| {
         if game.round() == round {
@@ -105,7 +112,7 @@ fn an_xray_goes_through_a_wall() {
     for level in SKILLED {
         let mut game = armed(&walled_map(), 300, WeaponKind::XRay, 2);
         assert_eq!(chosen(&game, level), Some(WeaponKind::XRay), "{level:?}");
-        let (_, dealt) = play_seeded(&mut game, level, XRAY_SEED);
+        let (_, dealt) = play_bots(&mut game, reference_bots_of(&[level, level], XRAY_SEED));
         assert_eq!(dealt, XRAY_DAMAGE, "{level:?}");
     }
 }
@@ -191,6 +198,9 @@ fn every_level_may_use_its_weapons() {
         WeaponKind::Grapple,
         WeaponKind::TimePill,
         WeaponKind::Bubble,
+        WeaponKind::Girder,
+        WeaponKind::Sheep,
+        WeaponKind::HomingMissile,
     ];
     for weapon in WeaponKind::ALL {
         assert_eq!(
@@ -714,6 +724,13 @@ fn deep_map() -> World {
     map
 }
 
+fn digging_brains() -> Arc<Brains> {
+    let mut brains = Brains::shipped().as_ref().clone();
+    brains.moyen.tuning.digs_in_when_spotted = true;
+    brains.fort.tuning.digs_in_when_spotted = true;
+    Arc::new(brains)
+}
+
 fn hunted(game: &Game, level: BotLevel) -> Bot {
     let player = active_player(game);
     let own = game.active_unit().expect("active unit");
@@ -723,7 +740,9 @@ fn hunted(game: &Game, level: BotLevel) -> Bot {
         .find(|unit| unit.player != player)
         .expect("an enemy")
         .id;
-    let mut bot = Bot::new(player, level, SEED).with_personality(Personality::Artilleur);
+    let mut bot = Bot::new(player, level, SEED)
+        .with_personality(Personality::Artilleur)
+        .with_brains(digging_brains());
     bot.observe(
         &[GameEvent::UnitDamaged {
             unit: own,

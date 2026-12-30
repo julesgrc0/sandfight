@@ -322,6 +322,7 @@ async function rotate(page: Page, label: string) {
 
 async function phone() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: PORTRAIT,
 		deviceScaleFactor: 3,
 		hasTouch: true,
@@ -422,6 +423,7 @@ async function focusProbeField(page: Page, focused: boolean) {
 
 async function nearlySquare() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: NEARLY_SQUARE,
 		hasTouch: true,
 		isMobile: true,
@@ -469,6 +471,7 @@ async function greyEdgePixels(page: Page): Promise<number> {
 
 async function desktop() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: { width: 1280, height: 720 },
 		serviceWorkers: 'block'
 	});
@@ -585,6 +588,7 @@ async function gamepad() {
 	for (const already of [false, true]) {
 		const label = already ? 'manette deja branchee' : 'manette';
 		const context = await browser.newContext({
+			locale: 'fr-FR',
 			viewport: { width: 1280, height: 720 },
 			serviceWorkers: 'block'
 		});
@@ -664,6 +668,7 @@ async function gameValue(page: Page, index: number, wanted: string): Promise<str
 
 async function phoneKeyboard() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: LANDSCAPE,
 		hasTouch: true,
 		isMobile: true,
@@ -756,6 +761,7 @@ async function phoneKeyboard() {
 
 async function uprightContext(viewport = PORTRAIT, screen = viewport, deviceScaleFactor = 1) {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport,
 		screen,
 		deviceScaleFactor,
@@ -1025,6 +1031,7 @@ async function padUpright() {
 async function arrival() {
 	for (const touches of [true, false]) {
 		const context = await browser.newContext({
+			locale: 'fr-FR',
 			viewport: touches ? LANDSCAPE : { width: 1280, height: 720 },
 			hasTouch: touches,
 			isMobile: touches,
@@ -1077,6 +1084,7 @@ async function arrivalMatch() {
 		[PORTRAIT, 'lien debout']
 	] as const) {
 		const context = await browser.newContext({
+			locale: 'fr-FR',
 			viewport,
 			hasTouch: true,
 			isMobile: true,
@@ -1193,6 +1201,7 @@ async function notch(page: Page, sides: Record<string, number>) {
 
 async function phoneLifts() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: LANDSCAPE,
 		hasTouch: true,
 		isMobile: true,
@@ -1263,6 +1272,7 @@ async function phoneLifts() {
 
 async function diagnosticMode() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: LANDSCAPE,
 		hasTouch: true,
 		isMobile: true,
@@ -1301,6 +1311,7 @@ async function diagnosticMode() {
 
 async function desktopRelease() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: LESSON_VIEWPORT,
 		serviceWorkers: 'block'
 	});
@@ -1344,6 +1355,7 @@ async function desktopRelease() {
 
 async function desktopFields() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: { width: 1280, height: 720 },
 		serviceWorkers: 'block'
 	});
@@ -1375,6 +1387,7 @@ async function servedViewport() {
 
 async function shrunkContainer() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: { width: 1280, height: 720 },
 		serviceWorkers: 'block'
 	});
@@ -1416,6 +1429,7 @@ async function spread(page: Page, session: CDPSession, x: number, y: number) {
 
 async function pinch() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: LANDSCAPE,
 		hasTouch: true,
 		isMobile: true,
@@ -1451,6 +1465,7 @@ async function pinch() {
 
 async function leftFullscreen() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: LANDSCAPE,
 		hasTouch: true,
 		isMobile: true,
@@ -1521,6 +1536,7 @@ async function alignedDifference(page: Page, before: Buffer, after: Buffer): Pro
 
 async function desktopWheel() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: LESSON_VIEWPORT,
 		serviceWorkers: 'block'
 	});
@@ -1560,6 +1576,7 @@ async function desktopWheel() {
 
 async function tutorial() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: { width: 1280, height: 720 },
 		serviceWorkers: 'block'
 	});
@@ -1605,6 +1622,7 @@ async function drawnSizes(page: Page) {
 
 async function slowStart() {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: LANDSCAPE,
 		hasTouch: true,
 		isMobile: true,

@@ -2,7 +2,7 @@ use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_RADIUS, MIN_RADIUS};
 use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
-use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
+use crate::general_settings::{GENERAL_OPTIONS, GeneralOption, value_room};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
@@ -34,6 +34,7 @@ use crate::zoom_sensitivity::{ZoomSensitivity, knob_side, slider_parts};
 use raylib::prelude::*;
 use sf_assets::{Icon, IconSet, Rgba, RgbaImage};
 use sf_game::TerrainMode;
+use sf_lang::{fill, tr};
 use sf_profile::Name;
 use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
@@ -245,9 +246,9 @@ pub fn overlay_lines(
     counts: &[u32; Material::COUNT],
 ) -> Vec<String> {
     let mut lines = vec![
-        format!("Images/s : {fps:.0}"),
-        format!("Simulation : {sim_ms:.2} ms"),
-        format!("Chunks actifs : {chunks}"),
+        fill(tr("Images/s : {0}"), &[&format_args!("{fps:.0}")]),
+        fill(tr("Simulation : {0} ms"), &[&format_args!("{sim_ms:.2}")]),
+        fill(tr("Chunks actifs : {0}"), &[&chunks]),
     ];
     let mut present: Vec<(Material, u32)> = Material::ALL
         .iter()
@@ -257,10 +258,9 @@ pub fn overlay_lines(
         .collect();
     sf_core::sort_by_rank(&mut present, |entry| [-i64::from(entry.1), 0, 0, 0]);
     lines.extend(
-        present
-            .iter()
-            .take(TOP_COUNTS)
-            .map(|(material, count)| format!("{} : {count}", material.props().name_fr)),
+        present.iter().take(TOP_COUNTS).map(|(material, count)| {
+            fill(tr("{0} : {1}"), &[&tr(material.props().name_fr), &count])
+        }),
     );
     lines
 }
@@ -607,6 +607,46 @@ impl UiResources {
         );
     }
 
+    pub(crate) fn text_width_sized(&self, text: &str, size: f32) -> f32 {
+        self.font.measure_text(text, size, 0.0).x
+    }
+
+    pub(crate) fn draw_text_sized(
+        &self,
+        d: &mut impl RaylibDraw,
+        text: &str,
+        position: (f32, f32),
+        size: f32,
+        tint: Rgba,
+    ) {
+        let _text = sf_profile::span(Name::Text);
+        d.draw_text_ex(
+            &self.font,
+            text,
+            Vector2::new(position.0.round(), position.1.round()),
+            size,
+            0.0,
+            self.tint(tint),
+        );
+    }
+
+    pub(crate) fn draw_glyph_sized(
+        &self,
+        d: &mut impl RaylibDraw,
+        center: (f32, f32),
+        side: f32,
+        icon: Icon,
+        tint: Rgba,
+    ) {
+        let sprite = &self.icons[icon as usize];
+        let scale = side / sprite.width() as f32;
+        let position = Vector2::new(
+            (center.0 - side / 2.0).round(),
+            (center.1 - sprite.height() as f32 * scale / 2.0).round(),
+        );
+        sprite.draw_scaled(d, position, scale, self.tint(tint));
+    }
+
     pub(crate) fn fit_label<'a>(
         &self,
         text: &'a str,
@@ -694,7 +734,7 @@ impl UiResources {
     ) -> Option<i32> {
         let colors = theme();
         let gap = SLIDER_GAP * scale;
-        let label_width = self.text_width(LABEL_EXPLOSION, scale);
+        let label_width = self.text_width(tr(LABEL_EXPLOSION), scale);
         let value_width = self.text_width(WIDEST_VALUE, scale);
         self.draw_label(d, label, rect, scale, colors.text);
         let bar = ViewRect {
@@ -778,10 +818,9 @@ impl UiResources {
             bar.timer.h,
             self.tint(colors.panel),
         );
-        let text = format!(
-            "{} : {} s",
-            crate::hud::player_name(state.player),
-            state.seconds_left
+        let text = fill(
+            tr("{0} : {1} s"),
+            &[&crate::hud::player_name(state.player), &state.seconds_left],
         );
         let inner = ViewRect {
             x: bar.timer.x + PAD * scale,
@@ -795,7 +834,7 @@ impl UiResources {
         if self.press(
             d,
             bounds(&bar.done),
-            ("Terminé", None),
+            (tr("Terminé"), None),
             Emphasis::Primary,
             true,
         ) {
@@ -1135,7 +1174,7 @@ impl UiResources {
         let mut field = ViewRect::default();
         if let Some((text, mut entry)) = name {
             let label = plan.take().cell(&metrics, 1, 0, 1);
-            self.draw_centered(d, "Votre nom", &label, scale, theme().text_dim);
+            self.draw_centered(d, tr("Votre nom"), &label, scale, theme().text_dim);
             field = plan.take().cell(&metrics, 1, 0, 1);
             self.text_field(d, &field, text, 0, &mut entry, scale);
         }
@@ -1314,7 +1353,7 @@ impl UiResources {
         if let Some(changed) = self.slider(
             d,
             &layout.brush_slider,
-            LABEL_BRUSH,
+            tr(LABEL_BRUSH),
             state.radius,
             (MIN_RADIUS, MAX_RADIUS),
             scale,
@@ -1322,19 +1361,18 @@ impl UiResources {
             actions.push(BuildAction::SetBrush(changed));
         }
         if let Some(budget) = state.budget {
-            let text = format!("Matière : {budget}");
+            let text = fill(tr("Matière : {0}"), &[&budget]);
             self.draw_label(d, &text, &layout.budget, scale, colors.text);
         }
-        let text = format!(
-            "{} : {} s",
-            crate::hud::player_name(state.player),
-            state.seconds_left
+        let text = fill(
+            tr("{0} : {1} s"),
+            &[&crate::hud::player_name(state.player), &state.seconds_left],
         );
         self.draw_label(d, &text, &layout.timer, scale, colors.accent);
         if self.press(
             d,
             bounds(&layout.done),
-            ("Terminé", None),
+            (tr("Terminé"), None),
             Emphasis::Primary,
             true,
         ) {
@@ -1440,8 +1478,11 @@ impl UiResources {
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, "Rejoindre", &title, scale, colors.accent);
-        let fields = [("Code ou lien", view.code), ("Votre nom", view.name)];
+        self.draw_title(d, tr("Rejoindre"), &title, scale, colors.accent);
+        let fields = [
+            (tr("Code ou lien"), view.code),
+            (tr("Votre nom"), view.name),
+        ];
         let mut field_rects = [ViewRect::default(); 2];
         let mut action = None;
         for (index, (label, text)) in fields.into_iter().enumerate() {
@@ -1452,7 +1493,7 @@ impl UiResources {
             if index == 0 && view.paste {
                 let (field, paste) = join_code_row(&slot, &metrics);
                 rect = field;
-                let paste_button = MenuButton::new("Coller").icon(Icon::Copy);
+                let paste_button = MenuButton::new(tr("Coller")).icon(Icon::Copy);
                 if self.menu_button(d, &paste, &paste_button) {
                     action = Some(JoinFormAction::Paste);
                 }
@@ -1466,20 +1507,20 @@ impl UiResources {
             self.text_field(d, &rect, text, index, &mut entry, scale);
         }
         let skin = plan.take().cell(&metrics, 1, 0, 1);
-        let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
+        let skin_button = MenuButton::new(tr("Apparence")).icon(Icon::Shirt);
         if self.menu_button(d, &skin, &skin_button) {
             action = Some(JoinFormAction::Skin);
         }
         let slot = plan.take();
         let join = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
-        let join_button = MenuButton::new("Rejoindre").primary();
+        let join_button = MenuButton::new(tr("Rejoindre")).primary();
         if !view.can_join {
-            self.draw_hint(d, MISSING_CODE_HINT, &join, scale);
+            self.draw_hint(d, tr(MISSING_CODE_HINT), &join, scale);
         } else if self.menu_button(d, &join, &join_button) {
             action = Some(JoinFormAction::Join);
         }
-        if self.button(d, bounds(&back), "Retour") {
+        if self.button(d, bounds(&back), tr("Retour")) {
             action = Some(JoinFormAction::Back);
         }
         self.end_reveal(d);
@@ -1546,10 +1587,10 @@ impl UiResources {
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, "Rejoindre", &title, scale, colors.accent);
+        self.draw_title(d, tr("Rejoindre"), &title, scale, colors.accent);
         if view.connecting {
             let status = plan.take().cell(&metrics, 1, 0, 1);
-            self.draw_centered(d, "Connexion...", &status, scale, colors.text);
+            self.draw_centered(d, tr("Connexion..."), &status, scale, colors.text);
             let hint = plan.take().cell(&metrics, 1, 0, 1);
             if view.slow {
                 let text = if view.nearby {
@@ -1557,11 +1598,11 @@ impl UiResources {
                 } else {
                     CONNECT_HINT_TEXT
                 };
-                self.draw_centered(d, text, &hint, scale, colors.text_dim);
+                self.draw_centered(d, tr(text), &hint, scale, colors.text_dim);
             }
         } else {
             let players = plan.take().cell(&metrics, 1, 0, 1);
-            self.draw_centered(d, "Joueurs", &players, scale, colors.text);
+            self.draw_centered(d, tr("Joueurs"), &players, scale, colors.text);
             let list = self
                 .client_name_list(screen, scale, view.rows.len())
                 .shifted(0, rise);
@@ -1571,16 +1612,22 @@ impl UiResources {
                 plan.take();
             }
             let waiting = plan.take().cell(&metrics, 1, 0, 1);
-            self.draw_centered(d, "En attente de l'hôte", &waiting, scale, colors.text_dim);
+            self.draw_centered(
+                d,
+                tr("En attente de l'hôte"),
+                &waiting,
+                scale,
+                colors.text_dim,
+            );
         }
         let skin = plan.take().cell(&metrics, 1, 0, 1);
-        let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
+        let skin_button = MenuButton::new(tr("Apparence")).icon(Icon::Shirt);
         let mut action = None;
         if self.menu_button(d, &skin, &skin_button) {
             action = Some(ClientLobbyAction::Skin);
         }
         let back = plan.take().cell(&metrics, 1, 0, 1);
-        if self.button(d, bounds(&back), "Retour") {
+        if self.button(d, bounds(&back), tr("Retour")) {
             action = Some(ClientLobbyAction::Back);
         }
         self.inert.set(false);
@@ -1648,8 +1695,8 @@ pub fn option_hint<'a>(view: &SettingsView<'a>) -> Option<&'static str> {
     })?;
     let index = view.first_row + hovered;
     match view.tab {
-        SettingsTab::General => GENERAL_OPTIONS.get(index).map(|option| option.help()),
-        SettingsTab::Graphics => options(view.web).get(index).map(|option| option.help()),
+        SettingsTab::General => GENERAL_OPTIONS.get(index).map(|option| tr(option.help())),
+        SettingsTab::Graphics => options(view.web).get(index).map(|option| tr(option.help())),
         SettingsTab::Keyboard | SettingsTab::Gamepad => None,
     }
 }
@@ -1687,6 +1734,7 @@ struct OptionRow<'a> {
     visible_index: usize,
     label: &'a str,
     value: &'a str,
+    room: Option<i32>,
     slider: Option<ZoomSensitivity>,
     previous: SettingsAction,
     next: SettingsAction,
@@ -1715,14 +1763,14 @@ impl UiResources {
         let hint = match view.tab {
             _ if compact => None,
             SettingsTab::Keyboard => None,
-            SettingsTab::Gamepad if view.pad_connected => Some(STICK_HINT),
-            SettingsTab::Gamepad => Some(NO_PAD_HINT),
+            SettingsTab::Gamepad if view.pad_connected => Some(tr(STICK_HINT)),
+            SettingsTab::Gamepad => Some(tr(NO_PAD_HINT)),
             SettingsTab::Graphics | SettingsTab::General => option_hint(view),
         };
         let capture_text = match (view.tab == SettingsTab::Gamepad, compact) {
-            (true, true) => "Appuyez sur un bouton",
-            (true, false) => "Appuyez sur un bouton (Options annule)",
-            (false, _) => "Appuyez sur une touche",
+            (true, true) => tr("Appuyez sur un bouton"),
+            (true, false) => tr("Appuyez sur un bouton (Options annule)"),
+            (false, _) => tr("Appuyez sur une touche"),
         };
         let status = match (view.capture, view.notice, hint) {
             (Some(_), _, _) => Some((capture_text, colors.accent)),
@@ -1732,16 +1780,16 @@ impl UiResources {
         };
         let title_rise = self.begin_row(d, 0, scale);
         if compact {
-            let back = MenuButton::new("Retour").icon(Icon::ArrowLeft);
+            let back = MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft);
             if self.menu_button(d, &shifted(&layout.back, title_rise), &back) {
                 actions.push(SettingsAction::Back);
             }
             let title = shifted(&layout.title, title_rise);
             match status {
                 Some((text, tint)) => self.draw_centered(d, text, &title, scale, tint),
-                None => self.draw_title(d, "Réglages", &title, scale, colors.accent),
+                None => self.draw_title(d, tr("Réglages"), &title, scale, colors.accent),
             }
-            let defaults = MenuButton::new("Par défaut");
+            let defaults = MenuButton::new(tr("Par défaut"));
             if self.menu_button(d, &shifted(&layout.defaults, title_rise), &defaults) {
                 actions.push(SettingsAction::Defaults);
             }
@@ -1753,7 +1801,7 @@ impl UiResources {
             );
             self.draw_card(d, &shifted(&card, title_rise));
             let title = shifted(&layout.title, title_rise);
-            self.draw_title(d, "Réglages", &title, scale * 2, colors.accent);
+            self.draw_title(d, tr("Réglages"), &title, scale * 2, colors.accent);
         }
         let rise = self.begin_row(d, 1, scale);
         for (tab, rect) in SETTINGS_TABS
@@ -1762,7 +1810,12 @@ impl UiResources {
             .filter(|(_, rect)| rect.w > 0)
         {
             let mut active = *tab == view.tab;
-            if self.toggled(d, bounds(&shifted(rect, rise)), tab.label(), &mut active) {
+            if self.toggled(
+                d,
+                bounds(&shifted(rect, rise)),
+                tr(tab.label()),
+                &mut active,
+            ) {
                 actions.push(SettingsAction::Tab(*tab));
             }
         }
@@ -1777,15 +1830,36 @@ impl UiResources {
             if let Some((text, tint)) = status {
                 self.draw_centered(d, text, &shifted(&layout.notice, rise), scale, tint);
             }
-            if self.button(d, bounds(&shifted(&layout.defaults, rise)), "Par défaut") {
+            if self.button(
+                d,
+                bounds(&shifted(&layout.defaults, rise)),
+                tr("Par défaut"),
+            ) {
                 actions.push(SettingsAction::Defaults);
             }
-            if self.button(d, bounds(&shifted(&layout.back, rise)), "Retour") {
+            if self.button(d, bounds(&shifted(&layout.back, rise)), tr("Retour")) {
                 actions.push(SettingsAction::Back);
             }
         }
         self.end_reveal(d);
         actions
+    }
+
+    fn value_button(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        label: &str,
+        room: i32,
+    ) -> bool {
+        let (clicked, body, tint) = self.pressed_box(d, bounds(rect), Emphasis::Normal, true);
+        let text_area = ViewRect {
+            x: body.x + (body.w - room) / 2,
+            w: room.max(0),
+            ..body
+        };
+        self.draw_centered(d, label, &text_area, self.scale(), tint);
+        clicked
     }
 
     fn option_row(
@@ -1801,6 +1875,7 @@ impl UiResources {
             visible_index,
             label: label_text,
             value: value_text,
+            room,
             slider,
             previous,
             next,
@@ -1822,7 +1897,10 @@ impl UiResources {
         }
         let activated = match slider {
             Some(sensitivity) => self.zoom_slider(d, &value, sensitivity, scale),
-            None => self.button(d, bounds(&value), value_text),
+            None => match room {
+                Some(room) => self.value_button(d, &value, value_text, room),
+                None => self.button(d, bounds(&value), value_text),
+            },
         };
         if activated {
             actions.push(next);
@@ -1911,11 +1989,18 @@ impl UiResources {
             .skip(view.first_row)
             .take(view.layout.visible_rows);
         for (visible_index, option) in rows.enumerate() {
-            let value = view.settings.general_value(*option);
+            let rects = view.layout.option_rects(visible_index);
+            let metrics = self.metrics(scale);
+            let widest = value_room(&rects.value, metrics, i32::MAX);
+            let value = view
+                .settings
+                .shown_general_value(*option, widest, |text| self.text_width(text, scale));
+            let room = value_room(&rects.value, metrics, self.text_width(&value, scale));
             let row = OptionRow {
                 visible_index,
-                label: option.label(),
+                label: tr(option.label()),
                 value: value.as_str(),
+                room: Some(room),
                 slider: (*option == GeneralOption::ZoomSensitivity)
                     .then_some(view.settings.zoom_sensitivity),
                 previous: SettingsAction::StepGeneral(*option, -1),
@@ -1937,7 +2022,12 @@ impl UiResources {
         let layout = view.layout;
         for (preset, rect) in PRESETS.iter().zip(&layout.presets) {
             let mut active = *preset == view.settings.graphics.preset;
-            if self.toggled(d, bounds(&shifted(rect, rise)), preset.label(), &mut active) {
+            if self.toggled(
+                d,
+                bounds(&shifted(rect, rise)),
+                tr(preset.label()),
+                &mut active,
+            ) {
                 actions.push(SettingsAction::ChoosePreset(*preset));
             }
         }
@@ -1949,8 +2039,9 @@ impl UiResources {
                 let current = view.settings.graphics.preset;
                 let row = OptionRow {
                     visible_index,
-                    label: "Préréglage",
-                    value: current.label(),
+                    label: tr("Préréglage"),
+                    value: tr(current.label()),
+                    room: None,
                     slider: None,
                     previous: SettingsAction::ChoosePreset(cycle_preset(current, -1)),
                     next: SettingsAction::ChoosePreset(cycle_preset(current, 1)),
@@ -1964,8 +2055,9 @@ impl UiResources {
             let value = view.settings.graphics.value_label(*option);
             let row = OptionRow {
                 visible_index,
-                label: option.label(),
+                label: tr(option.label()),
                 value: value.as_str(),
+                room: None,
                 slider: None,
                 previous: SettingsAction::StepOption(*option, -1),
                 next: SettingsAction::StepOption(*option, 1),
@@ -1998,7 +2090,7 @@ impl UiResources {
                 w: (label.w - 2 * scale).max(0),
                 ..label
             };
-            self.draw_label(d, action.label(), &label_area, scale, colors.text);
+            self.draw_label(d, tr(action.label()), &label_area, scale, colors.text);
             for (slot, rect) in buttons.iter().map(|rect| shifted(rect, rise)).enumerate() {
                 let rect = &rect;
                 let capturing = view.capture == Some((*action, slot));

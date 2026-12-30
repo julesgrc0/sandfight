@@ -27,6 +27,7 @@ fn shot(weapon: WeaponKind, x: i32, y: i32, vx: i32, vy: i32) -> Projectile {
         age: 0,
         fuse: None,
         load: Load::Weapon,
+        homing: None,
     }
 }
 

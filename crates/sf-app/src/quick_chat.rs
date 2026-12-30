@@ -7,6 +7,7 @@ use crate::nav::Dir;
 use crate::reactions_view::{BubbleSpec, FADE_SECONDS};
 use crate::setup::Seat;
 use sf_game::Unit;
+use sf_lang::{fill, tr};
 use sf_session::sanitize_chat;
 
 pub const COOLDOWN_SECONDS: f32 = 2.0;
@@ -43,7 +44,7 @@ pub fn row_text(index: usize) -> String {
     format!(
         "{} {}",
         index + 1,
-        message_at(index).map_or("", |message| message.text)
+        message_at(index).map_or("", |message| tr(message.text))
     )
 }
 
@@ -280,7 +281,10 @@ impl QuickChat {
             })
             .map(|post| FeedLine {
                 player: post.player,
-                text: format!("{} : {}", name(post.player), post.message.text),
+                text: fill(
+                    tr("{0} : {1}"),
+                    &[&name(post.player), &tr(post.message.text)],
+                ),
                 alpha: fade(self.clock - post.born, FEED_SECONDS),
             })
             .collect();
