@@ -1,3 +1,4 @@
+use crate::cloud::{PLANE_WAKE_RADIUS, Split, Wake};
 use crate::graphics::ParticleLevel;
 use crate::particles::XorShift;
 use sf_assets::SpriteId;
@@ -24,7 +25,6 @@ const PUFF_COUNT: (i32, i32) = (3, 5);
 const PUFF_SPEED: (f32, f32) = (6.0, 12.0);
 const PUFF_DRAG: f32 = 2.0;
 const PUFF_SECONDS: f32 = 1.5;
-const SCATTER_RETURN_SECONDS: (f32, f32) = (8.0, 14.0);
 const PLANE_MATCH_DISTANCE: f32 = 24.0;
 const MAX_FLOCKS: usize = 2;
 const FLOCK_ROWS: (f32, f32) = (0.06, 0.30);
@@ -87,6 +87,16 @@ pub struct SceneryItem {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
+pub struct CloudPixel {
+    pub id: SpriteId,
+    pub source: (i32, i32),
+    pub x: f32,
+    pub y: f32,
+    pub alpha: f32,
+    pub layer: Layer,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub struct PlaneSpot {
     pub x: f32,
     pub y: f32,
@@ -122,6 +132,7 @@ pub struct SceneryInput<'a> {
     pub wind: f32,
     pub planes: &'a [PlaneSpot],
     pub blasts: &'a [(f32, f32)],
+    pub wakes: &'a [Wake],
     pub view: (f32, f32, f32, f32),
     pub look: Look,
     pub level: ParticleLevel,
@@ -230,12 +241,57 @@ enum CloudState {
     Away(f32),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Cloud {
     id: SpriteId,
     x: f32,
     y: f32,
     state: CloudState,
+    split: Option<Split>,
+}
+
+#[derive(Clone, Debug)]
+struct FarCloud {
+    id: SpriteId,
+    x: f32,
+    y: f32,
+    shown: f32,
+    split: Option<Split>,
+}
+
+fn part(split: &mut Option<Split>, id: SpriteId, origin: (f32, f32), wake: &Wake) -> bool {
+    match split {
+        Some(split) => {
+            split.push(origin, wake);
+            false
+        }
+        None if !near_box(id, origin, wake) => false,
+        None => {
+            let mut parted = Split::new(id);
+            let touched = parted.touches(origin, wake);
+            if touched {
+                parted.push(origin, wake);
+                *split = Some(parted);
+            }
+            touched
+        }
+    }
+}
+
+fn near_box(id: SpriteId, origin: (f32, f32), wake: &Wake) -> bool {
+    let (width, height) = sprite_size(id);
+    wake.from.0.min(wake.to.0) - wake.radius <= origin.0 + width
+        && wake.from.0.max(wake.to.0) + wake.radius >= origin.0
+        && wake.from.1.min(wake.to.1) - wake.radius <= origin.1 + height
+        && wake.from.1.max(wake.to.1) + wake.radius >= origin.1
+}
+
+fn close(split: &mut Option<Split>, dt: f32) {
+    if let Some(parted) = split
+        && !parted.advance(dt)
+    {
+        *split = None;
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -289,7 +345,7 @@ pub struct Scenery {
     view: (f32, f32, f32, f32),
     animated: bool,
     near: Vec<Cloud>,
-    far: Vec<(SpriteId, f32, f32)>,
+    far: Vec<FarCloud>,
     puffs: Vec<Puff>,
     flocks: Vec<Flock>,
     next_flock: f32,
@@ -347,6 +403,7 @@ impl Scenery {
                 x,
                 y,
                 state: CloudState::Drifting,
+                split: None,
             });
         }
         self.far.clear();
@@ -356,7 +413,13 @@ impl Scenery {
             let id = cloud_id(&mut self.rng);
             let x = self.rng.between(0.0, width as f32);
             let y = self.rng.between(sea * FAR_ROWS.0, sea * FAR_ROWS.1);
-            self.far.push((id, x, y));
+            self.far.push(FarCloud {
+                id,
+                x,
+                y,
+                shown: 0.0,
+                split: None,
+            });
         }
         self.puffs.clear();
         self.flocks.clear();
@@ -416,6 +479,7 @@ impl Scenery {
         if !input.animated {
             self.flocks.clear();
             self.puffs.clear();
+            self.close_clouds();
             self.previous_planes = input.planes.to_vec();
             return;
         }
@@ -423,7 +487,13 @@ impl Scenery {
         self.time += dt;
         self.drift_near(dt);
         self.drift_far(dt);
-        self.scatter(input.planes, dt);
+        if self.level != ParticleLevel::None {
+            self.scatter(input.planes, dt);
+            for wake in input.wakes {
+                self.part_clouds(wake);
+            }
+        }
+        self.close_parted(dt);
         self.previous_planes = input.planes.to_vec();
         self.update_puffs(dt);
         self.update_flocks(dt, input.blasts);
@@ -435,16 +505,20 @@ impl Scenery {
         let width = self.config.world.0 as f32;
         let height = self.config.world.1 as f32;
         for index in 0..self.near.len() {
-            let cloud = self.near[index];
-            let (cloud_width, _) = sprite_size(cloud.id);
-            match cloud.state {
+            let (id, at, state) = {
+                let cloud = &self.near[index];
+                (cloud.id, cloud.x, cloud.state)
+            };
+            let (cloud_width, _) = sprite_size(id);
+            match state {
                 CloudState::Drifting => {
-                    let x = cloud.x + speed * dt;
+                    let x = at + speed * dt;
                     let gone = x > width + CLOUD_MARGIN || x + cloud_width < -CLOUD_MARGIN;
                     self.near[index].x = x;
                     if gone {
                         let wait = between(&mut self.rng, CLOUD_RETURN_SECONDS);
                         self.near[index].state = CloudState::Away(wait);
+                        self.near[index].split = None;
                     }
                 }
                 CloudState::Away(left) => {
@@ -467,57 +541,126 @@ impl Scenery {
 
     fn drift_far(&mut self, dt: f32) {
         let step = self.cloud_speed() * FAR_SPEED_FACTOR * dt;
+        let origin = self.far_origin();
+        let period = self.view.2 + FAR_WRAP_MARGIN;
         for cloud in &mut self.far {
-            cloud.1 += step;
+            cloud.x += step;
+            let shown = origin + (cloud.x - origin).rem_euclid(period);
+            if (shown - cloud.shown).abs() > period / 2.0 {
+                cloud.split = None;
+            }
+            cloud.shown = shown;
         }
     }
 
-    fn plane_velocity(&self, plane: &PlaneSpot, dt: f32) -> f32 {
-        if dt <= 0.0 {
-            return 0.0;
+    fn far_origin(&self) -> f32 {
+        self.view.0 * FAR_PARALLAX - FAR_WRAP_MARGIN / 2.0
+    }
+
+    fn far_x(&self, x: f32) -> f32 {
+        let origin = self.far_origin();
+        origin + (x - origin).rem_euclid(self.view.2 + FAR_WRAP_MARGIN)
+    }
+
+    fn part_clouds(&mut self, wake: &Wake) {
+        for cloud in &mut self.near {
+            if matches!(cloud.state, CloudState::Drifting) {
+                part(&mut cloud.split, cloud.id, (cloud.x, cloud.y), wake);
+            }
         }
+        self.part_far_clouds(wake);
+    }
+
+    fn part_far_clouds(&mut self, wake: &Wake) {
+        let shift = self.view.0 * (1.0 - FAR_PARALLAX);
+        let layered = Wake {
+            from: (wake.from.0 - shift, wake.from.1),
+            to: (wake.to.0 - shift, wake.to.1),
+            ..*wake
+        };
+        for index in 0..self.far.len() {
+            let x = self.far_x(self.far[index].x);
+            let cloud = &mut self.far[index];
+            part(&mut cloud.split, cloud.id, (x, cloud.y), &layered);
+        }
+    }
+
+    fn close_clouds(&mut self) {
+        for cloud in &mut self.near {
+            cloud.split = None;
+        }
+        for cloud in &mut self.far {
+            cloud.split = None;
+        }
+    }
+
+    fn close_parted(&mut self, dt: f32) {
+        for cloud in &mut self.near {
+            close(&mut cloud.split, dt);
+        }
+        for cloud in &mut self.far {
+            close(&mut cloud.split, dt);
+        }
+    }
+
+    fn previous_of(&self, plane: &PlaneSpot) -> Option<PlaneSpot> {
         self.previous_planes
             .iter()
-            .map(|previous| ((previous.x - plane.x).hypot(previous.y - plane.y), previous))
+            .map(|previous| {
+                (
+                    (previous.x - plane.x).hypot(previous.y - plane.y),
+                    *previous,
+                )
+            })
             .filter(|(distance, _)| *distance <= PLANE_MATCH_DISTANCE)
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map_or(0.0, |(_, previous)| (plane.x - previous.x) / dt)
+            .map(|(_, previous)| previous)
     }
 
     fn scatter(&mut self, planes: &[PlaneSpot], dt: f32) {
-        let puffs = scaled(PUFF_COUNT.1, self.level);
-        if planes.is_empty() || puffs == 0 {
-            return;
-        }
-        for index in 0..self.near.len() {
-            let cloud = self.near[index];
-            if !matches!(cloud.state, CloudState::Drifting) {
-                continue;
-            }
-            let (width, height) = sprite_size(cloud.id);
-            let center = (cloud.x + width / 2.0, cloud.y + height / 2.0);
-            let Some(plane) = planes
-                .iter()
-                .find(|plane| (plane.x - center.0).hypot(plane.y - center.1) <= SCATTER_DISTANCE)
-            else {
+        for plane in planes {
+            let Some(previous) = self.previous_of(plane) else {
                 continue;
             };
-            let side = if center.1 >= plane.y { 1.0 } else { -1.0 };
-            let drag_speed = self.plane_velocity(plane, dt) * 0.5;
-            let count = scaled(range_count(&mut self.rng, PUFF_COUNT), self.level);
-            for _ in 0..count {
-                let spread = self.rng.between(-width / 3.0, width / 3.0);
-                let push = between(&mut self.rng, PUFF_SPEED);
-                self.puffs.push(Puff {
-                    x: center.0 + spread - 3.0,
-                    y: center.1 - 2.0,
-                    vx: drag_speed + spread * 0.3,
-                    vy: side * push,
-                    age: 0.0,
-                });
+            let wake = Wake {
+                from: (previous.x, previous.y),
+                to: (plane.x, plane.y),
+                radius: PLANE_WAKE_RADIUS,
+            };
+            let drag_speed = if dt > 0.0 {
+                (plane.x - previous.x) / dt * 0.5
+            } else {
+                0.0
+            };
+            for index in 0..self.near.len() {
+                let cloud = &mut self.near[index];
+                if !matches!(cloud.state, CloudState::Drifting) {
+                    continue;
+                }
+                let (id, origin) = (cloud.id, (cloud.x, cloud.y));
+                if part(&mut cloud.split, id, origin, &wake) {
+                    self.puff_out(id, origin, plane, drag_speed);
+                }
             }
-            let wait = between(&mut self.rng, SCATTER_RETURN_SECONDS);
-            self.near[index].state = CloudState::Away(wait);
+            self.part_far_clouds(&wake);
+        }
+    }
+
+    fn puff_out(&mut self, id: SpriteId, origin: (f32, f32), plane: &PlaneSpot, drag_speed: f32) {
+        let (width, height) = sprite_size(id);
+        let center = (origin.0 + width / 2.0, origin.1 + height / 2.0);
+        let side = if center.1 >= plane.y { 1.0 } else { -1.0 };
+        let count = scaled(range_count(&mut self.rng, PUFF_COUNT), self.level);
+        for _ in 0..count {
+            let spread = self.rng.between(-width / 3.0, width / 3.0);
+            let push = between(&mut self.rng, PUFF_SPEED);
+            self.puffs.push(Puff {
+                x: center.0 + spread - 3.0,
+                y: center.1 - 2.0,
+                vx: drag_speed + spread * 0.3,
+                vy: side * push,
+                age: 0.0,
+            });
         }
     }
 
@@ -679,6 +822,20 @@ impl Scenery {
             .chain(self.floater_items())
     }
 
+    pub fn cloud_pixels(&self) -> impl Iterator<Item = CloudPixel> + '_ {
+        let far = self.far.iter().filter_map(|cloud| {
+            let split = cloud.split.as_ref()?;
+            let origin = (self.far_x(cloud.x), cloud.y);
+            Some(pixels(split, cloud.id, origin, FAR_ALPHA, Layer::Far))
+        });
+        let near = self.near.iter().filter_map(|cloud| {
+            let split = cloud.split.as_ref()?;
+            let origin = (cloud.x, cloud.y);
+            Some(pixels(split, cloud.id, origin, 1.0, Layer::Near))
+        });
+        far.flatten().chain(near.flatten())
+    }
+
     pub fn foreground_items(&self) -> impl Iterator<Item = SceneryItem> + '_ {
         self.puff_items()
             .filter(|item| {
@@ -693,24 +850,24 @@ impl Scenery {
     }
 
     fn far_items(&self) -> impl Iterator<Item = SceneryItem> + '_ {
-        let left = self.view.0 * FAR_PARALLAX;
-        let period = self.view.2 + FAR_WRAP_MARGIN;
-        let origin = left - FAR_WRAP_MARGIN / 2.0;
-        self.far.iter().map(move |&(id, x, y)| SceneryItem {
-            id,
-            frame: 0,
-            x: origin + (x - origin).rem_euclid(period),
-            y,
-            mirrored: false,
-            alpha: FAR_ALPHA,
-            layer: Layer::Far,
-        })
+        self.far
+            .iter()
+            .filter(|cloud| cloud.split.is_none())
+            .map(|cloud| SceneryItem {
+                id: cloud.id,
+                frame: 0,
+                x: self.far_x(cloud.x),
+                y: cloud.y,
+                mirrored: false,
+                alpha: FAR_ALPHA,
+                layer: Layer::Far,
+            })
     }
 
     fn near_items(&self) -> impl Iterator<Item = SceneryItem> + '_ {
         self.near
             .iter()
-            .filter(|cloud| matches!(cloud.state, CloudState::Drifting))
+            .filter(|cloud| matches!(cloud.state, CloudState::Drifting) && cloud.split.is_none())
             .map(|cloud| SceneryItem {
                 id: cloud.id,
                 frame: 0,
@@ -769,6 +926,23 @@ impl Scenery {
             }
         })
     }
+}
+
+fn pixels(
+    split: &Split,
+    id: SpriteId,
+    origin: (f32, f32),
+    alpha: f32,
+    layer: Layer,
+) -> impl Iterator<Item = CloudPixel> + '_ {
+    split.cells().iter().map(move |cell| CloudPixel {
+        id,
+        source: cell.source,
+        x: origin.0 + cell.source.0 as f32 + cell.offset.0,
+        y: origin.1 + cell.source.1 as f32 + cell.offset.1,
+        alpha: cell.alpha() * alpha,
+        layer,
+    })
 }
 
 fn bird_frame(kind: FlockKind, bird: &Bird) -> usize {
@@ -830,6 +1004,7 @@ fn step_bird(flock: Motion, bird: &mut Bird, dt: f32, height: f32, rng: &mut Xor
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cloud::Split;
     use sf_game::{GameSettings, MapSize, TerrainMode};
     use sf_sim::Cell;
 
@@ -853,6 +1028,7 @@ mod tests {
             wind,
             planes,
             blasts,
+            wakes: &[],
             view: VIEW,
             look,
             level: ParticleLevel::Normal,
@@ -1021,41 +1197,85 @@ mod tests {
         }
     }
 
-    #[test]
-    fn planes_scatter_nearby_clouds() {
-        let scatter = |offset: f32| {
-            let mut scenery = Scenery::new(CONFIG, Look::Printemps, ParticleLevel::Normal);
-            let cloud = near_clouds(&scenery)[0];
-            let (width, height) = sprite_size(cloud.id);
+    fn cloud_center(cloud: &SceneryItem) -> (f32, f32) {
+        let (width, height) = sprite_size(cloud.id);
+        (cloud.x + width / 2.0, cloud.y + height / 2.0)
+    }
+
+    fn fly(scenery: &mut Scenery, at: (f32, f32), offset: f32) {
+        for step in [-4.0, 4.0] {
             let plane = [PlaneSpot {
-                x: cloud.x + width / 2.0,
-                y: cloud.y + height / 2.0 + offset,
+                x: at.0 + step,
+                y: at.1 + offset,
             }];
-            let before = near_clouds(&scenery).len();
             scenery.advance(&input(0.05, 0.0, &plane, &[], Look::Printemps));
-            let puffs = scenery
-                .items()
-                .filter(|item| item.id == SpriteId::CloudPuff)
-                .count();
-            (before - near_clouds(&scenery).len(), puffs)
-        };
-        let (removed, puffs) = scatter(10.0);
-        assert!(removed >= 1);
-        assert!((3..=5).contains(&puffs));
-        assert_eq!(scatter(40.0), (0, 0));
+        }
+    }
+
+    fn puff_count(scenery: &Scenery) -> usize {
+        scenery
+            .items()
+            .filter(|item| item.id == SpriteId::CloudPuff)
+            .count()
+    }
+
+    fn lone_cloud() -> (Scenery, SceneryItem) {
+        let mut scenery = Scenery::new(CONFIG, Look::Printemps, ParticleLevel::Normal);
+        scenery.near.truncate(1);
+        scenery.far.clear();
+        scenery.near[0].x = 200.0;
+        scenery.near[0].y = 60.0;
+        let cloud = near_clouds(&scenery)[0];
+        (scenery, cloud)
+    }
+
+    fn upward(x: f32, y: f32) -> [Wake; 1] {
+        [Wake {
+            from: (x, y + 30.0),
+            to: (x, y - 30.0),
+            radius: 5.0,
+        }]
+    }
+
+    fn shoot(scenery: &mut Scenery, wakes: &[Wake], view: (f32, f32, f32, f32)) {
+        scenery.advance(&SceneryInput {
+            wakes,
+            view,
+            ..input(0.05, 0.0, &[], &[], Look::Printemps)
+        });
+    }
+
+    #[test]
+    fn planes_part_a_cloud_without_erasing_it() {
+        let (mut scenery, cloud) = lone_cloud();
+        fly(&mut scenery, cloud_center(&cloud), 1.0);
+        assert!(near_clouds(&scenery).is_empty());
+        let opaque = Split::new(cloud.id).cells().len();
+        assert_eq!(scenery.cloud_pixels().count(), opaque);
+        assert!((3..=5).contains(&puff_count(&scenery)));
+
+        let (mut scenery, cloud) = lone_cloud();
+        fly(&mut scenery, cloud_center(&cloud), 30.0);
+        assert_eq!(near_clouds(&scenery).len(), 1);
+        assert_eq!(scenery.cloud_pixels().count(), 0);
+        assert_eq!(puff_count(&scenery), 0);
+    }
+
+    #[test]
+    fn puffs_only_come_out_on_the_first_contact() {
+        let (mut scenery, cloud) = lone_cloud();
+        let center = cloud_center(&cloud);
+        fly(&mut scenery, center, 1.0);
+        let first = puff_count(&scenery);
+        fly(&mut scenery, center, 1.0);
+        assert_eq!(puff_count(&scenery), first);
     }
 
     #[test]
     fn planes_pass_through_nearby_clouds() {
-        let mut scenery = Scenery::new(CONFIG, Look::Printemps, ParticleLevel::Normal);
+        let (mut scenery, cloud) = lone_cloud();
         assert_eq!(scenery.foreground_items().count(), 0);
-        let cloud = near_clouds(&scenery)[0];
-        let (width, height) = sprite_size(cloud.id);
-        let plane = [PlaneSpot {
-            x: cloud.x + width / 2.0,
-            y: cloud.y + height / 2.0,
-        }];
-        scenery.advance(&input(0.05, 0.0, &plane, &[], Look::Printemps));
+        fly(&mut scenery, cloud_center(&cloud), 0.0);
         let front: Vec<SceneryItem> = scenery.foreground_items().collect();
         assert!(!front.is_empty());
         assert!(front.iter().all(|item| item.id == SpriteId::CloudPuff));
@@ -1067,19 +1287,131 @@ mod tests {
 
     #[test]
     fn scattered_clouds_come_back() {
-        let mut scenery = Scenery::new(CONFIG, Look::Printemps, ParticleLevel::Normal);
-        let total = near_clouds(&scenery).len();
-        let cloud = near_clouds(&scenery)[0];
-        let plane = [PlaneSpot {
-            x: cloud.x + 5.0,
-            y: cloud.y + 3.0,
-        }];
-        scenery.advance(&input(0.05, 0.0, &plane, &[], Look::Printemps));
-        assert!(near_clouds(&scenery).len() < total);
+        let (mut scenery, cloud) = lone_cloud();
+        fly(&mut scenery, cloud_center(&cloud), 0.0);
         run(&mut scenery, 3.0, 0.0, Look::Printemps);
         assert!(scenery.items().all(|item| item.id != SpriteId::CloudPuff));
         run(&mut scenery, 20.0, 0.0, Look::Printemps);
-        assert_eq!(near_clouds(&scenery).len(), total);
+        assert_eq!(near_clouds(&scenery).len(), 1);
+        assert_eq!(scenery.cloud_pixels().count(), 0);
+    }
+
+    #[test]
+    fn a_shot_splits_only_the_cloud_it_crosses() {
+        let (mut scenery, cloud) = lone_cloud();
+        let (x, y) = cloud_center(&cloud);
+        shoot(&mut scenery, &upward(x + 100.0, y), VIEW);
+        assert_eq!(scenery.cloud_pixels().count(), 0);
+        shoot(&mut scenery, &upward(x, y), VIEW);
+        assert!(near_clouds(&scenery).is_empty());
+        assert!(scenery.cloud_pixels().count() > 0);
+        assert_eq!(puff_count(&scenery), 0);
+        assert!(
+            scenery
+                .cloud_pixels()
+                .all(|pixel| pixel.layer == Layer::Near
+                    && pixel.id == cloud.id
+                    && pixel.alpha > 0.0
+                    && pixel.alpha <= 1.0)
+        );
+    }
+
+    #[test]
+    fn a_wake_reaches_a_far_cloud_where_it_shows() {
+        let view = (320.0, 0.0, 480.0, 270.0);
+        let mut scenery = Scenery::new(CONFIG, Look::Printemps, ParticleLevel::Normal);
+        scenery.near.clear();
+        scenery.far.truncate(1);
+        shoot(&mut scenery, &[], view);
+        let far = scenery
+            .items()
+            .find(|item| item.layer == Layer::Far)
+            .unwrap();
+        let (x, y) = cloud_center(&far);
+        shoot(&mut scenery, &upward(x, y), view);
+        assert_eq!(scenery.cloud_pixels().count(), 0);
+        shoot(
+            &mut scenery,
+            &upward(x + view.0 * (1.0 - FAR_PARALLAX), y),
+            view,
+        );
+        assert!(scenery.cloud_pixels().count() > 0);
+        assert!(
+            scenery
+                .cloud_pixels()
+                .all(|pixel| pixel.layer == Layer::Far && pixel.alpha <= FAR_ALPHA)
+        );
+        assert!(scenery.items().all(|item| item.layer != Layer::Far));
+    }
+
+    #[test]
+    fn a_far_cloud_that_wraps_comes_back_whole() {
+        let mut scenery = Scenery::new(CONFIG, Look::Printemps, ParticleLevel::Normal);
+        scenery.near.clear();
+        scenery.far.truncate(1);
+        scenery.far[0].x = 498.0;
+        shoot(&mut scenery, &[], VIEW);
+        let far = scenery.items().next().unwrap();
+        let (x, y) = cloud_center(&far);
+        shoot(&mut scenery, &upward(x, y), VIEW);
+        assert!(scenery.cloud_pixels().count() > 0);
+        run(&mut scenery, 3.0, 1.0, Look::Printemps);
+        assert_eq!(scenery.cloud_pixels().count(), 0);
+        assert_eq!(
+            scenery
+                .items()
+                .filter(|item| item.layer == Layer::Far)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_cloud_leaving_the_world_comes_back_whole() {
+        let (mut scenery, _) = lone_cloud();
+        scenery.near[0].x = CONFIG.world.0 as f32 + CLOUD_MARGIN - 1.0;
+        let cloud = near_clouds(&scenery)[0];
+        let (x, y) = cloud_center(&cloud);
+        shoot(&mut scenery, &upward(x, y), VIEW);
+        assert!(scenery.cloud_pixels().count() > 0);
+        run(&mut scenery, 1.0, 1.0, Look::Printemps);
+        assert_eq!(scenery.cloud_pixels().count(), 0);
+        run(&mut scenery, 10.0, 1.0, Look::Printemps);
+        assert_eq!(near_clouds(&scenery).len(), 1);
+    }
+
+    #[test]
+    fn nothing_parts_without_particles_or_animations() {
+        for (level, animated) in [(ParticleLevel::None, true), (ParticleLevel::Normal, false)] {
+            let (mut scenery, cloud) = lone_cloud();
+            let (x, y) = cloud_center(&cloud);
+            scenery.level = level;
+            for step in [-4.0, 4.0] {
+                let plane = [PlaneSpot { x: x + step, y }];
+                scenery.advance(&SceneryInput {
+                    level,
+                    animated,
+                    wakes: &upward(x, y),
+                    ..input(0.05, 0.0, &plane, &[], Look::Printemps)
+                });
+            }
+            assert_eq!(scenery.cloud_pixels().count(), 0);
+            assert_eq!(near_clouds(&scenery).len(), 1);
+            assert_eq!(puff_count(&scenery), 0);
+        }
+    }
+
+    #[test]
+    fn switching_animations_off_closes_the_clouds() {
+        let (mut scenery, cloud) = lone_cloud();
+        let (x, y) = cloud_center(&cloud);
+        shoot(&mut scenery, &upward(x, y), VIEW);
+        scenery.advance(&SceneryInput {
+            animated: false,
+            ..input(0.05, 0.0, &[], &[], Look::Printemps)
+        });
+        assert_eq!(scenery.cloud_pixels().count(), 0);
+        assert_eq!(near_clouds(&scenery).len(), 1);
     }
 
     #[test]

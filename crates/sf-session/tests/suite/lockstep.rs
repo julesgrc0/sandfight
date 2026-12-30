@@ -2,12 +2,13 @@ use crate::support::{Checksums, RawPeer, Rig};
 use sf_core::IVec2;
 use sf_game::{
     Aiming, Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput,
-    TimeStage, WeaponKind, mapgen,
+    TimeStage, WeaponKind, mapgen, tuning::GIRDER_UNFOLD_TICKS,
 };
 use sf_net::{LinkProfile, MAX_REASSEMBLED, compress};
 use sf_session::{
     Beat, CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS, MAX_MESSAGE, Message, decode, encode,
 };
+use std::collections::BTreeSet;
 
 const SAMPLE_INTERVAL: u64 = 30;
 
@@ -261,6 +262,93 @@ fn desync_is_detected_and_repaired() {
     assert!(!rig.clients[1].take_resynced());
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum BallStage {
+    Gone,
+    Flying,
+    Unfolding,
+}
+
+fn ball_stage(game: &Game) -> BallStage {
+    let ball = game
+        .projectiles()
+        .iter()
+        .find(|projectile| projectile.weapon == WeaponKind::Girder);
+    match ball.and_then(|ball| ball.fuse) {
+        None => BallStage::Gone,
+        Some(remaining) if remaining > GIRDER_UNFOLD_TICKS => BallStage::Flying,
+        Some(_) => BallStage::Unfolding,
+    }
+}
+
+fn resync_during_a_girder_throw(lead: u64) -> BallStage {
+    let mut rig = Rig::new(settings());
+    rig.start_match(2);
+    while rig.controller() != Some(0) || rig.host.game().unwrap().phase() != Phase::Action {
+        rig.tick();
+    }
+    let game = rig.host.game().unwrap();
+    let thrower = &game.units()[usize::from(game.active_unit().unwrap())];
+    let centre = thrower.center();
+    let towards_the_middle = (game.world().width() / 2 - centre.x).signum();
+    let target = IVec2 {
+        x: centre.x + 80 * towards_the_middle,
+        y: centre.y - 70,
+    };
+    rig.give(
+        0,
+        TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![
+                Command::SelectWeapon(WeaponKind::Girder),
+                Command::SetTarget(target),
+            ],
+        },
+    );
+    rig.tick();
+    rig.give(0, TickInput::default());
+    while (rig.host.game().unwrap().tick() + lead) % CHECKSUM_INTERVAL != CHECKSUM_INTERVAL - 1 {
+        rig.tick();
+    }
+    rig.clients[0].corrupt_for_test();
+    rig.give(
+        0,
+        TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        },
+    );
+    rig.tick();
+    rig.give(0, TickInput::default());
+    assert_ne!(ball_stage(rig.host.game().unwrap()), BallStage::Gone);
+    let mut stage_at_resync = None;
+    for _ in 0..3 * CHECKSUM_INTERVAL {
+        rig.tick();
+        if rig.clients[0].take_resynced() {
+            stage_at_resync.get_or_insert(ball_stage(rig.clients[0].game().unwrap()));
+        }
+    }
+    rig.pump(1000);
+    let host = rig.host.game().unwrap();
+    assert_eq!(ball_stage(host), BallStage::Gone);
+    for client in &rig.clients {
+        let game = client.game().expect("no client gave up");
+        assert_eq!(game.tick(), host.tick());
+        assert_eq!(game.checksum(), host.checksum());
+    }
+    stage_at_resync.expect("the client was repaired")
+}
+
+#[test]
+fn a_client_repaired_while_a_girder_flies_or_unfolds_agrees_with_the_host() {
+    let stages: BTreeSet<BallStage> = (0..CHECKSUM_INTERVAL)
+        .step_by(4)
+        .map(resync_during_a_girder_throw)
+        .collect();
+    assert!(stages.contains(&BallStage::Flying), "{stages:?}");
+    assert!(stages.contains(&BallStage::Unfolding), "{stages:?}");
+}
+
 const STAGE_LIMIT: u32 = 4000;
 const AFTERMATH_TICKS: u32 = 900;
 const AIM_UP_SENDS: u32 = 4;
@@ -276,14 +364,14 @@ const SYNCHRONISED_WEAPONS: [WeaponKind; 7] = [
     WeaponKind::Drill,
 ];
 
-struct Watch {
-    rig: Rig,
+pub(crate) struct Watch {
+    pub(crate) rig: Rig,
     checksums: Checksums,
     compared: u32,
 }
 
 impl Watch {
-    fn start() -> Watch {
+    pub(crate) fn start() -> Watch {
         Watch::start_with(settings())
     }
 
@@ -314,7 +402,7 @@ impl Watch {
         self.rig.tick();
     }
 
-    fn run(&mut self, ticks: u32) {
+    pub(crate) fn run(&mut self, ticks: u32) {
         for _ in 0..ticks {
             self.tick();
             self.compared += self.checksums.compare(&self.rig, SAMPLE_INTERVAL);
@@ -337,12 +425,12 @@ impl Watch {
         self.run(10);
     }
 
-    fn press(&mut self, button: Buttons) {
+    pub(crate) fn press(&mut self, button: Buttons) {
         self.send(button, Vec::new());
         self.send(Buttons::empty(), Vec::new());
     }
 
-    fn open_split(&mut self) {
+    pub(crate) fn open_split(&mut self) {
         self.send(
             Buttons::empty(),
             vec![Command::SelectWeapon(WeaponKind::TimePill)],
@@ -351,7 +439,7 @@ impl Watch {
         assert_eq!(self.stage(), Some(TimeStage::First));
     }
 
-    fn end_action(&mut self, next: TimeStage) {
+    pub(crate) fn end_action(&mut self, next: TimeStage) {
         self.run(70);
         self.send(Buttons::empty(), vec![Command::SkipTurn]);
         self.until(|game| {
@@ -432,7 +520,7 @@ impl Watch {
         assert_eq!(self.stage(), None);
     }
 
-    fn assert_identical(&mut self) {
+    pub(crate) fn assert_identical(&mut self) {
         self.rig.pump(500);
         let host = self.rig.host.game().unwrap();
         for client in &self.rig.clients {
@@ -536,6 +624,7 @@ fn the_largest_split_fits_in_a_message() {
         writer: 3,
         seed: u64::MAX,
         state: compress(&sf_session::delta::describe(&game.save(), &[])),
+        digest: [u8::MAX; 32],
     };
     let bytes = encode(&message);
     assert_eq!(MAX_MESSAGE, MAX_REASSEMBLED);

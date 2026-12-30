@@ -202,6 +202,9 @@ Add
 Aléatoire
 Random
 
+Aléa indisponible : partie impossible
+No randomness: no online play
+
 Alt droit
 Right Alt
 
@@ -535,6 +538,12 @@ Lava cocktail
 Code ou lien
 Code or link
 
+Code de table : {0}
+Table code: {0}
+
+Désaccord répété avec l'hôte
+Repeated dispute with the host
+
 Colis piégé
 Booby trap
 
@@ -570,6 +579,9 @@ Slow connection: move closer
 
 Connexion lente : vérifiez le code
 Slow connection: check the code
+
+Connexion refusée : identité invalide
+Refused: invalid identity
 
 connexion perdue
 connection lost
@@ -1152,6 +1164,9 @@ The funnel
 
 L'hôte a quitté la partie
 The host left the game
+
+Hôte non fiable : partie arrêtée
+Untrusted host: match stopped
 
 La brèche
 The breach

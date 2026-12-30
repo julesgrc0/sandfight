@@ -1,4 +1,6 @@
 use super::*;
+use crate::cloud::projectile_wakes;
+use crate::foliage::Breeze;
 use crate::look::Look;
 
 pub(super) struct Terrain {
@@ -101,6 +103,23 @@ impl App {
         let view_origin = frame.camera.view_camera.target_origin_cell(screen_cells);
         let view_size = frame.camera.view_camera.covering_size(screen_cells);
         let (world_width, world_height) = (game.world().width(), game.world().height());
+        let greens = run
+            .grid
+            .palette()
+            .colors(Material::Leaves)
+            .map(|[r, g, b, a]| Rgba { r, g, b, a });
+        run.foliage.advance(
+            game.world(),
+            &Breeze {
+                dt,
+                wind: game.wind() as f32 / WIND_MAX as f32,
+                view: IRect::from_pos_size(view_origin.0, view_origin.1, view_size.0, view_size.1),
+                season: game.season(),
+                greens: &greens,
+                level: graphics.particles,
+                animated: graphics.animations,
+            },
+        );
         if run.scenery.is_some() {
             run.weather.set_kind(WeatherKind::of_look(look));
             run.weather.advance(
@@ -115,6 +134,10 @@ impl App {
                 WEATHER_GAME_DENSITY,
             );
         }
+        let mut wakes = std::mem::take(&mut run.wakes);
+        let played = game.tick().saturating_sub(run.wake_tick);
+        run.wake_tick = game.tick();
+        wakes.extend(projectile_wakes(game.projectiles(), played));
         let mut advance = || {
             let Some(scenery) = run.scenery.as_mut() else {
                 return;
@@ -130,6 +153,7 @@ impl App {
                     if interpolate { alpha } else { 0.0 },
                 ),
                 blasts,
+                wakes: &wakes,
                 view: (
                     view_origin.0 as f32,
                     view_origin.1 as f32,
@@ -174,6 +198,7 @@ impl App {
         let map_scene = &run.scene;
         let match_season = game.season();
         let weather = &run.weather;
+        let foliage = &run.foliage;
         let mut draw_ms = 0.0;
         let base_row = frame.inputs.plan.scene.is_some().then_some(world_height);
         draw_stats::begin_frame();
@@ -204,12 +229,18 @@ impl App {
                     let mut blended = mode.begin_blend_mode(BlendMode::BLEND_ALPHA_PREMULTIPLY);
                     draw_bridge(&mut CountingDraw::new(&mut blended), &mapping, map_scene);
                 },
-                |mode, mapping| {
+                |mode, mapping, terrain| {
                     draw_stats::section(Category::Scenery);
                     let mut counted = CountingDraw::new(mode);
                     if let Some(row) = base_row {
                         scenery_view.draw_base(&mut counted, &mapping, row);
                     }
+                    foliage.draw(
+                        &mut counted,
+                        terrain,
+                        mapping.origin_cell,
+                        mapping.size_cells,
+                    );
                     let mut blended = mode.begin_blend_mode(BlendMode::BLEND_ALPHA_PREMULTIPLY);
                     draw_decor(
                         &mut CountingDraw::new(&mut blended),

@@ -48,21 +48,23 @@ Changements ultérieurs, VM, ancien et nouveau binaire alternés, meilleur des p
 
 ## Réseau
 
-Relevé sur VM : un hôte et trois clients, une commande datée toutes les 10 images, quatre passages de 50 s par ligne (douze pour `moyen` et `un-lent`), vraie pile WebRTC (le modèle en mémoire diffère de 0,8 point au plus sur la part bloquée). Profils décrits dans `docs/ARCHITECTURE.md`, "Réseau d'essai". "Bloqué" : part du temps où un client attend au moins 50 ms. "Retard max" : ticks de retard d'un client sur l'hôte. "Reprise" : rattrapage après une coupure. "Vu par les autres" : médiane / p95 / max entre une commande et son application chez les autres joueurs.
+Relevé sur M4 (macOS, natif, release) le 2026-12-30 : un hôte et trois clients, une commande datée toutes les 10 images, quatre passages de 50 s par ligne, vraie pile WebRTC (le modèle en mémoire diffère de 0,8 point au plus sur la part bloquée). Profils décrits dans `docs/ARCHITECTURE.md`, "Réseau d'essai". "Bloqué" : part du temps où un client attend au moins 50 ms. "Retard max" : ticks de retard d'un client sur l'hôte. "Reprise" : rattrapage après une coupure. "Vu par les autres" : médiane / p95 / max entre une commande et son application chez les autres joueurs.
 
 | Profil | Bloqué | Plus long | Retard max | Reprise | Vu par les autres | Paquets/s | Octets/s |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| local | 0,1 % | 52 ms | 16 | - | 83 / 116 / 134 ms | 133 | 13657 |
-| bon | 0,3 % | 116 ms | 19 | - | 183 / 200 / 250 ms | 133 | 13777 |
-| moyen | 0,6 % | 117 ms | 22 | - | 184 / 250 / 284 ms | 141 | 14582 |
-| mauvais | 2,0 % | 567 ms | 42 | - | 433 / 500 / 550 ms | 206 | 21022 |
-| un-lent | 1,0 % | 333 ms | 29 | - | 266 / 383 / 433 ms | 153 | 15797 |
-| rafales | 2,3 % | 983 ms | 67 | - | 183 / 467 / 633 ms | 134 | 13884 |
-| coupure | 3,0 % | 3084 ms | 193 | 1767 ms | 183 / 234 / 3233 ms | 130 | 13561 |
-| arrivee | 4,4 % | 6206 ms | 374 | 3467 ms | 183 / 200 / 383 ms | 129 | 13432 |
+| local | 0,1 % | 56 ms | 17 | - | 87 / 118 / 150 ms | 131 | 18427 |
+| bon | 0,3 % | 119 ms | 22 | - | 181 / 206 / 267 ms | 132 | 18801 |
+| moyen | 0,5 % | 137 ms | 24 | - | 193 / 239 / 289 ms | 141 | 19607 |
+| mauvais | 2,0 % | 564 ms | 46 | - | 415 / 500 / 567 ms | 199 | 25606 |
+| un-lent | 0,9 % | 329 ms | 32 | - | 264 / 366 / 419 ms | 153 | 20993 |
+| rafales | 2,5 % | 1160 ms | 60 | - | 198 / 472 / 1371 ms | 134 | 18842 |
+| coupure | 2,8 % | 3136 ms | 198 | 1934 ms | 184 / 1685 / 3900 ms | 130 | 18504 |
+| arrivee | 4,5 % | 7010 ms | 424 | 3868 ms | 182 / 219 / 568 ms | 129 | 18468 |
 
 - Le joueur actif n'attend personne : sa commande agit dans l'image où il la donne, sur les huit profils (délai 0, aucune commande sans effet après 6 s). Avec le protocole 11, elle attendait l'accord de l'hôte : 133 ms sur `bon`, 1,4 s en moyenne sur `mauvais`.
-- La partie passe par un canal sans retransmission et chaque message répète ce qui n'est pas confirmé : bloqué 1,9 à 2,0 % au lieu de 72,5 % sur `mauvais`, 0,6 à 0,7 % au lieu de 20,3 % sur `moyen`. L'hôte échange 121 à 206 paquets/s au lieu de 345 à 428.
+- La partie passe par un canal sans retransmission et chaque message répète ce qui n'est pas confirmé : bloqué 1,9 à 2,0 % au lieu de 72,5 % sur `mauvais`, 0,5 à 0,6 % au lieu de 20,3 % sur `moyen`. L'hôte échange 129 à 199 paquets/s au lieu de 345 à 428.
+- Signatures (sceaux et votes) : avant et après sur la même machine le même jour, le débit monte de 24 à 37 % (13,5 à 20,6 Ko/s avant, 18,4 à 25,6 après) à paquets/s égaux, et la part bloquée bouge de 0,5 point au plus.
+- `arrivee` sur la vraie pile a deux issues, plus long 6,1 à 6,4 s ou 7,0 s. En six passages alternés, 7,0 s n'est sorti qu'avec les signatures (trois fois sur six, jamais sans) ; le modèle en mémoire donne 7,0 s dans les deux cas. Sur `rafales`, le modèle seul passe de 1,4 à 3,2 s de plus long blocage avec le journal scellé ; la vraie pile reste vers 1 s.
 
 ## Rendu
 

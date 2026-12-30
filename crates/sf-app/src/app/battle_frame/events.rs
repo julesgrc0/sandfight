@@ -1,4 +1,31 @@
 use super::*;
+use crate::cloud::{BULLET_WAKE_RADIUS, Wake, bullet_wake};
+use crate::shot_fx::{ShotFx, unit_muzzle, vehicle_muzzle};
+use sf_core::IVec2;
+use sf_game::tuning::GIRDER_LENGTH;
+use sf_game::{Behavior, Load};
+
+const GIRDER_SPARKS_PER_END: u32 = 5;
+const GIRDER_STRAIGHT_REACH: i32 = GIRDER_LENGTH / 2;
+const GIRDER_SLANTED_REACH: i32 = GIRDER_LENGTH * 5 / 14;
+
+fn girder_ends(game: &Game, center: IVec2) -> Option<[(i32, i32); 2]> {
+    let lean = game.projectiles().iter().find_map(|shot| match shot.load {
+        Load::Girder(lean) if shot.homing == Some(center) => Some(lean),
+        _ => None,
+    })?;
+    let (along_x, along_y) = lean.axis();
+    let reach = if along_x != 0 && along_y != 0 {
+        GIRDER_SLANTED_REACH
+    } else {
+        GIRDER_STRAIGHT_REACH
+    };
+    let (dx, dy) = (along_x * reach, along_y * reach);
+    Some([
+        (center.x - dx, center.y - dy),
+        (center.x + dx, center.y + dy),
+    ])
+}
 
 pub(in crate::app) struct EventSinks<'a> {
     pub(in crate::app) particles: &'a mut Particles,
@@ -10,6 +37,7 @@ pub(in crate::app) struct EventSinks<'a> {
     pub(in crate::app) round_summary: &'a mut Option<(u32, Option<u8>)>,
     pub(in crate::app) match_winner: &'a mut Option<u8>,
     pub(in crate::app) blasts: &'a mut Vec<(f32, f32)>,
+    pub(in crate::app) wakes: &'a mut Vec<Wake>,
     pub(in crate::app) audio: Option<&'a SoundBank>,
     pub(in crate::app) seats: &'a [Seat],
     pub(in crate::app) graphics: GraphicsSettings,
@@ -53,14 +81,35 @@ pub(in crate::app) fn apply_event(
         }
         GameEvent::VehicleFired { vehicle, .. } => {
             let fired = game.vehicles().iter().find(|v| v.id == vehicle);
-            if fired.is_some_and(|v| v.kind == VehicleKind::Tank) {
-                sinks.effects.recoil(vehicle);
+            if let Some(fired) = fired {
+                let fx = match fired.kind {
+                    VehicleKind::Tank => {
+                        sinks.effects.recoil(vehicle);
+                        ShotFx::Launcher
+                    }
+                    VehicleKind::Helicopter => ShotFx::Gunshot,
+                };
+                sinks
+                    .particles
+                    .shoot(&vehicle_muzzle(fired), fx, graphics.particles);
             }
         }
         GameEvent::Beam { from, to, .. } => {
+            sinks.wakes.push(Wake {
+                from: (from.x as f32 + 0.5, from.y as f32 + 0.5),
+                to: (to.x as f32 + 0.5, to.y as f32 + 0.5),
+                radius: BULLET_WAKE_RADIUS,
+            });
             sinks.effects.beam((from.x, from.y), (to.x, to.y));
         }
         GameEvent::AtomicImpact { .. } => sinks.effects.flash(),
+        GameEvent::GirderUnfolded { x, y } => {
+            for end in girder_ends(game, IVec2 { x, y }).into_iter().flatten() {
+                sinks
+                    .particles
+                    .sparks(end, GIRDER_SPARKS_PER_END, graphics.particles);
+            }
+        }
         GameEvent::ShieldRaised { unit } => sinks.effects.raise_bubble(unit),
         GameEvent::ShieldHit { unit } => sinks.effects.strike_bubble(unit),
         GameEvent::ShieldFaded { unit } => {
@@ -121,10 +170,21 @@ pub(in crate::app) fn apply_event(
         }
         GameEvent::WeaponFired { unit, weapon } => {
             sinks.tracker.mark_fired(unit, tick);
-            if weapon.spec().aiming.charges()
-                && let Some(shooter) = game.units().get(usize::from(unit))
-            {
-                sinks.power_marks.fired(shooter.player);
+            if let Some(shooter) = game.units().get(usize::from(unit)) {
+                sinks
+                    .particles
+                    .shoot_weapon(&unit_muzzle(shooter), weapon, graphics.particles);
+                if weapon.behavior() == Behavior::Hitscan {
+                    sinks.wakes.push(bullet_wake(
+                        game.world(),
+                        shooter.center(),
+                        shooter.facing,
+                        shooter.aim_degrees,
+                    ));
+                }
+                if weapon.spec().aiming.charges() {
+                    sinks.power_marks.fired(shooter.player);
+                }
             }
         }
         GameEvent::CratePicked { unit, kind } => {
@@ -149,4 +209,66 @@ pub(in crate::app) fn apply_event(
         _ => {}
     }
     outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_game::game_in_action;
+    use sf_game::WeaponKind;
+
+    fn grains_after(event: GameEvent, game: &Game, level: ParticleLevel) -> usize {
+        let mut particles = Particles::default();
+        let mut effects = Effects::new();
+        let mut ripples = Ripples::new();
+        let mut tracker = UnitTracker::new();
+        let mut marks = PowerMarks::default();
+        let mut banner = None;
+        let mut summary = None;
+        let mut winner = None;
+        let mut blasts = Vec::new();
+        let events = [event];
+        let moment = EventMoment {
+            game,
+            events: &events,
+            tick: game.tick(),
+            round: game.round(),
+            shelled: false,
+            round_ends_screen: false,
+        };
+        let mut sinks = EventSinks {
+            particles: &mut particles,
+            effects: &mut effects,
+            ripples: &mut ripples,
+            tracker: &mut tracker,
+            power_marks: &mut marks,
+            season_banner: &mut banner,
+            round_summary: &mut summary,
+            match_winner: &mut winner,
+            blasts: &mut blasts,
+            wakes: &mut Vec::new(),
+            audio: None,
+            seats: &[],
+            graphics: GraphicsSettings {
+                particles: level,
+                ..GraphicsSettings::default()
+            },
+        };
+        for event in events.iter().cloned() {
+            apply_event(&mut sinks, &moment, event);
+        }
+        particles.len()
+    }
+
+    #[test]
+    fn a_fired_rocket_spits_grains() {
+        let game = game_in_action();
+        let fired = GameEvent::WeaponFired {
+            unit: game.active_unit().expect("active unit"),
+            weapon: WeaponKind::Rocket,
+        };
+        let count = |level| grains_after(fired.clone(), &game, level);
+        assert_eq!(count(ParticleLevel::Normal), 18);
+        assert_eq!(count(ParticleLevel::None), 0);
+    }
 }

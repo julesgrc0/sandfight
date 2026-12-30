@@ -77,7 +77,7 @@ pub const NEUTRAL_TEAM: TeamColors = TeamColors {
     dark: Rgba::hex(0x56545f),
 };
 
-pub const PALETTE: [(char, Rgba); 32] = [
+pub const PALETTE: [(char, Rgba); 34] = [
     ('k', Rgba::hex(0x16121c)),
     ('w', Rgba::hex(0xfffaf0)),
     ('s', Rgba::hex(0xf2d89a)),
@@ -110,6 +110,8 @@ pub const PALETTE: [(char, Rgba); 32] = [
     ('D', Rgba::hex(0xbd9a70)),
     ('N', Rgba::hex(0x2a3a66)),
     ('O', Rgba::hex(0x1a2444)),
+    ('R', Rgba::hex(0xff5a48)),
+    ('T', Rgba::hex(0x9c1f1a)),
 ];
 
 pub fn palette_key(color: Rgba) -> Option<char> {

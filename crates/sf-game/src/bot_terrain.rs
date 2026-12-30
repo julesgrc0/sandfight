@@ -162,6 +162,7 @@ fn control_of(buttons: Buttons, previous: Buttons) -> UnitControl {
         right: buttons.contains(Buttons::RIGHT),
         jump: buttons.contains(Buttons::JUMP) && !previous.contains(Buttons::JUMP),
         backflip: buttons.contains(Buttons::BACKFLIP) && !previous.contains(Buttons::BACKFLIP),
+        steered: true,
     }
 }
 
@@ -428,6 +429,7 @@ impl<'a> Environment<'a> {
     pub fn predicted_threats(&self, projectiles: &[Projectile], max_ticks: u32) -> Vec<Threat> {
         projectiles
             .iter()
+            .filter(|projectile| !matches!(projectile.load, Load::Girder(_)))
             .filter_map(|projectile| {
                 let mut flying = projectile.clone();
                 let mut radius = projectile.weapon.spec().radius;

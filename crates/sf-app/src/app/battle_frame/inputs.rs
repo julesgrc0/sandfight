@@ -521,6 +521,8 @@ impl App {
             x: cell.0,
             y: cell.1,
         });
+        run.controls
+            .set_touch_pointer(self.coarse || self.touch.frame().touching);
         let mut human = run
             .controls
             .input(control_input, mouse_cell, source.game()?);

@@ -27,8 +27,8 @@ pub use rtc::NativeBackend;
 pub use rtc::WebBackend;
 pub use rtc::{
     Backend, BackendCommand, BackendEvent, CHANNEL_ID, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE,
-    FAST_CHANNEL_ID, HandleTable, MAX_REASSEMBLED, PeerHandles, Role, RtcCore, RtcTransport,
-    WebRecord, parse_record, translate_record,
+    FAST_CHANNEL_ID, HandleTable, MAX_CONNECTIONS, MAX_PENDING_OFFERS, MAX_REASSEMBLED,
+    PeerHandles, Role, RtcCore, RtcTransport, WebRecord, parse_record, translate_record,
 };
 #[cfg(feature = "relay")]
 pub use rtc::{Relay, RelayTraffic, Relayed};
@@ -40,4 +40,5 @@ pub use signaling::{
 pub use transport::{HOST, PeerId, Transport, TransportEvent};
 pub use wire::{
     FRAGMENT_HEADER, Fragmenter, MAX_PACKET, Reassembler, WireError, compress, decompress,
+    decompress_within,
 };

@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 192] = [
+const EXPECTED: [ExpectedSprite; 193] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -390,6 +390,7 @@ const EXPECTED: [ExpectedSprite; 192] = [
         2,
         false,
     ),
+    (SpriteId::ProjGirder, "proj_girder", (10, 10), 2, false),
     (
         SpriteId::ParachuteLarge,
         "parachute_large",
@@ -537,7 +538,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 192);
+    assert_eq!(file_names.len(), 193);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -709,6 +710,38 @@ fn every_weapon_card_is_distinct() {
 }
 
 #[test]
+fn the_fist_is_red() {
+    let catalog = Catalog::load();
+    let neutral: Vec<Pixel> = ['k', 'w', 'g']
+        .into_iter()
+        .map(|key| Pixel::Color(palette_color(key).expect("palette key")))
+        .collect();
+    for id in [SpriteId::WeaponFist, SpriteId::HeldFist, SpriteId::CardFist] {
+        for (index, frame) in catalog.sprite(id).frames.iter().enumerate() {
+            let inked: Vec<Pixel> = frame
+                .iter()
+                .copied()
+                .filter(|pixel| *pixel != Pixel::Clear && !neutral.contains(pixel))
+                .collect();
+            let red = inked
+                .iter()
+                .filter(|pixel| {
+                    matches!(pixel, Pixel::Color(color)
+                        if u16::from(color.r) > 2 * u16::from(color.g)
+                            && u16::from(color.r) > 2 * u16::from(color.b))
+                })
+                .count();
+            assert!(
+                red * 5 >= inked.len() * 3,
+                "{} {index}: {red}/{}",
+                id.name(),
+                inked.len()
+            );
+        }
+    }
+}
+
+#[test]
 fn every_frame_has_ink() {
     let catalog = Catalog::load();
     for id in SpriteId::ALL {
@@ -866,7 +899,12 @@ fn held_sprites_fit_in_the_hands() {
         let sprite = catalog.sprite(id);
         assert!(sprite.width <= 28 && sprite.height <= 16, "{}", id.name());
         for (frame, pixels) in sprite.frames.iter().enumerate() {
-            let gloved = ['B', 'C']
+            let glove = if id == SpriteId::HeldFist {
+                ['R', 'l']
+            } else {
+                ['B', 'C']
+            };
+            let gloved = glove
                 .into_iter()
                 .all(|key| pixels.contains(&Pixel::Color(palette_color(key).unwrap())));
             assert!(gloved, "{} {frame}", id.name());

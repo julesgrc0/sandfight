@@ -1,7 +1,9 @@
 use super::*;
 use crate::quick_chat::FeedLine;
 use crate::reactions_view::BubbleSpec;
+use crate::shot_fx::trail_of;
 use crate::stats::FrameBars;
+use sf_game::TICKS_PER_SECOND;
 
 pub(super) struct EffectsOut {
     pub(super) dirty: Vec<IRect>,
@@ -36,7 +38,9 @@ impl App {
             run.scene_round = game.round();
             run.whole_scene = game.scene().clone();
             run.scene = run.whole_scene.clone();
+            run.foliage.rebuild(game.world());
         }
+        run.foliage.refresh(game.world(), &dirty);
         for rect in &dirty {
             for sprite in run.scene.prune(game.world(), *rect) {
                 if graphics.particles != ParticleLevel::None {
@@ -105,6 +109,21 @@ impl App {
                         rect.min_y as f32 - 1.0,
                     )
                 }),
+        );
+        run.particles.trail(
+            world_dt,
+            graphics.particles,
+            game.projectiles().iter().map(|projectile| {
+                let cells_per_second = TICKS_PER_SECOND as f32;
+                (
+                    (projectile.pos.x.to_f32(), projectile.pos.y.to_f32()),
+                    (
+                        projectile.vel.x.to_f32() * cells_per_second,
+                        projectile.vel.y.to_f32() * cells_per_second,
+                    ),
+                    trail_of(projectile.weapon, projectile.load),
+                )
+            }),
         );
         run.season_banner = run
             .season_banner

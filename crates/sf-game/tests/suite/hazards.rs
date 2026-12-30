@@ -175,13 +175,9 @@ fn burning_units_hop_toward_the_nearest_safe_ground() {
     let world = lava_bucket_world();
     let mut unit = unit_at(50, 91, Motion::Grounded);
     unit.burning_ticks = BURN_TICKS;
-    let control = UnitControl {
-        left: true,
-        ..UnitControl::default()
-    };
     let mut hopped = false;
     for _ in 0..30 {
-        step_unit(&mut unit, &world, control, 0, true);
+        step_unit(&mut unit, &world, idle(), 0, true);
         hopped |= unit.motion == Motion::Airborne;
     }
     assert!(hopped);

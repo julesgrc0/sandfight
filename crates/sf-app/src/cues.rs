@@ -25,7 +25,6 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             WeaponKind::Rocket | WeaponKind::HomingMissile => Some(Sfx::RocketLaunch),
             WeaponKind::Bat => Some(Sfx::BatSwing),
             WeaponKind::MachineGun => Some(Sfx::MachineGun),
-            WeaponKind::Girder => Some(Sfx::Girder),
             WeaponKind::Napalm => Some(Sfx::Napalm),
             _ => Some(Sfx::Shoot),
         },
@@ -50,6 +49,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::AtomicImpact { .. } => Some(Sfx::AtomicBlast),
         GameEvent::Fragmented { .. } => Some(Sfx::FragBurst),
         GameEvent::Blessing { .. } => Some(Sfx::Blessing),
+        GameEvent::GirderUnfolded { .. } => Some(Sfx::Girder),
         GameEvent::UnitDamaged { .. } => Some(Sfx::Hurt),
         GameEvent::UnitDied { .. } => Some(Sfx::Death),
         GameEvent::UnitJumped { .. } => Some(Sfx::Jump),
@@ -194,7 +194,11 @@ mod tests {
             cue_for(&fired(WeaponKind::MachineGun)),
             Some(Sfx::MachineGun)
         );
-        assert_eq!(cue_for(&fired(WeaponKind::Girder)), Some(Sfx::Girder));
+        assert_eq!(cue_for(&fired(WeaponKind::Girder)), Some(Sfx::Shoot));
+        assert_eq!(
+            cue_for(&GameEvent::GirderUnfolded { x: 0, y: 0 }),
+            Some(Sfx::Girder)
+        );
         assert_eq!(cue_for(&fired(WeaponKind::Napalm)), Some(Sfx::Napalm));
         assert_eq!(
             cue_for(&GameEvent::Blessing { x: 0, y: 0 }),

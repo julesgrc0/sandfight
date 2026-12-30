@@ -49,8 +49,8 @@ pub mod weapon;
 pub mod zones;
 
 pub use arsenal::{
-    fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, wall_preview, xray_end,
-    xray_targets,
+    WallPreview, fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, wall_preview,
+    xray_end, xray_targets,
 };
 pub use bot::{Bot, BotLevel, BotState, BotTask, ShotPlan, TurnPlan, simulated_ticks_last_plan};
 pub use bot_grapple::Swing;
@@ -72,7 +72,7 @@ pub use map_options::{
     Caves, Climate, Lakes, Landform, LavaPools, MapOptions, Relief, Structures, Vegetation,
 };
 pub use objects::{CrateKind, Mine, SupplyCrate};
-pub use projectile::{Load, Projectile, ProjectileStep, step_projectile};
+pub use projectile::{GirderLean, Load, Projectile, ProjectileStep, step_projectile};
 pub use rope::{Anchor, Rope, RopeControl, hook_point, rope_center, step_rope};
 pub use save::LoadError;
 pub use scene::{

@@ -1,7 +1,9 @@
 use crate::graphics::ParticleLevel;
-use sf_assets::Rgba;
+use sf_assets::{Rgba, palette_color};
 
 pub const GRAVITY: f32 = 220.0;
+const SPARK_KEYS: [char; 2] = ['m', 'z'];
+const SPARK_SPEED: f32 = 60.0;
 pub const MIN_LIFE_SECONDS: f32 = 0.35;
 pub const MAX_LIFE_SECONDS: f32 = 0.9;
 const FADE_FRACTION: f32 = 0.3;
@@ -75,6 +77,9 @@ pub struct Grain {
     pub age: f32,
     pub life: f32,
     pub tint: Rgba,
+    pub weight: f32,
+    pub drag: f32,
+    pub size: u8,
 }
 
 impl Grain {
@@ -113,6 +118,8 @@ pub struct Particles {
     grains: Vec<Grain>,
     rng: XorShift,
     flame_clock: f32,
+    trail_clock: f32,
+    trail_step: u32,
 }
 
 impl Default for Particles {
@@ -127,6 +134,8 @@ impl Particles {
             grains: Vec::new(),
             rng: XorShift::new(seed),
             flame_clock: 0.0,
+            trail_clock: 0.0,
+            trail_step: 0,
         }
     }
 
@@ -175,6 +184,9 @@ impl Particles {
                 age: 0.0,
                 life: self.rng.between(MIN_LIFE_SECONDS, MAX_LIFE_SECONDS),
                 tint,
+                weight: 1.0,
+                drag: 0.0,
+                size: 1,
             });
         }
     }
@@ -211,15 +223,63 @@ impl Particles {
                 age: 0.0,
                 life: FLAME_LIFE_SECONDS,
                 tint,
+                weight: 1.0,
+                drag: 0.0,
+                size: 1,
             });
         }
+    }
+
+    pub fn sparks(&mut self, at: (i32, i32), count: u32, level: ParticleLevel) {
+        let palette: Vec<Rgba> = SPARK_KEYS.into_iter().filter_map(palette_color).collect();
+        for index in 0..count {
+            let Some(&tint) = palette.get(index as usize % palette.len().max(1)) else {
+                return;
+            };
+            let grain = Grain {
+                x: at.0 as f32,
+                y: at.1 as f32,
+                vx: self.rng.between(-SPARK_SPEED, SPARK_SPEED),
+                vy: self.rng.between(-SPARK_SPEED, 0.0),
+                age: 0.0,
+                life: self.rng.between(MIN_LIFE_SECONDS, MAX_LIFE_SECONDS),
+                tint,
+                weight: 1.0,
+                drag: 0.0,
+                size: 1,
+            };
+            self.emit(grain, level);
+        }
+    }
+
+    pub(crate) fn roll(&mut self, low: f32, high: f32) -> f32 {
+        self.rng.between(low, high)
+    }
+
+    pub(crate) fn emit(&mut self, grain: Grain, level: ParticleLevel) {
+        if self.grains.len() < level.cap() {
+            self.grains.push(grain);
+        }
+    }
+
+    pub(crate) fn trail_steps_due(&mut self, dt: f32, interval: f32) -> std::ops::Range<u32> {
+        self.trail_clock += dt.max(0.0);
+        let first = self.trail_step;
+        while self.trail_clock >= interval {
+            self.trail_clock -= interval;
+            self.trail_step = self.trail_step.wrapping_add(1);
+        }
+        first..self.trail_step
     }
 
     pub fn advance(&mut self, dt: f32) {
         let dt = dt.max(0.0);
         for grain in &mut self.grains {
             grain.age += dt;
-            grain.vy += GRAVITY * dt;
+            grain.vy += GRAVITY * grain.weight * dt;
+            let slowed = (-grain.drag * dt).exp();
+            grain.vx *= slowed;
+            grain.vy *= slowed;
             grain.x += grain.vx * dt;
             grain.y += grain.vy * dt;
         }
@@ -353,6 +413,9 @@ mod tests {
             age: 0.0,
             life: 1.0,
             tint: SAND,
+            weight: 1.0,
+            drag: 0.0,
+            size: 1,
         };
         assert_eq!(grain.alpha(), 1.0);
         grain.age = 0.9;

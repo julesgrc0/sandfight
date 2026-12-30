@@ -83,6 +83,10 @@ impl Transport for AppTransport {
 static CONNECTIONS_OPENED: AtomicU64 = AtomicU64::new(0);
 
 fn entropy() -> u64 {
+    getrandom::u64().unwrap_or_else(|_| clock_entropy())
+}
+
+fn clock_entropy() -> u64 {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos() as u64);
@@ -180,6 +184,12 @@ pub fn join_transport(link: &JoinLink, name: &str) -> AppTransport {
 mod tests {
     use super::*;
     use sf_net::{Finder, MemoryRadios};
+
+    #[test]
+    fn entropy_never_repeats() {
+        assert_ne!(entropy(), entropy());
+        assert_ne!(clock_entropy(), clock_entropy());
+    }
 
     #[test]
     fn signal_query_reads_the_signal_parameter() {

@@ -25,6 +25,7 @@ fn corpus() -> Vec<Vec<u8>> {
                 version: 16,
                 name: "Joueur".to_string(),
                 skin: [1, 2, 3, 4, 5],
+                key: [3; 32],
             },
             Message::Welcome { index: 1 },
             Message::Reject(RejectReason::Full),

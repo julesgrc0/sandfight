@@ -311,9 +311,11 @@ impl SceneryView {
         for item in scenery.items().filter(|item| item.layer == Layer::Far) {
             self.draw_item(d, mapping, &item, FAR_PARALLAX);
         }
+        self.draw_cloud_pixels(d, scenery, mapping, Layer::Far, FAR_PARALLAX);
         for item in scenery.items().filter(|item| item.layer == Layer::Near) {
             self.draw_item(d, mapping, &item, 1.0);
         }
+        self.draw_cloud_pixels(d, scenery, mapping, Layer::Near, 1.0);
     }
 
     fn draw_sky(
@@ -438,6 +440,34 @@ impl SceneryView {
                 Vector2::new(at.0 as f32, at.1 as f32),
                 zoom,
                 color(faded(Rgba::hex(0xffffff), item.alpha)),
+            );
+        }
+    }
+
+    fn draw_cloud_pixels(
+        &self,
+        d: &mut impl RaylibDraw,
+        scenery: &Scenery,
+        mapping: &SceneryMapping,
+        layer: Layer,
+        parallax: f32,
+    ) {
+        for pixel in scenery.cloud_pixels().filter(|pixel| pixel.layer == layer) {
+            let Some(sprite) = self.sprites[pixel.id as usize].first() else {
+                continue;
+            };
+            let dest = Rectangle::new(
+                mapping.column_px(pixel.x, parallax) as f32,
+                mapping.row_px(pixel.y.round() as i32) as f32,
+                mapping.scale as f32,
+                mapping.scale as f32,
+            );
+            sprite.draw_part(
+                d,
+                Rectangle::new(pixel.source.0 as f32, pixel.source.1 as f32, 1.0, 1.0),
+                dest,
+                false,
+                color(faded(Rgba::hex(0xffffff), pixel.alpha)),
             );
         }
     }

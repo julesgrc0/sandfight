@@ -1,5 +1,6 @@
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_game::tuning::{GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS};
 use sf_game::{
     Behavior, Buttons, Command, CrateKind, CrateRate, DevCommand, Facing, Game, GameEvent,
     GameSettings, Landform, Load, Motion, Phase, Projectile, ProjectileStep, RESOLVE_MAX_TICKS,
@@ -114,10 +115,24 @@ fn built_at(game: &mut Game, target: IVec2) -> Vec<IVec2> {
     let before = cells_of(game, Material::Rock);
     game.step(&command(Command::SetTarget(target)));
     fire(game);
+    settle_girder(game);
     cells_of(game, Material::Rock)
         .into_iter()
         .filter(|cell| !before.contains(cell))
         .collect()
+}
+
+fn settle_girder(game: &mut Game) -> Vec<GameEvent> {
+    let mut events = Vec::new();
+    for _ in 0..GIRDER_MAX_FLIGHT_TICKS + GIRDER_UNFOLD_TICKS {
+        if game.projectiles().is_empty() {
+            break;
+        }
+        game.step(&idle());
+        events.extend(game.drain_events());
+    }
+    assert!(game.projectiles().is_empty());
+    events
 }
 
 fn sky_target(game: &Game) -> IVec2 {
@@ -138,7 +153,7 @@ fn girder_game() -> Game {
 fn assert_refused(game: &mut Game, target: IVec2) {
     let ammo = game.ammo(0, WeaponKind::Girder);
     game.step(&command(Command::SetTarget(target)));
-    assert_eq!(wall_preview(game), None);
+    assert!(!wall_preview(game, None).is_some_and(|preview| preview.allowed));
     let before = cells_of(game, Material::Rock).len();
     let events = fire(game);
     assert_eq!(cells_of(game, Material::Rock).len(), before);
@@ -246,7 +261,7 @@ fn a_girder_is_a_bar_of_rock_centred_on_the_target() {
     let target = sky_target(&game);
     game.step(&command(Command::SetTarget(target)));
     assert_eq!(
-        wall_preview(&game).map(|cells| cells.len()),
+        wall_preview(&game, None).map(|preview| preview.cells.len()),
         Some(BAR_CELLS)
     );
     let cells = built_at(&mut game, target);
@@ -362,7 +377,9 @@ fn a_girder_only_replaces_air_and_liquids() {
     select(&mut game, WeaponKind::Girder);
     let target = IVec2 { x: 265, y: 198 };
     game.step(&command(Command::SetTarget(target)));
-    let preview = wall_preview(&game).expect("a place for the girder");
+    let preview = wall_preview(&game, None).expect("a place for the girder");
+    assert!(preview.allowed);
+    let preview = preview.cells;
     for cell in &preview {
         let before = game.world().material(cell.x, cell.y);
         assert!(
@@ -371,6 +388,7 @@ fn a_girder_only_replaces_air_and_liquids() {
         );
     }
     fire(&mut game);
+    settle_girder(&mut game);
     for cell in preview {
         assert_eq!(game.world().material(cell.x, cell.y), Material::Rock);
     }
@@ -1004,9 +1022,235 @@ fn the_sheep_and_the_missile_are_saved_on_the_way() {
 #[test]
 fn a_save_from_an_earlier_version_is_refused() {
     let mut bytes = released(&flat_map()).save();
-    bytes[0] = 12;
+    bytes[0] = 13;
     assert!(matches!(
         Game::load(&bytes),
-        Err(sf_game::LoadError::BadVersion(12))
+        Err(sf_game::LoadError::BadVersion(13))
     ));
+}
+
+fn thrown(game: &mut Game, target: IVec2) -> Vec<GameEvent> {
+    game.step(&command(Command::SetTarget(target)));
+    let events = fire(game);
+    assert_eq!(game.projectiles().len(), 1, "{events:?}");
+    events
+}
+
+fn ball(game: &Game) -> Projectile {
+    game.projectiles().first().expect("a ball").clone()
+}
+
+fn fly_to_the_last_flight_tick(game: &mut Game) {
+    while ball(game).fuse.expect("a fuse") > GIRDER_UNFOLD_TICKS {
+        game.step(&idle());
+    }
+}
+
+fn rock_added(game: &Game, before: &[IVec2]) -> Vec<IVec2> {
+    cells_of(game, Material::Rock)
+        .into_iter()
+        .filter(|cell| !before.contains(cell))
+        .collect()
+}
+
+#[test]
+fn the_girder_ball_lands_on_its_target() {
+    let leans = [
+        (Buttons::UP, 0, (0, -10), (0, -60), (0, -120)),
+        (Buttons::UP, 45, (-7, -7), (-42, -42), (-84, -84)),
+        (Buttons::DOWN, 45, (7, -7), (42, -42), (84, -84)),
+        (Buttons::UP, 90, (10, 0), (60, 0), (120, 0)),
+    ];
+    for (button, degrees, near, middle, far) in leans {
+        for (dx, dy) in [near, middle, far] {
+            let mut game = girder_game();
+            for _ in 0..degrees {
+                game.step(&held(button));
+            }
+            let center = game.units()[0].center();
+            let target = IVec2 {
+                x: center.x + dx,
+                y: center.y + dy,
+            };
+            thrown(&mut game, target);
+            fly_to_the_last_flight_tick(&mut game);
+            let landed = ball(&game).pos.floor();
+            assert!(
+                (landed.x - target.x).abs() <= 2 && (landed.y - target.y).abs() <= 2,
+                "{degrees} {target:?} {landed:?}"
+            );
+            game.step(&idle());
+            assert_eq!(ball(&game).pos, FxVec2::from_ints(target.x, target.y));
+            assert_eq!(ball(&game).vel, FxVec2::ZERO);
+        }
+    }
+}
+
+#[test]
+fn the_girder_ball_ignores_terrain_and_wind() {
+    let mut map = flat_map();
+    fill(&mut map, IRect::new(255, 60, 262, 199), Material::Rock);
+    let spawns = [SHOOTER_X, FAR_X].map(|x| IVec2 { x, y: 0 });
+    let windy = GameSettings {
+        wind: true,
+        ..settings()
+    };
+    let mut game = Game::with_spawns(windy, 2, &map, 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    let index = shooter(&game);
+    select(&mut game, WeaponKind::Girder);
+    let center = game.units()[index].center();
+    let toward = if center.x < 250 { 100 } else { -100 };
+    let target = IVec2 {
+        x: center.x + toward,
+        y: center.y - 30,
+    };
+    thrown(&mut game, target);
+    fly_to_the_last_flight_tick(&mut game);
+    let landed = ball(&game).pos.floor();
+    assert!((landed.x - target.x).abs() <= 2 && (landed.y - target.y).abs() <= 2);
+}
+
+#[test]
+fn a_girder_unfolds_from_its_centre() {
+    let mut game = girder_game();
+    let target = sky_target(&game);
+    game.step(&command(Command::SetTarget(target)));
+    let preview = wall_preview(&game, None).expect("a preview");
+    let before = cells_of(&game, Material::Rock);
+    let thrown = fire(&mut game);
+    assert!(rock_added(&game, &before).is_empty(), "{thrown:?}");
+    fly_to_the_last_flight_tick(&mut game);
+    assert!(rock_added(&game, &before).is_empty());
+    let mut counts = Vec::new();
+    let mut events = Vec::new();
+    for _ in 0..GIRDER_UNFOLD_TICKS {
+        game.step(&idle());
+        events.extend(game.drain_events());
+        counts.push(rock_added(&game, &before).len());
+    }
+    assert!(counts[0] > 0 && counts[0] < counts[3], "{counts:?}");
+    assert_eq!(counts[7], BAR_CELLS);
+    assert!(game.projectiles().is_empty());
+    let mut built = rock_added(&game, &before);
+    let mut expected = preview.cells;
+    built.sort_by_key(|cell| (cell.y, cell.x));
+    expected.sort_by_key(|cell| (cell.y, cell.x));
+    assert_eq!(built, expected);
+    let unfolded = GameEvent::GirderUnfolded {
+        x: target.x,
+        y: target.y,
+    };
+    assert_eq!(events.iter().filter(|event| **event == unfolded).count(), 1);
+    assert!(events.contains(&GameEvent::WallBuilt {
+        cells: BAR_CELLS as u32
+    }));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, GameEvent::Explosion { .. }))
+    );
+}
+
+#[test]
+fn a_vehicle_arriving_under_the_girder_is_built_around() {
+    let mut game = girder_game();
+    let target = IVec2 {
+        x: SHOOTER_X + 60,
+        y: 185,
+    };
+    thrown(&mut game, target);
+    game.spawn_vehicle(
+        VehicleKind::Tank,
+        IVec2 {
+            x: target.x - 6,
+            y: 180,
+        },
+    )
+    .expect("a tank");
+    settle_girder(&mut game);
+    let rect = game.vehicles()[0].rect();
+    let inside = cells_of(&game, Material::Rock)
+        .into_iter()
+        .filter(|cell| cell.y < 200 && rect.contains(cell.x, cell.y))
+        .count();
+    assert_eq!(inside, 0);
+    assert!(
+        cells_of(&game, Material::Rock)
+            .iter()
+            .any(|cell| cell.y < 200)
+    );
+}
+
+#[test]
+fn a_refused_girder_costs_nothing() {
+    let mut game = girder_game();
+    let center = game.units()[0].center();
+    assert_refused(&mut game, center);
+    assert!(game.projectiles().is_empty());
+}
+
+#[test]
+fn a_girder_in_flight_survives_a_save() {
+    for waited in [3, 17] {
+        let mut game = girder_game();
+        let target = sky_target(&game);
+        thrown(&mut game, target);
+        for _ in 0..waited {
+            game.step(&idle());
+        }
+        assert!(!game.projectiles().is_empty(), "{waited}");
+        let mut restored = Game::load(&game.save()).expect("girder save");
+        assert_eq!(restored.projectiles(), game.projectiles());
+        assert_eq!(restored.checksum(), game.checksum());
+        for _ in 0..60 {
+            game.step(&idle());
+            restored.step(&idle());
+        }
+        assert_eq!(restored.checksum(), game.checksum(), "{waited}");
+    }
+}
+
+#[test]
+fn the_preview_matches_the_final_girder() {
+    let mut game = girder_game();
+    let target = sky_target(&game);
+    assert_eq!(wall_preview(&game, None), None);
+    let hovered = wall_preview(&game, Some(target)).expect("a hovered preview");
+    assert!(hovered.allowed);
+    game.step(&command(Command::SetTarget(target)));
+    let elsewhere = IVec2 {
+        x: target.x - 60,
+        y: target.y,
+    };
+    assert_eq!(
+        wall_preview(&game, Some(elsewhere)).as_ref(),
+        Some(&hovered)
+    );
+    let mut built = built_at(&mut game, target);
+    let mut expected = hovered.cells;
+    built.sort_by_key(|cell| (cell.y, cell.x));
+    expected.sort_by_key(|cell| (cell.y, cell.x));
+    assert_eq!(built, expected);
+}
+
+#[test]
+fn a_far_girder_previews_as_refused() {
+    let game = girder_game();
+    let center = game.units()[0].center();
+    for hovered in [
+        IVec2 {
+            x: center.x,
+            y: center.y - 121,
+        },
+        center,
+    ] {
+        let preview = wall_preview(&game, Some(hovered)).expect("a refused preview");
+        assert!(!preview.allowed, "{hovered:?}");
+        assert_eq!(preview.cells.len(), BAR_CELLS);
+    }
+    let corner = wall_preview(&game, Some(IVec2 { x: 0, y: 0 })).expect("a clipped preview");
+    assert!(!corner.allowed);
+    assert!(corner.cells.len() < BAR_CELLS);
+    assert!(corner.cells.iter().all(|cell| cell.x >= 0 && cell.y >= 0));
 }

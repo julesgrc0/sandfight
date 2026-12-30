@@ -1,3 +1,4 @@
+mod limits;
 mod registry;
 
 use std::collections::BTreeMap;
@@ -8,18 +9,22 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Map, Value, json};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
-use tokio::time::{Instant, sleep_until, timeout};
+use tokio::sync::mpsc::{Receiver, channel};
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
+use tokio_tungstenite::tungstenite::Error as SocketError;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::{StatusCode, header};
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
-use tokio_tungstenite::{WebSocketStream, accept_hdr_async};
+use tokio_tungstenite::{WebSocketStream, accept_hdr_async_with_config};
 
+use limits::{Bucket, Gate, Place};
 use registry::{Outgoing, Registration, Registry};
 
 const CLOSE_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
 const ID_TAKEN_FRAME: &str = r#"{"type":"ID-TAKEN","payload":{"msg":"ID is taken"}}"#;
 const OPEN_FRAME: &str = r#"{"type":"OPEN"}"#;
 const INVALID_ID_BODY: &str =
@@ -31,6 +36,13 @@ pub struct ServerConfig {
     pub alive_timeout_ms: u64,
     pub max_frame_bytes: usize,
     pub strict_schema: bool,
+    pub max_connections: usize,
+    pub max_per_address: usize,
+    pub frame_burst: u32,
+    pub frames_per_second: u32,
+    pub outbox_frames: usize,
+    pub max_id_bytes: usize,
+    pub handshake_timeout_ms: u64,
 }
 
 impl Default for ServerConfig {
@@ -39,16 +51,37 @@ impl Default for ServerConfig {
             alive_timeout_ms: 60_000,
             max_frame_bytes: 20_000,
             strict_schema: true,
+            max_connections: 4_096,
+            max_per_address: 64,
+            frame_burst: 60,
+            frames_per_second: 10,
+            outbox_frames: 128,
+            max_id_bytes: 128,
+            handshake_timeout_ms: 10_000,
         }
     }
 }
 
 pub async fn serve(listener: TcpListener, config: ServerConfig) -> io::Result<()> {
     let registry = Arc::new(Registry::default());
+    let gate = Arc::new(Gate::default());
     loop {
-        let (stream, _) = listener.accept().await?;
+        let (stream, address) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            Err(error) => {
+                log::warn!("connexion non accept\u{e9}e : {error}");
+                sleep(ACCEPT_RETRY_DELAY).await;
+                continue;
+            }
+        };
+        let Some(place) = gate.admit(address.ip(), config.max_connections, config.max_per_address)
+        else {
+            log::debug!("connexion refus\u{e9}e, plafond atteint : {address}");
+            continue;
+        };
         tokio::spawn(handle_connection(
             stream,
+            place,
             Arc::clone(&registry),
             config.clone(),
         ));
@@ -106,7 +139,7 @@ struct Identity {
     token: String,
 }
 
-fn identify(request: &Request) -> Result<Identity, ErrorResponse> {
+fn identify(request: &Request, max_id_bytes: usize) -> Result<Identity, ErrorResponse> {
     let uri = request.uri();
     if !uri.path().ends_with("/peerjs") {
         return Err(refusal(StatusCode::NOT_FOUND, "text/plain", "Not found"));
@@ -119,7 +152,7 @@ fn identify(request: &Request) -> Result<Identity, ErrorResponse> {
             FIREWALL_BODY,
         ));
     };
-    if id.is_empty() {
+    if id.is_empty() || id.len() > max_id_bytes || token.len() > max_id_bytes {
         return Err(refusal(
             StatusCode::BAD_REQUEST,
             "application/json; charset=utf-8",
@@ -139,30 +172,47 @@ async fn close_socket(socket: &mut Socket, code: CloseCode) {
         code,
         reason: "".into(),
     };
-    if socket.send(Message::Close(Some(frame))).await.is_err() {
-        return;
-    }
     let _ = timeout(CLOSE_DRAIN_TIMEOUT, async {
-        while let Some(Ok(_)) = socket.next().await {}
+        if socket.send(Message::Close(Some(frame))).await.is_ok() {
+            while let Some(Ok(_)) = socket.next().await {}
+        }
     })
     .await;
 }
 
-async fn handle_connection(stream: TcpStream, registry: Arc<Registry>, config: ServerConfig) {
+async fn send_before(socket: &mut Socket, text: String, deadline: Instant) -> bool {
+    matches!(
+        timeout_at(deadline, socket.send(Message::text(text))).await,
+        Ok(Ok(()))
+    )
+}
+
+async fn handle_connection(
+    stream: TcpStream,
+    _place: Place,
+    registry: Arc<Registry>,
+    config: ServerConfig,
+) {
     let identity = Arc::new(Mutex::new(None));
     let captured = Arc::clone(&identity);
+    let max_id_bytes = config.max_id_bytes;
     let callback = move |request: &Request, response: Response| {
-        let found = identify(request)?;
+        let found = identify(request, max_id_bytes)?;
         *captured.lock().unwrap() = Some(found);
         Ok(response)
     };
-    let Ok(mut socket) = accept_hdr_async(stream, callback).await else {
+    let limits = WebSocketConfig::default()
+        .max_message_size(Some(config.max_frame_bytes))
+        .max_frame_size(Some(config.max_frame_bytes));
+    let handshake = accept_hdr_async_with_config(stream, callback, Some(limits));
+    let patience = Duration::from_millis(config.handshake_timeout_ms);
+    let Ok(Ok(mut socket)) = timeout(patience, handshake).await else {
         return;
     };
     let Some(Identity { id, token }) = identity.lock().unwrap().take() else {
         return;
     };
-    let (outbox, inbox) = unbounded_channel();
+    let (outbox, inbox) = channel(config.outbox_frames.saturating_add(1));
     let connection = match registry.register(&id, &token, outbox) {
         Registration::Registered { connection } => connection,
         Registration::IdTaken => {
@@ -184,34 +234,38 @@ async fn handle_connection(stream: TcpStream, registry: Arc<Registry>, config: S
 
 async fn run_connection(
     socket: &mut Socket,
-    mut inbox: UnboundedReceiver<Outgoing>,
+    mut inbox: Receiver<Outgoing>,
     registry: &Registry,
     id: &str,
     config: &ServerConfig,
 ) -> Option<CloseCode> {
     let alive_timeout = Duration::from_millis(config.alive_timeout_ms);
     let mut deadline = Instant::now() + alive_timeout;
+    let mut bucket = Bucket::new(config.frame_burst, config.frames_per_second, Instant::now());
     loop {
         tokio::select! {
             incoming = socket.next() => {
                 let message = match incoming {
                     Some(Ok(message)) => message,
+                    Some(Err(SocketError::Capacity(_))) => return Some(CloseCode::Size),
                     _ => return None,
                 };
+                if matches!(message, Message::Close(_)) {
+                    return None;
+                }
+                if !bucket.take(Instant::now()) {
+                    return Some(CloseCode::Policy);
+                }
                 let text = match message {
                     Message::Text(text) => text.as_str().to_string(),
                     Message::Binary(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-                    Message::Close(_) => return None,
                     _ => continue,
                 };
                 deadline = Instant::now() + alive_timeout;
-                if text.len() > config.max_frame_bytes {
-                    return Some(CloseCode::Size);
-                }
                 match handle_frame(&text, registry, id, config) {
                     FrameOutcome::Handled => {}
                     FrameOutcome::Expired(frame) => {
-                        if socket.send(Message::text(frame)).await.is_err() {
+                        if !send_before(socket, frame, deadline).await {
                             return None;
                         }
                     }
@@ -221,7 +275,7 @@ async fn run_connection(
             outgoing = inbox.recv() => {
                 match outgoing {
                     Some(Outgoing::Text(text)) => {
-                        if socket.send(Message::text(text)).await.is_err() {
+                        if !send_before(socket, text, deadline).await {
                             return None;
                         }
                     }

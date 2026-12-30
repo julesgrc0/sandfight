@@ -1,10 +1,13 @@
+use crate::chain::{Digest, Seal};
+use crate::council::Vote;
+use crate::identity::PublicKey;
 use crate::journal::Run;
 use serde::{Deserialize, Serialize};
 use sf_game::{GameSettings, ZoneData};
 use sf_net::PeerId;
 use sf_profile::Name;
 
-pub const PROTOCOL_VERSION: u16 = 17;
+pub const PROTOCOL_VERSION: u16 = 18;
 pub const SKIN_BYTES: usize = 5;
 pub type SkinCode = [u8; SKIN_BYTES];
 pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
@@ -14,6 +17,7 @@ pub const CHECKSUM_INTERVAL: u64 = 60;
 pub const MAX_CATCH_UP_TICKS: u32 = 8;
 pub const BUILD_GRACE_MS: u64 = 5_000;
 pub const PING_INTERVAL_MS: u64 = 2_000;
+pub(crate) const ZONE_SUBMIT_TAG: u8 = 5;
 pub const HOST_SILENCE_MS: u64 = 15_000;
 
 const DEFAULT_NAME: &str = "Joueur";
@@ -25,6 +29,7 @@ pub struct LobbyPlayer {
     pub index: u8,
     pub name: String,
     pub skin: SkinCode,
+    pub key: PublicKey,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +37,7 @@ pub enum RejectReason {
     Full,
     BadVersion,
     AlreadyStarted,
+    BadKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,7 +46,8 @@ pub struct Report {
     pub first: u64,
     pub played: u64,
     pub runs: Vec<Run>,
-    pub check: Option<(u64, u64)>,
+    pub votes: Vec<Vote>,
+    pub seals: Vec<Seal>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +56,7 @@ pub enum Message {
         version: u16,
         name: String,
         skin: SkinCode,
+        key: PublicKey,
     },
     Welcome {
         index: u8,
@@ -79,6 +87,7 @@ pub enum Message {
         writer: u8,
         seed: u64,
         state: Vec<u8>,
+        digest: Digest,
     },
     Ping {
         nonce: u32,
@@ -137,11 +146,12 @@ fn is_name_char(c: char) -> bool {
 
 pub fn sanitize_name(raw: &str) -> String {
     let kept: String = raw.chars().filter(|&c| is_name_char(c)).collect();
-    let name: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
+    let cut: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
+    let name = cut.trim_end();
     if name.is_empty() {
         DEFAULT_NAME.to_string()
     } else {
-        name
+        name.to_string()
     }
 }
 

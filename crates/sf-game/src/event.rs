@@ -72,6 +72,10 @@ pub enum GameEvent {
     WallBuilt {
         cells: u32,
     },
+    GirderUnfolded {
+        x: i32,
+        y: i32,
+    },
     DrillStarted {
         unit: u8,
     },

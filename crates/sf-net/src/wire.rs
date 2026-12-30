@@ -158,13 +158,18 @@ pub fn compress(payload: &[u8]) -> Vec<u8> {
 }
 
 pub fn decompress(data: &[u8]) -> Result<Vec<u8>, WireError> {
+    decompress_within(data, MAX_DECOMPRESSED)
+}
+
+pub fn decompress_within(data: &[u8], limit: usize) -> Result<Vec<u8>, WireError> {
     let (&tag, body) = data.split_first().ok_or(WireError::Empty)?;
     match tag {
+        TAG_RAW if body.len() > limit => Err(WireError::TooLarge(body.len())),
         TAG_RAW => Ok(body.to_vec()),
         TAG_LZ4 => {
             let prefix = body.get(..LZ4_SIZE_PREFIX).ok_or(WireError::Truncated)?;
             let size = u32::from_le_bytes([prefix[0], prefix[1], prefix[2], prefix[3]]) as usize;
-            if size > MAX_DECOMPRESSED {
+            if size > limit {
                 return Err(WireError::TooLarge(size));
             }
             lz4_flex::decompress_size_prepended(body).map_err(|_| WireError::Decompress)

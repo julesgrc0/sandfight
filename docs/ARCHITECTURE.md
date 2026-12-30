@@ -98,7 +98,7 @@ sequenceDiagram
 
 ## Déroulé d'une partie
 
-`Game::step(&TickInput)` tourne à 60 ticks par seconde ; seule l'intention du joueur actif entre dans `TickInput`. `SAVE_VERSION` vaut 12.
+`Game::step(&TickInput)` tourne à 60 ticks par seconde ; seule l'intention du joueur actif entre dans `TickInput`. `SAVE_VERSION` vaut 14.
 
 ```mermaid
 stateDiagram-v2
@@ -171,11 +171,14 @@ La manette à l'écran garde ses boutons ; ceux sans effet sont au repos (45 % d
 - raylib traite tous les événements avant l'image : chaque plateforme retient les appuis (`take_touch_downs`) et `with_missed_taps` les rejoue.
 - `controls.rs` retient un bouton pressé et tenu jusqu'au prochain tick simulé : un appui sur une image sans tick n'est pas perdu.
 - Zones de réponse élargies autour de la croix et des boutons ; un bouton disparu absorbe les appuis 0,5 s (`PadMemory`).
+- Losange comme sur une manette : Carré à gauche, Rond à droite, Triangle en haut, Croix en bas.
 - Marges d'encoche : `platform::safe_insets`, bornées à 15 % ; Android par `GameActivity`, iOS par SDL, web par `env(safe-area-inset-*)`.
 
 ## États d'une unité
 
 `Motion` (`unit.rs`) donne le mouvement ; feu, noyade, ensevelissement et mort sont des horloges et le drapeau `alive`, pas des états.
+
+Le feu et la lave n'effacent jamais les commandes (`UnitControl.steered`) : l'unité dirigée ne saute seule qu'au contact de la lave et sans commande, les autres sautent dès qu'elles brûlent ou touchent la lave.
 
 ```mermaid
 flowchart LR
@@ -202,6 +205,7 @@ flowchart LR
 
 `WeaponKind` compte 29 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
 
+- Poutre : le tir lance une boule (`Load::Girder`) qui vole jusqu'à la cible sans collision ni vent puis déploie la barre depuis son centre en 8 tics, autour des unités, caisses et engins présents.
 - Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
 - Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.
 - Armes à cible à la manette : le stick déplace le réticule, Croix pose la cible (puis charge le missile), la croix directionnelle garde marche et visée.
@@ -378,13 +382,14 @@ sequenceDiagram
     C->>H: Hello (version, nom, apparence)
     H->>C: Welcome ou Reject, LobbyState, MatchStart
     loop toutes les 45 ms
-        C->>H: Report (accusé, battements, somme)
+        C->>H: Report (accusé, battements, votes, sceaux)
         H->>C: Report
     end
     H->>C: Resync si écart
 ```
 
-- `PROTOCOL_VERSION` vaut 16 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
+- `PROTOCOL_VERSION` vaut 18 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
+- Signalisation `sf-signal` : `--max-per-address` borne les connexions par adresse (64 par défaut, 0 pour désactiver, nécessaire derrière un proxy inverse qui masque les adresses).
 - Deux canaux : fiable (id 0, fragments de 16 000 octets, LZ4) pour salon et réparations ; rapide (id 1, sans ordre) pour le journal.
 - L'hôte reprend l'écriture si celui qui écrit est muet 2 s ou en retard de 900 ticks, et ne la rend pas avant 10 s ; un client sans nouvelle de l'hôte 15 s quitte.
 - Pair muet 900 ms : un seul petit message toutes les 150 ms, car SCTP réduit la fenêtre à un paquet et bloquerait la reprise jusqu'à 15 s.
@@ -395,6 +400,27 @@ sequenceDiagram
 - `LinkProfile` (`crates/sf-net/src/conditions.rs`) décrit latence, gigue, pertes par rafales, désordre, doublons et débit ; tirage par graine, rejouable.
 - Réseau en mémoire (`memory.rs`, `sctp.rs`) : temps virtuel et modèle de SCTP ; une perte retient la voie fiable, la voie rapide partage sa fenêtre.
 - Relais UDP (`rtc/relay.rs`, feature `relay`) : vraies piles WebRTC sur la boucle locale, pour vérifier le modèle ; `cargo xtask net-stress [--real]` joue huit profils (`local`, `bon`, `moyen`, `mauvais`, `un-lent`, `rafales`, `coupure`, `arrivee` : `crates/sf-session/src/stress.rs`).
+
+### Confiance et triche
+
+L'hôte est le seul relais : un joueur modifié peut noyer ou mal former, un hôte modifié peut aussi inventer des coups ou dire deux choses différentes. Trois couches répondent : bornes, garde de débit, confiance signée (`identity.rs`, `chain.rs`, `journal.rs`, `council.rs`, `guard.rs`).
+
+- Bornes : réglages, salon, départ, carte compressée et `Resync` sont refusés hors limites ; `decompress_within` refuse la taille annoncée avant d'allouer.
+- Garde de l'hôte, un par pair, avant décodage : 600 messages puis 150 par seconde, 4 Mo puis 512 Ko par seconde, discussion 5 puis 1 par seconde. Fautes en points (mal formé 10, inattendu 5, débit 1, faux 50), 2 oubliés par seconde, exclusion à 100 ; un pair sans `Hello` valable est coupé après 10 s.
+- Garde du client sur l'hôte : seaux quatre fois plus grands, discussion de sept joueurs relayés (35 puis 7 par seconde). Une absence (onglet en arrière-plan) est créditée.
+- Identité : une clé ed25519 tirée pour chaque session ; un `Hello` dont la clé est prise ou invalide est refusé, et sans aléa du système la partie en ligne échoue.
+- Sceau : l'auteur de battements signe l'empreinte enchaînée du journal jusqu'au dernier. L'hôte n'écrit rien sans ce sceau, un client ne joue que ce qui est prouvé. Sceau faux, ou rien de prouvé pendant 300 ticks : la partie du client s'arrête.
+- Vote : chaque pair signe la somme de l'état toutes les 60 ticks, à une position du journal, avec l'écho du dernier vote de l'hôte. Deux sommes de l'hôte pour une position, une majorité des présents contre lui ou un troisième désaccord arrêtent la partie ; un désaccord isolé se répare par `Resync`.
+- Code de table : six caractères tirés des réglages, de la graine, de la carte et des clés, affichés au menu de pause. Des joueurs qui lisent des codes différents ne sont pas à la même table.
+
+Ce qui n'est pas couvert :
+
+- l'hôte choisit la graine et connaît donc le vent à venir ;
+- l'hôte peut retenir des messages, des votes ou exclure un joueur ; s'il n'envoie plus que des signes de vie vides, la partie du client se fige sans alerte ;
+- les clés ne prouvent pas qui est derrière : l'hôte peut occuper des sièges avec les siennes, qui pèsent dans la majorité, et seule la comparaison des codes révèle un échange de clés ;
+- à deux joueurs il n'y a pas de majorité : un désaccord répété arrête la partie sans désigner de coupable ;
+- un joueur parti pendant la construction reste compté parmi les présents, la majorité est plus dure à atteindre ;
+- un robot de visée reste indétectable, il n'envoie que des commandes permises.
 
 ## Jeu à proximité (Bluetooth)
 
@@ -422,6 +448,8 @@ flowchart LR
 - Ombre des grottes (`shade.rs`, `ShadeField`) : opacité en `SHADE_LEVELS` paliers selon la distance au ciel ouvert, un mur plein arrête la propagation.
 - Un changement repeint son rectangle élargi de `SHADE_FADE` (`with_shade_reach`) ; le résultat égale un repeint complet (`partial_repaints_match_a_full_paint`).
 - Web et mobile : `sharp_shader.rs` remplace le shader `mediump` de raylib par un `highp` (texel exact) ; finir un mode shader par `apply()`.
+- Nuages fendus (`cloud.rs`) : les sillages des tirs et des avions changent un nuage en cellules d'un pixel (`Split`) poussées de part et d'autre, qui se referment puis redeviennent un sprite ; purement visuel.
+- Feuillage (`foliage.rs`) : les suites de cellules `Leaves` sont redessinées décalées d'une cellule selon le vent et perdent des feuilles selon la saison ; la simulation n'en lit rien.
 
 ## Langues
 

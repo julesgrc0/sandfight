@@ -1,4 +1,5 @@
 use super::*;
+use crate::aim_guide::RING_ALPHA;
 use crate::chat_table::table;
 
 pub struct BubbleFace<'a> {
@@ -7,13 +8,30 @@ pub struct BubbleFace<'a> {
     pub alpha: f32,
 }
 
+pub(super) fn draw_girder_ring(
+    d: &mut impl RaylibDraw,
+    center: IVec2,
+    zoom: f32,
+    to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+) {
+    let dot = zoom.round().max(1.0) as i32;
+    let tint = color(Rgba {
+        a: RING_ALPHA,
+        ..theme().text
+    });
+    for cell in ring_cells(center) {
+        let at = to_screen((cell.x, cell.y));
+        d.draw_rectangle(at.0, at.1, dot, dot, tint);
+    }
+}
+
 pub(super) fn draw_wall_preview(
     d: &mut impl RaylibDraw,
-    cells: &[IVec2],
+    preview: &WallPreview,
     frame: &WorldFrame,
     to_screen: &impl Fn((i32, i32)) -> (i32, i32),
 ) {
-    for strip in wall_strips(cells, frame.game.world().seed(), frame.palette) {
+    for strip in preview_strips(preview, frame.game.world().seed(), frame.palette) {
         let from = to_screen((strip.at.x, strip.at.y));
         let to = to_screen((strip.at.x + strip.length, strip.at.y + 1));
         d.draw_rectangle(
@@ -291,8 +309,8 @@ impl BattleView {
         zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
-        let side = zoom.round().max(1.0) as i32;
         for grain in particles.grains() {
+            let side = (zoom * f32::from(grain.size)).round().max(1.0) as i32;
             let at = to_screen((grain.x.floor() as i32, grain.y.floor() as i32));
             d.draw_rectangle(
                 at.0,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::aim_guide::girder_ring;
 use crate::reactions_view::BubbleSpec;
 use crate::time_shader::TimeLook;
 
@@ -38,7 +39,8 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
     let guide = run
         .aim_guide
         .refresh(game, game.settings().aim_guide, local_turn);
-    let wall_preview = run.wall_preview.refresh(game, local_turn);
+    let hovered = run.controls.hovered();
+    let wall_preview = run.wall_preview.refresh(game, local_turn, hovered);
     let future = time_look(game.time_split());
     let pass = WorldPass {
         sky,
@@ -60,6 +62,7 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
             seconds: run.clock,
             guide,
             wall_preview,
+            girder_ring: girder_ring(game, local_turn),
             reticle: run.controls.reticle(),
             palette: run.grid.palette(),
             marks: &run.power_marks,

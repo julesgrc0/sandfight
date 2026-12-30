@@ -400,7 +400,7 @@ fn any_position() -> impl Strategy<Value = u64> {
     prop_oneof![0..=2000u64, any::<u64>(), Just(u64::MAX)]
 }
 
-fn any_report() -> impl Strategy<Value = Report> {
+fn any_report() -> impl Strategy<Value = (Report, Option<(u64, u64)>)> {
     let epoch = prop_oneof![0..=3u32, any::<u32>()];
     let runs = prop::collection::vec(
         (any::<u8>(), any_beat()).prop_map(|(count, beat)| Run { count, beat }),
@@ -408,12 +408,16 @@ fn any_report() -> impl Strategy<Value = Report> {
     );
     let check = prop::option::of((any::<u64>(), any::<u64>()));
     (epoch, any_position(), any_position(), runs, check).prop_map(
-        |(epoch, first, played, runs, check)| Report {
-            epoch,
-            first,
-            played,
-            runs,
-            check,
+        |(epoch, first, played, runs, check)| {
+            let report = Report {
+                epoch,
+                first,
+                played,
+                runs,
+                votes: Vec::new(),
+                seals: Vec::new(),
+            };
+            (report, check)
         },
     )
 }
@@ -428,7 +432,11 @@ proptest! {
         let settings = settings(3);
         let mut rig = Rig::new(settings.clone());
         let mut raw = rig.start_match_with_raw(1, &settings);
-        for mut report in reports {
+        for (mut report, claim) in reports {
+            report.votes = claim
+                .into_iter()
+                .map(|(at, checksum)| raw.vote(at, checksum))
+                .collect();
             while encode(&Message::Report(report.clone())).len() > DATAGRAM_ROOM {
                 report.runs.pop();
             }

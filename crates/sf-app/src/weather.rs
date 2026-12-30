@@ -15,10 +15,10 @@ const WRAP_MARGIN: f32 = 4.0;
 const SWAY_SPEED: f32 = 1.3;
 const SPEED_JITTER: u32 = 8;
 
-const SNOW: [u32; 2] = [0xfffaf0, 0xdce8f4];
-const LEAVES: [u32; 4] = [0xe88030, 0xd0502a, 0xf0b040, 0xa84020];
+pub(crate) const SNOW: [u32; 2] = [0xfffaf0, 0xdce8f4];
+pub(crate) const LEAVES: [u32; 4] = [0xe88030, 0xd0502a, 0xf0b040, 0xa84020];
 const DARK_LEAVES: [u32; 3] = [0xff8a1f, 0x7a3a2a, 0x4a4a52];
-const PETALS: [u32; 3] = [0xffa0d0, 0xfffaf0, 0xffc8e0];
+pub(crate) const PETALS: [u32; 3] = [0xffa0d0, 0xfffaf0, 0xffc8e0];
 const HEARTS: [u32; 2] = [0xe0381f, 0xffa0d0];
 const FIREFLIES: [u32; 2] = [0xffe066, 0xd8ff7a];
 

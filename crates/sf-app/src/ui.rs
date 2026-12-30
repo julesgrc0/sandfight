@@ -13,7 +13,7 @@ use crate::layout::{
 use crate::list_scroll::thumb_rect;
 use crate::menu_plan::{
     Item, MenuMetrics, MenuPlan, card_within, client_items, join_code_row, join_items, named_items,
-    result_items, titled_items,
+    noted_items, result_items, titled_items,
 };
 use crate::nav::{Dir, NavInput, NavState, ScrollWindow, Zone};
 use crate::online::{CONNECT_HINT_TEXT, NEARBY_HINT_TEXT};
@@ -1121,7 +1121,22 @@ impl UiResources {
         title: (&str, Rgba),
         items: &[MenuButton],
     ) -> Option<usize> {
-        self.draw_headed(d, screen, scale, (title.0, title.1, None), None, items)
+        let heading = (title.0, title.1, None);
+        self.draw_headed(d, screen, scale, heading, Subtitle::Nothing, items)
+            .0
+    }
+
+    pub fn draw_noted_menu(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        title: &str,
+        note: &str,
+        items: &[MenuButton],
+    ) -> Option<usize> {
+        let heading = (title, theme().accent, None);
+        self.draw_headed(d, screen, scale, heading, Subtitle::Note(note), items)
             .0
     }
 
@@ -1135,7 +1150,8 @@ impl UiResources {
         items: &[MenuButton],
     ) -> (Option<usize>, ViewRect) {
         let heading = (title.0, theme().accent, Some(title.1));
-        self.draw_headed(d, screen, scale, heading, Some(name), items)
+        let name = Subtitle::Name(name.0, name.1);
+        self.draw_headed(d, screen, scale, heading, name, items)
     }
 
     fn draw_headed(
@@ -1144,15 +1160,15 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         title: (&str, Rgba, Option<Icon>),
-        name: Option<(&mut String, TextEntry)>,
+        subtitle: Subtitle,
         items: &[MenuButton],
     ) -> (Option<usize>, ViewRect) {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let rows = if name.is_some() {
-            named_items(items.len())
-        } else {
-            titled_items(items.len())
+        let rows = match subtitle {
+            Subtitle::Nothing => titled_items(items.len()),
+            Subtitle::Note(_) => noted_items(items.len()),
+            Subtitle::Name(..) => named_items(items.len()),
         };
         let mut plan = self.menu_plan(screen, &metrics, &rows);
         let rise = self.begin_row(d, 0, scale);
@@ -1172,11 +1188,18 @@ impl UiResources {
             self.draw_glyph(d, &mark, icon, title.1, scale * 2);
         }
         let mut field = ViewRect::default();
-        if let Some((text, mut entry)) = name {
-            let label = plan.take().cell(&metrics, 1, 0, 1);
-            self.draw_centered(d, tr("Votre nom"), &label, scale, theme().text_dim);
-            field = plan.take().cell(&metrics, 1, 0, 1);
-            self.text_field(d, &field, text, 0, &mut entry, scale);
+        match subtitle {
+            Subtitle::Nothing => {}
+            Subtitle::Note(note) => {
+                let label = plan.take().cell(&metrics, 1, 0, 1);
+                self.draw_centered(d, note, &label, scale, theme().text);
+            }
+            Subtitle::Name(text, mut entry) => {
+                let label = plan.take().cell(&metrics, 1, 0, 1);
+                self.draw_centered(d, tr("Votre nom"), &label, scale, theme().text_dim);
+                field = plan.take().cell(&metrics, 1, 0, 1);
+                self.text_field(d, &field, text, 0, &mut entry, scale);
+            }
         }
         let mut clicked = None;
         for (index, button) in items.iter().enumerate() {
@@ -1199,6 +1222,12 @@ impl UiResources {
     ) -> Option<usize> {
         self.draw_buttons(d, screen, scale, MENU_TITLE, items)
     }
+}
+
+enum Subtitle<'a, 'b> {
+    Nothing,
+    Note(&'a str),
+    Name(&'a mut String, TextEntry<'b>),
 }
 
 pub struct MenuButton<'a> {

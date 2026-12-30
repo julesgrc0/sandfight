@@ -202,6 +202,9 @@ Tambah
 Aléatoire
 Acak
 
+Aléa indisponible : partie impossible
+Acak gagal: tidak bisa daring
+
 Alt droit
 Alt kanan
 
@@ -535,6 +538,12 @@ Koktail lava
 Code ou lien
 Kode atau tautan
 
+Code de table : {0}
+Kode meja: {0}
+
+Désaccord répété avec l'hôte
+Sering beda dengan host
+
 Colis piégé
 Paket jebakan
 
@@ -570,6 +579,9 @@ Koneksi lambat: mendekatlah
 
 Connexion lente : vérifiez le code
 Koneksi lambat: cek kodenya
+
+Connexion refusée : identité invalide
+Ditolak: identitas tidak sah
 
 connexion perdue
 koneksi terputus
@@ -1152,6 +1164,9 @@ Corong
 
 L'hôte a quitté la partie
 Host keluar dari laga
+
+Hôte non fiable : partie arrêtée
+Host tak tepercaya: stop
 
 La brèche
 Celah
