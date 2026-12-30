@@ -20,8 +20,9 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             | WeaponKind::AtomicBomb
             | WeaponKind::XRay
             | WeaponKind::Clone
+            | WeaponKind::Sheep
             | WeaponKind::Bubble => None,
-            WeaponKind::Rocket => Some(Sfx::RocketLaunch),
+            WeaponKind::Rocket | WeaponKind::HomingMissile => Some(Sfx::RocketLaunch),
             WeaponKind::Bat => Some(Sfx::BatSwing),
             WeaponKind::MachineGun => Some(Sfx::MachineGun),
             WeaponKind::Girder => Some(Sfx::Girder),
@@ -45,6 +46,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
         GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
         GameEvent::CloneSpawned { .. } => Some(Sfx::CloneStep),
+        GameEvent::SheepReleased { .. } => Some(Sfx::Sheep),
         GameEvent::AtomicImpact { .. } => Some(Sfx::AtomicBlast),
         GameEvent::Fragmented { .. } => Some(Sfx::FragBurst),
         GameEvent::Blessing { .. } => Some(Sfx::Blessing),
@@ -371,6 +373,9 @@ mod tests {
             (fired(WeaponKind::XRay), None),
             (GameEvent::CloneSpawned { unit: 0 }, Some(Sfx::CloneStep)),
             (fired(WeaponKind::Clone), None),
+            (GameEvent::SheepReleased { unit: 0 }, Some(Sfx::Sheep)),
+            (fired(WeaponKind::Sheep), None),
+            (fired(WeaponKind::HomingMissile), Some(Sfx::RocketLaunch)),
             (
                 GameEvent::AtomicImpact { x: 0, y: 0 },
                 Some(Sfx::AtomicBlast),

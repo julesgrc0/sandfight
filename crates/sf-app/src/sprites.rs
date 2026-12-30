@@ -2,7 +2,7 @@ use crate::reactions::Mood;
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
 use sf_game::tuning::TICKS_PER_SECOND;
-use sf_game::{CrateKind, Facing, Load, Motion, Unit, WeaponKind};
+use sf_game::{Aiming, CrateKind, Facing, Game, Load, Motion, Phase, Projectile, Unit, WeaponKind};
 
 pub const ANIMATION_TICKS: u64 = 8;
 pub const HURT_TICKS: u64 = 6;
@@ -120,6 +120,8 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::BlessedGrenade => SpriteId::CardBlessedGrenade,
         WeaponKind::Banana => SpriteId::CardBanana,
         WeaponKind::Napalm => SpriteId::CardNapalm,
+        WeaponKind::Sheep => SpriteId::CardSheep,
+        WeaponKind::HomingMissile => SpriteId::CardHomingMissile,
     }
 }
 
@@ -152,6 +154,8 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::BlessedGrenade => SpriteId::HeldBlessedGrenade,
         WeaponKind::Banana => SpriteId::HeldBanana,
         WeaponKind::Napalm => SpriteId::HeldNapalm,
+        WeaponKind::Sheep => SpriteId::HeldSheep,
+        WeaponKind::HomingMissile => SpriteId::HeldHomingMissile,
     }
 }
 
@@ -184,6 +188,8 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::BlessedGrenade => SpriteId::WeaponBlessedGrenade,
         WeaponKind::Banana => SpriteId::WeaponBanana,
         WeaponKind::Napalm => SpriteId::WeaponNapalm,
+        WeaponKind::Sheep => SpriteId::WeaponSheep,
+        WeaponKind::HomingMissile => SpriteId::WeaponHomingMissile,
     }
 }
 
@@ -203,8 +209,15 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         WeaponKind::BlessedGrenade => SpriteId::ProjBlessedGrenade,
         WeaponKind::Banana => SpriteId::ProjBanana,
         WeaponKind::Napalm => SpriteId::ProjNapalm,
+        WeaponKind::Sheep => SpriteId::ProjSheep,
+        WeaponKind::HomingMissile => SpriteId::ProjHomingMissile,
         other => weapon_sprite(other),
     }
+}
+
+pub fn mirrors_to_the_left(projectile: &Projectile) -> bool {
+    (projectile.load == Load::Shell || projectile.weapon == WeaponKind::HomingMissile)
+        && projectile.vel.x.signum() < 0
 }
 
 pub fn crate_sprite(kind: CrateKind) -> SpriteId {
@@ -225,6 +238,23 @@ pub fn crosshair_cell(unit: &Unit) -> IVec2 {
     IVec2 {
         x: center.x + offset.x.floor(),
         y: center.y + offset.y.floor(),
+    }
+}
+
+pub fn crosshair_cells(game: &Game) -> [Option<IVec2>; 2] {
+    let flying = game.projectiles().iter().find_map(|shot| shot.homing);
+    let Some(unit) = game
+        .active_unit()
+        .filter(|&id| game.phase() == Phase::Action && game.vehicle_of(id).is_none())
+        .and_then(|id| game.units().get(usize::from(id)))
+    else {
+        return [flying, None];
+    };
+    match game.selected_weapon().spec().aiming {
+        Aiming::None | Aiming::Power => [flying, None],
+        Aiming::Target => [game.target(), None],
+        Aiming::TargetAndPower => [game.target(), Some(crosshair_cell(unit))],
+        Aiming::Angle | Aiming::AngleAndPower => [Some(crosshair_cell(unit)), None],
     }
 }
 
@@ -541,6 +571,11 @@ mod tests {
             .map(|kind| card_sprite(*kind))
             .collect();
         assert_eq!(distinct.len(), WeaponKind::COUNT);
+        assert_eq!(
+            projectile_sprite(WeaponKind::HomingMissile, Load::Weapon),
+            SpriteId::ProjHomingMissile
+        );
+        assert_eq!(card_sprite(WeaponKind::Sheep), SpriteId::CardSheep);
         assert_eq!(
             projectile_sprite(WeaponKind::AtomicBomb, Load::Weapon),
             SpriteId::ProjAtomic

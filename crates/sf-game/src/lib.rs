@@ -79,6 +79,6 @@ pub use unit::{
     Facing, Motion, Unit, UnitControl, UnitStep, escape_direction, step_unit, step_unit_within,
 };
 pub use vehicle::{Vehicle, VehicleKind, VehicleMotion};
-pub use walker::{Walker, clone_ticks};
+pub use walker::{Walker, WalkerKind, clone_ticks};
 pub use weapon::{Aiming, Behavior, WeaponCategory, WeaponKind, WeaponSpec};
 pub use zones::{BuildCanvas, ZoneData, assemble_world, zone_rect};

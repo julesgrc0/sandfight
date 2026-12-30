@@ -245,6 +245,15 @@ impl BattleView {
             scale,
             colors.text_dim,
         );
+        if asks_for_target(game) {
+            ui.draw_text(
+                d,
+                "Choisir une cible",
+                (text_x, card.y + 2 * ui.text_size(scale)),
+                scale,
+                colors.accent,
+            );
+        }
         if game.charging() && weapon.spec().aiming.charges() {
             let percent = StackText::<32>::of(format_args!(
                 "Puissance : {} %",

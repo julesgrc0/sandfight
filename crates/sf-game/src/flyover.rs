@@ -289,6 +289,7 @@ impl Game {
             age: 0,
             fuse: None,
             load: Load::Weapon,
+            homing: None,
         });
     }
 
@@ -337,6 +338,7 @@ impl Game {
                     age: 0,
                     fuse: None,
                     load: Load::Weapon,
+                    homing: None,
                 });
             }
         }

@@ -78,6 +78,9 @@ pub enum GameEvent {
     CloneSpawned {
         unit: u8,
     },
+    SheepReleased {
+        unit: u8,
+    },
     RopeHooked {
         unit: u8,
         at: IVec2,

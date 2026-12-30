@@ -9,7 +9,7 @@ use crate::tuning::{
     POWER_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, cargo_top,
 };
 use crate::unit::{Facing, Unit};
-use crate::walker::{clone_of, clone_ticks};
+use crate::walker::{WalkerKind, clone_ticks, walker_of};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, IVec2};
 
@@ -222,7 +222,7 @@ impl Planner<'_> {
     pub(crate) fn clone_path(&mut self, facing: Facing, ticks: u32) -> Vec<IVec2> {
         let mut shooter = self.shooter.clone();
         shooter.facing = facing;
-        let mut walker = clone_of(&shooter, self.env.unit_hp, ticks);
+        let mut walker = walker_of(&shooter, self.env.unit_hp, WalkerKind::Clone, ticks);
         let mut path = Vec::new();
         loop {
             self.simulated_ticks += 1;

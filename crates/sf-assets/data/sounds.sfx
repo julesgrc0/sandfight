@@ -450,3 +450,13 @@ sustain_s 0.15
 decay_s 0.4
 punch 0.4
 lowpass_hz 1800
+
+sound sheep
+freq_hz 430
+slide -0.3
+vibrato_depth 0.08
+vibrato_hz 14
+sustain_s 0.18
+decay_s 0.16
+lowpass_hz 1800
+volume 0.4

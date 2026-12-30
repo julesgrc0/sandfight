@@ -257,6 +257,7 @@ mod tests {
             age: 2,
             fuse: None,
             load: Load::Shard,
+            homing: None,
         }
     }
 

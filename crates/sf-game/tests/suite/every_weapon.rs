@@ -1,8 +1,8 @@
 use sf_core::{IVec2, Rng};
 use sf_game::tuning::UNIT_HEIGHT;
 use sf_game::{
-    Aiming, Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Phase,
-    TerrainMode, TickInput, TimeStage, Unit, WeaponKind, mapgen,
+    Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Phase, TerrainMode,
+    TickInput, TimeStage, Unit, WeaponKind, mapgen,
 };
 
 const SEEDS: [u64; 3] = [1, 9, 40];
@@ -243,7 +243,7 @@ impl<'a, F: FnMut(&Game, &TickInput, &[GameEvent])> Play<'a, F> {
         };
         self.face(toward);
         self.aim();
-        if spec.aiming == Aiming::Target {
+        if spec.aiming.needs_target() {
             let above = active(self.game).center();
             let target = match self.game.selected_weapon() {
                 WeaponKind::Teleporter => IVec2 {

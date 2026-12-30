@@ -184,6 +184,7 @@ fn new_sounds_stay_short() {
         (Sfx::Girder, 0.4),
         (Sfx::Blessing, 1.0),
         (Sfx::Napalm, 0.7),
+        (Sfx::Sheep, 0.4),
     ];
     for (sfx, limit) in limits {
         let seconds = duration_s(&sfx.params());

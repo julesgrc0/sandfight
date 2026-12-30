@@ -319,3 +319,27 @@ sprite weapon_napalm 12 12 1
 ..kzlllltk..
 ..kzlllltk..
 ...kkkkkk...
+
+sprite weapon_sheep 16 12 1
+................
+...kkkk.kk......
+..kwwwwkwwkkkk..
+.kwwwwwwwwkjjjk.
+.kwwwwwwwwkjwjk.
+.kBwwwwwwwkjjjk.
+.kBBwwwwwwwkkk..
+..kBBBBBBBk.....
+...kkkkkkk......
+...kj..kj.......
+...kj..kj.......
+...kk..kk.......
+
+sprite weapon_homing_missile 18 8 1
+.kkk.........kkkk.
+kmnokkkkkkkkkmnnok
+kmnokwuuwllklmnjok
+kmnokuuuulllrmnjok
+kmnokuuuullrrmnjok
+kmnoknnnnrrknmnjok
+kmnokkkkkkkkkmnnok
+.kkk.........kkkk.

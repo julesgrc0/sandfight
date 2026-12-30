@@ -685,7 +685,10 @@ pub(crate) fn draw_symbol(
 
 fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
     match control {
-        PadControl::Square if hatch.is_some() => hatch.map(Hatch::label),
+        PadControl::Square if hatch.is_some_and(|hatch| hatch != Hatch::Detonate) => {
+            hatch.map(Hatch::label)
+        }
+        PadControl::Cross if hatch == Some(Hatch::Detonate) => Some("Exploser"),
         PadControl::Cross => Some("Tir"),
         PadControl::Circle => Some("Saut"),
         PadControl::Square => Some("Salto"),
@@ -695,9 +698,13 @@ fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str
 }
 
 fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
-    (control == PadControl::Square)
-        .then(|| hatch.map(Hatch::label))
-        .flatten()
+    hatch
+        .filter(|hatch| match control {
+            PadControl::Square => *hatch != Hatch::Detonate,
+            PadControl::Cross => *hatch == Hatch::Detonate,
+            _ => false,
+        })
+        .and_then(|_| face_legend(control, hatch))
 }
 
 fn body_radius(radius: f32) -> f32 {

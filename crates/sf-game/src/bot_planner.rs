@@ -1483,6 +1483,7 @@ impl Planner<'_> {
                 age: 0,
                 fuse: None,
                 load: Load::Weapon,
+                homing: None,
             };
             if let Some(at) = self.land(falling) {
                 blasts.push(Blast::of(WeaponKind::Airstrike, at));

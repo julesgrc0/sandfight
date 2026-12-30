@@ -31,6 +31,8 @@ pub enum WeaponKind {
     BlessedGrenade,
     Banana,
     Napalm,
+    Sheep,
+    HomingMissile,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -64,7 +66,13 @@ impl WeaponCategory {
     pub fn weapons(self) -> &'static [WeaponKind] {
         use WeaponKind as W;
         match self {
-            WeaponCategory::Shots => &[W::Rocket, W::Rifle, W::MachineGun, W::XRay],
+            WeaponCategory::Shots => &[
+                W::Rocket,
+                W::Rifle,
+                W::MachineGun,
+                W::HomingMissile,
+                W::XRay,
+            ],
             WeaponCategory::Explosives => &[
                 W::Grenade,
                 W::FragGrenade,
@@ -81,9 +89,14 @@ impl WeaponCategory {
                 W::RockWall,
                 W::Girder,
             ],
-            WeaponCategory::Support => {
-                &[W::Airstrike, W::Napalm, W::AtomicBomb, W::Clone, W::Bubble]
-            }
+            WeaponCategory::Support => &[
+                W::Airstrike,
+                W::Napalm,
+                W::AtomicBomb,
+                W::Sheep,
+                W::Clone,
+                W::Bubble,
+            ],
             WeaponCategory::Tools => &[
                 W::Fist,
                 W::Bat,
@@ -119,6 +132,8 @@ pub enum Behavior {
     Burst,
     Girder,
     Napalm,
+    Sheep,
+    Homing,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -127,12 +142,20 @@ pub enum Aiming {
     Angle,
     AngleAndPower,
     Target,
+    TargetAndPower,
     Power,
 }
 
 impl Aiming {
     pub fn charges(self) -> bool {
-        matches!(self, Aiming::AngleAndPower | Aiming::Power)
+        matches!(
+            self,
+            Aiming::AngleAndPower | Aiming::TargetAndPower | Aiming::Power
+        )
+    }
+
+    pub fn needs_target(self) -> bool {
+        matches!(self, Aiming::Target | Aiming::TargetAndPower)
     }
 }
 
@@ -415,11 +438,29 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (6, 10, Fx::HALF),
         true,
     ),
+    spec(
+        "Mouton explosif",
+        Aiming::None,
+        false,
+        1,
+        1,
+        (14, 60, Fx::from_int(3)),
+        false,
+    ),
+    spec(
+        "Missile guidé",
+        Aiming::TargetAndPower,
+        false,
+        1,
+        1,
+        (10, 45, Fx::from_ratio(5, 2)),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 27;
-    pub const ALL: [WeaponKind; 27] = [
+    pub const COUNT: usize = 29;
+    pub const ALL: [WeaponKind; 29] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -447,6 +488,8 @@ impl WeaponKind {
         WeaponKind::BlessedGrenade,
         WeaponKind::Banana,
         WeaponKind::Napalm,
+        WeaponKind::Sheep,
+        WeaponKind::HomingMissile,
     ];
 
     pub fn index(self) -> usize {
@@ -459,9 +502,11 @@ impl WeaponKind {
 
     pub fn category(self) -> WeaponCategory {
         match self {
-            WeaponKind::Rocket | WeaponKind::Rifle | WeaponKind::MachineGun | WeaponKind::XRay => {
-                WeaponCategory::Shots
-            }
+            WeaponKind::Rocket
+            | WeaponKind::Rifle
+            | WeaponKind::MachineGun
+            | WeaponKind::HomingMissile
+            | WeaponKind::XRay => WeaponCategory::Shots,
             WeaponKind::Grenade
             | WeaponKind::FragGrenade
             | WeaponKind::Dynamite
@@ -477,6 +522,7 @@ impl WeaponKind {
             WeaponKind::Airstrike
             | WeaponKind::Napalm
             | WeaponKind::AtomicBomb
+            | WeaponKind::Sheep
             | WeaponKind::Clone
             | WeaponKind::Bubble => WeaponCategory::Support,
             WeaponKind::Fist
@@ -520,6 +566,8 @@ impl WeaponKind {
             WeaponKind::Girder => Behavior::Girder,
             WeaponKind::BlessedGrenade | WeaponKind::Banana => Behavior::Bouncing,
             WeaponKind::Napalm => Behavior::Napalm,
+            WeaponKind::Sheep => Behavior::Sheep,
+            WeaponKind::HomingMissile => Behavior::Homing,
         }
     }
 }

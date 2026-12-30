@@ -208,17 +208,20 @@ impl BattleView {
             let rect = body.rect();
             liquid_rows_into(game.world(), rect, rows);
             let buoy = buoy_row(body, rows);
-            let id = unit_sprite(&UnitPose {
-                alive: body.alive,
-                motion: body.motion,
-                rising: body.vel.y.signum() < 0,
-                moving: true,
-                aiming: false,
-                hurt: false,
-                in_water: surroundings(game.world(), rect).in_water,
-                floating: buoy.is_some(),
-                mood: None,
-            });
+            let id = match walker.kind {
+                WalkerKind::Sheep => SpriteId::ProjSheep,
+                WalkerKind::Clone => unit_sprite(&UnitPose {
+                    alive: body.alive,
+                    motion: body.motion,
+                    rising: body.vel.y.signum() < 0,
+                    moving: true,
+                    aiming: false,
+                    hurt: false,
+                    in_water: surroundings(game.world(), rect).in_water,
+                    floating: buoy.is_some(),
+                    mood: None,
+                }),
+            };
             let (width, height) = self.sprite_size(id);
             let ahead = frame.blend.map_or((0, 0), |blend| {
                 pixel_offset(blend.motion.walker_lead(index, body, blend.alpha), zoom)
@@ -237,11 +240,16 @@ impl BattleView {
                 zoom,
                 mirrored: body.facing == Facing::Left,
             };
-            let look = UnitLook {
-                tint: color(CLONE_TINT),
-                veil: &[],
-            };
-            self.draw_unit(d, id, body.player, &placement, &look);
+            match walker.kind {
+                WalkerKind::Sheep => self.draw_sprite(d, id, &placement),
+                WalkerKind::Clone => {
+                    let look = UnitLook {
+                        tint: color(CLONE_TINT),
+                        veil: &[],
+                    };
+                    self.draw_unit(d, id, body.player, &placement, &look);
+                }
+            }
             let label = StackText::<12>::of(format_args!(
                 "{}",
                 walker.ticks_left.div_ceil(CLONE_TICKS_PER_SECOND)

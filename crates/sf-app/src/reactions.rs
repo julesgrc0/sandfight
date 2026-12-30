@@ -203,7 +203,9 @@ pub fn judged(weapon: WeaponKind) -> bool {
         | WeaponKind::MachineGun
         | WeaponKind::BlessedGrenade
         | WeaponKind::Banana
-        | WeaponKind::Napalm => true,
+        | WeaponKind::Napalm
+        | WeaponKind::Sheep
+        | WeaponKind::HomingMissile => true,
         WeaponKind::Drill
         | WeaponKind::SandBomb
         | WeaponKind::WaterBomb

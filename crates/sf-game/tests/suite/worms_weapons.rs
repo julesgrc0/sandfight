@@ -1,9 +1,10 @@
-use crate::support::{calm_settings, fill, flat_map, held, idle, to_phase};
-use sf_core::{Fx, IRect, IVec2};
+use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
+use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_game::{
     Behavior, Bot, BotLevel, Buttons, Command, CrateKind, CrateRate, DevCommand, Facing, Game,
-    GameEvent, GameSettings, Landform, Load, Motion, Phase, RESOLVE_MAX_TICKS, TickInput,
-    VehicleKind, WeaponKind, aim_trajectory, wall_preview,
+    GameEvent, GameSettings, Landform, Load, Motion, Phase, Projectile, ProjectileStep,
+    RESOLVE_MAX_TICKS, TickInput, VehicleKind, WalkerKind, WeaponCategory, WeaponKind,
+    aim_trajectory, step_projectile, wall_preview,
 };
 use sf_sim::{Material, World};
 
@@ -656,4 +657,380 @@ fn napalm_needs_the_open_sky() {
     assert!(!cavern.allows(WeaponKind::Napalm));
     assert!(cavern.allows(WeaponKind::Banana));
     assert!(settings().allows(WeaponKind::Napalm));
+}
+
+const PIT_WALL_TOP: i32 = 150;
+const FLOOR_Y: i32 = 200;
+
+#[test]
+fn the_third_worms_weapons_match_the_design() {
+    let rows = [
+        (
+            WeaponKind::Sheep,
+            "Mouton explosif",
+            "None",
+            (14, 60, Fx::from_int(3)),
+            Behavior::Sheep,
+            WeaponCategory::Support,
+        ),
+        (
+            WeaponKind::HomingMissile,
+            "Missile guidé",
+            "TargetAndPower",
+            (10, 45, Fx::from_ratio(5, 2)),
+            Behavior::Homing,
+            WeaponCategory::Shots,
+        ),
+    ];
+    assert_eq!(WeaponKind::COUNT, 29);
+    for (index, (weapon, name, aiming, blast, behavior, category)) in rows.into_iter().enumerate() {
+        let spec = weapon.spec();
+        assert_eq!(weapon.index(), 27 + index);
+        assert_eq!(spec.name_fr, name);
+        assert_eq!(format!("{:?}", spec.aiming), aiming);
+        assert_eq!((spec.shots, spec.default_ammo), (1, 1));
+        assert_eq!((spec.radius, spec.damage, spec.knockback), blast);
+        assert!(!spec.uses_fuse && !spec.wind);
+        assert_eq!(weapon.behavior(), behavior);
+        assert_eq!(weapon.category(), category);
+    }
+    assert!(!WeaponKind::Sheep.spec().aiming.charges());
+    assert!(WeaponKind::HomingMissile.spec().aiming.charges());
+    let shots = WeaponCategory::Shots.weapons();
+    assert_eq!(
+        shots[2..],
+        [
+            WeaponKind::MachineGun,
+            WeaponKind::HomingMissile,
+            WeaponKind::XRay
+        ]
+    );
+    let support = WeaponCategory::Support.weapons();
+    assert_eq!(
+        support[2..5],
+        [WeaponKind::AtomicBomb, WeaponKind::Sheep, WeaponKind::Clone]
+    );
+}
+
+fn released(map: &World) -> Game {
+    let mut game = armed(map, WeaponKind::Sheep);
+    fire(&mut game);
+    assert_eq!(game.walkers().len(), 1);
+    assert_eq!(game.walkers()[0].kind, WalkerKind::Sheep);
+    assert_eq!(game.phase(), Phase::Retreat);
+    game
+}
+
+fn blasts(events: &[GameEvent]) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::Explosion { radius, .. } => Some(radius),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_sheep_explodes_on_the_second_press() {
+    let mut game = released(&flat_map());
+    for _ in 0..40 {
+        game.step(&held(Buttons::FIRE));
+    }
+    assert_eq!(game.walkers().len(), 1);
+    assert_eq!(game.phase(), Phase::Retreat);
+    game.step(&idle());
+    assert_eq!(game.walkers().len(), 1);
+    game.drain_events();
+    game.step(&held(Buttons::FIRE));
+    assert!(game.walkers().is_empty());
+    assert_eq!(blasts(&game.drain_events()), [14]);
+}
+
+#[test]
+fn the_retreating_unit_walks_while_the_sheep_runs() {
+    let mut game = released(&flat_map());
+    let before = game.units()[0].pos.x;
+    for _ in 0..30 {
+        game.step(&held(Buttons::LEFT));
+    }
+    assert!(game.units()[0].pos.x < before);
+    assert_eq!(game.walkers().len(), 1);
+}
+
+#[test]
+fn the_retreat_lasts_while_the_sheep_runs() {
+    let mut game = released(&flat_map());
+    for _ in 0..400 {
+        game.step(&idle());
+    }
+    assert_eq!(game.phase(), Phase::Retreat);
+    assert_eq!(game.walkers().len(), 1);
+    game.step(&held(Buttons::FIRE));
+    assert!(game.walkers().is_empty());
+    game.step(&idle());
+    assert_ne!(game.phase(), Phase::Retreat);
+}
+
+#[test]
+fn an_early_blast_leaves_the_usual_retreat() {
+    let mut game = released(&flat_map());
+    game.step(&idle());
+    game.step(&held(Buttons::FIRE));
+    let left = game.phase_ticks_left();
+    assert!((170..=180).contains(&left), "{left}");
+}
+
+fn ticks_until_gone(game: &mut Game, limit: u32) -> u32 {
+    for tick in 1..=limit {
+        game.step(&idle());
+        if game.walkers().is_empty() {
+            return tick;
+        }
+    }
+    panic!("the sheep never exploded");
+}
+
+#[test]
+fn a_stuck_sheep_still_ends_the_turn() {
+    let mut pit = flat_map();
+    for x in [SHOOTER_X - 8, SHOOTER_X + 12] {
+        fill(
+            &mut pit,
+            IRect::new(x, PIT_WALL_TOP, x + 3, FLOOR_Y - 1),
+            Material::Rock,
+        );
+    }
+    let mut game = released(&pit);
+    assert!((599..=600).contains(&ticks_until_gone(&mut game, 700)));
+    assert!(step_until(&mut game, 1500, |game| game.phase() == Phase::TurnIntro));
+}
+
+#[test]
+fn a_sheep_at_the_edge_of_the_map_still_ends_the_turn() {
+    let map = flat_map();
+    let spawns = [2, FAR_X].map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(settings(), 2, &map, 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    while shooter(&game) != 0 {
+        game.step(&command(Command::SkipTurn));
+        to_phase(&mut game, Phase::Action);
+    }
+    for _ in 0..3 {
+        game.step(&held(Buttons::LEFT));
+    }
+    select(&mut game, WeaponKind::Sheep);
+    fire(&mut game);
+    ticks_until_gone(&mut game, 700);
+    assert!(step_until(&mut game, 1500, |game| game.phase() == Phase::TurnIntro));
+}
+
+#[test]
+fn the_sheep_jumps_over_what_blocks_it() {
+    let mut map = flat_map();
+    fill(
+        &mut map,
+        IRect::new(SHOOTER_X + 20, FLOOR_Y - 7, SHOOTER_X + 23, FLOOR_Y - 1),
+        Material::Rock,
+    );
+    let mut game = released(&map);
+    let passed = (0..300).any(|_| {
+        game.step(&idle());
+        game.walkers()
+            .iter()
+            .any(|walker| walker.body.center().x > SHOOTER_X + 30)
+    });
+    assert!(passed);
+}
+
+#[test]
+fn a_sheep_explodes_in_deep_water_lava_and_acid() {
+    for material in [Material::Water, Material::Lava, Material::Acid] {
+        let mut map = flat_map();
+        let pool = IRect::new(SHOOTER_X + 16, FLOOR_Y, SHOOTER_X + 60, FLOOR_Y + 20);
+        fill(&mut map, pool.expand(2), Material::Bedrock);
+        fill(
+            &mut map,
+            IRect::new(pool.min_x, pool.min_y - 2, pool.max_x, pool.min_y - 1),
+            Material::Empty,
+        );
+        fill(&mut map, pool, material);
+        let mut game = released(&map);
+        assert!(ticks_until_gone(&mut game, 700) < 300, "{material:?}");
+    }
+}
+
+fn missile(vel: FxVec2, target: IVec2) -> Projectile {
+    Projectile {
+        weapon: WeaponKind::HomingMissile,
+        owner: 0,
+        pos: FxVec2::from_ints(1000, 600),
+        vel,
+        age: 0,
+        fuse: None,
+        load: Load::Weapon,
+        homing: Some(target),
+    }
+}
+
+fn open_sky() -> World {
+    World::new(2000, 1400, 11)
+}
+
+fn flown(projectile: &mut Projectile, world: &World, wind: i32, ticks: u32) -> Vec<FxVec2> {
+    (0..ticks)
+        .map(|_| {
+            let step = step_projectile(projectile, world, &[], wind);
+            assert_eq!(step, ProjectileStep::Flying);
+            projectile.vel
+        })
+        .collect()
+}
+
+fn turn_cosine(a: FxVec2, b: FxVec2) -> Fx {
+    a.normalized().dot(b.normalized())
+}
+
+#[test]
+fn the_missile_turns_towards_its_target() {
+    let world = open_sky();
+    let target = IVec2 { x: 600, y: 600 };
+    let mut shot = missile(FxVec2::from_ints(3, 0), target);
+    let free = flown(&mut shot, &world, 0, 30);
+    assert!(free.iter().all(|vel| vel.x == Fx::from_int(3)));
+    assert!(free[29].y > free[0].y);
+    let guided = flown(&mut shot, &world, 0, 60);
+    let four_degrees = Fx::from_ratio(9973, 10000);
+    let mut previous = free[29];
+    for vel in &guided {
+        assert!((vel.length() - Fx::from_int(4)).abs() < Fx::from_ratio(1, 50));
+        assert!(turn_cosine(previous, *vel) >= four_degrees);
+        previous = *vel;
+    }
+    assert!(guided[59].x < Fx::ZERO);
+}
+
+#[test]
+fn the_missile_reaches_a_target_ahead() {
+    let world = open_sky();
+    let target = IVec2 { x: 1200, y: 500 };
+    let mut shot = missile(FxVec2::from_ints(3, -2), target);
+    let mut closest = i32::MAX;
+    for _ in 0..180 {
+        step_projectile(&mut shot, &world, &[], 0);
+        let at = shot.pos.floor();
+        closest = closest.min((at.x - target.x).abs().max((at.y - target.y).abs()));
+    }
+    assert!(closest <= 4, "{closest}");
+}
+
+#[test]
+fn the_missile_stops_seeking() {
+    let world = open_sky();
+    let mut shot = missile(FxVec2::from_ints(1, -1), IVec2 { x: 1100, y: 500 });
+    let seeking = flown(&mut shot, &world, 0, 180);
+    let falling = flown(&mut shot, &world, 0, 3);
+    assert_eq!(falling[0].x, seeking[179].x);
+    assert_eq!(falling[2].x, seeking[179].x);
+    assert!(falling[0].y > seeking[179].y && falling[2].y > falling[0].y);
+}
+
+#[test]
+fn the_wind_only_pushes_the_missile_outside_its_guidance() {
+    let world = open_sky();
+    let target = IVec2 { x: 1600, y: 600 };
+    let mut calm = missile(FxVec2::from_ints(3, -2), target);
+    let mut windy = calm.clone();
+    let still = flown(&mut calm, &world, 0, 30);
+    let pushed = flown(&mut windy, &world, 10, 30);
+    assert!(pushed[29].x > still[29].x);
+    windy.vel = calm.vel;
+    windy.pos = calm.pos;
+    let still = flown(&mut calm, &world, 0, 150);
+    let pushed = flown(&mut windy, &world, 10, 150);
+    assert_eq!(still, pushed);
+    let still = flown(&mut calm, &world, 0, 5);
+    let pushed = flown(&mut windy, &world, 10, 5);
+    assert!(pushed[4].x > still[4].x);
+}
+
+#[test]
+fn a_missile_aimed_behind_or_underground_always_ends() {
+    let targets = [
+        IVec2 { x: 20, y: 180 },
+        IVec2 { x: 260, y: 260 },
+        IVec2 { x: 300, y: 10 },
+    ];
+    for target in targets {
+        let mut game = guided(target);
+        assert!(
+            step_until(&mut game, 1500, |game| game.projectiles().is_empty()),
+            "{target:?}"
+        );
+    }
+}
+
+fn guided(target: IVec2) -> Game {
+    let mut game = armed(&flat_map(), WeaponKind::HomingMissile);
+    game.step(&command(Command::SetTarget(target)));
+    lob(&mut game);
+    game
+}
+
+#[test]
+fn the_missile_keeps_its_target_on_screen() {
+    let target = IVec2 { x: 320, y: 90 };
+    let game = guided(target);
+    assert_eq!(game.target(), Some(target));
+    assert_eq!(game.projectiles()[0].homing, Some(target));
+}
+
+#[test]
+fn the_missile_needs_a_target_before_it_charges() {
+    let mut game = armed(&flat_map(), WeaponKind::HomingMissile);
+    for _ in 0..30 {
+        game.step(&held(Buttons::FIRE));
+        assert!(!game.charging());
+    }
+    game.step(&idle());
+    assert!(game.projectiles().is_empty());
+    assert_eq!(game.ammo(0, WeaponKind::HomingMissile), 1);
+    assert_eq!(game.phase(), Phase::Action);
+    game.step(&command(Command::SetTarget(IVec2 { x: 300, y: 90 })));
+    game.step(&held(Buttons::FIRE));
+    assert!(game.charging());
+}
+
+#[test]
+fn changing_weapon_forgets_the_target() {
+    let mut game = armed(&flat_map(), WeaponKind::HomingMissile);
+    let target = IVec2 { x: 300, y: 90 };
+    game.step(&command(Command::SetTarget(target)));
+    select(&mut game, WeaponKind::HomingMissile);
+    assert_eq!(game.target(), Some(target));
+    select(&mut game, WeaponKind::Rocket);
+    assert_eq!(game.target(), None);
+}
+
+#[test]
+fn the_sheep_and_the_missile_are_saved_on_the_way() {
+    let mut game = released(&flat_map());
+    game.step(&idle());
+    let restored = Game::load(&game.save()).expect("sheep save");
+    assert_eq!(restored.walkers(), game.walkers());
+    assert_eq!(restored.checksum(), game.checksum());
+    let game = guided(IVec2 { x: 320, y: 90 });
+    let restored = Game::load(&game.save()).expect("missile save");
+    assert_eq!(restored.projectiles(), game.projectiles());
+    assert_eq!(restored.checksum(), game.checksum());
+}
+
+#[test]
+fn a_save_from_an_earlier_version_is_refused() {
+    let mut bytes = released(&flat_map()).save();
+    bytes[0] = 12;
+    assert!(matches!(
+        Game::load(&bytes),
+        Err(sf_game::LoadError::BadVersion(12))
+    ));
 }

@@ -6,7 +6,7 @@ use crate::layout::Rect;
 use crate::nav::{Dir, Zone, move_focus};
 use crate::spectator::BarHit;
 use sf_core::IVec2;
-use sf_game::{Aiming, Buttons, Command, Game, Phase, TickInput};
+use sf_game::{Buttons, Command, Game, Phase, TickInput};
 
 const BUTTON_ACTIONS: [(Action, Buttons); 8] = [
     (Action::Left, Buttons::LEFT),
@@ -374,7 +374,7 @@ impl BattleControls {
             }
             return;
         }
-        if game.selected_weapon().spec().aiming == Aiming::Target
+        if game.selected_weapon().spec().aiming.needs_target()
             && let Some(cell) = mouse_cell
         {
             commands.push(Command::SetTarget(cell));
@@ -389,6 +389,7 @@ mod tests {
     use crate::input::Key;
     use crate::test_game::{game_in_action, game_in_time_choice, park_beside_active, press};
     use crate::time_view::choice_buttons;
+    use sf_game::Aiming;
     use sf_game::GameEvent;
     use sf_game::VehicleKind;
     use sf_game::WeaponKind;

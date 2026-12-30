@@ -2,7 +2,8 @@ use crate::layout::{PAD, ROW, Rect};
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
 use sf_assets::Icon;
 use sf_game::{
-    GameSettings, HELICOPTER_ROUNDS, Unit, VehicleKind, WIND_MAX, WeaponCategory, WeaponKind,
+    Aiming, Game, GameSettings, HELICOPTER_ROUNDS, Phase, Unit, VehicleKind, WIND_MAX,
+    WeaponCategory, WeaponKind,
 };
 
 const MENU_COLUMNS: usize = 6;
@@ -312,6 +313,12 @@ fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> Weapo
 
 const TICKS_PER_SECOND: u32 = 60;
 const URGENT_SECONDS: u32 = 5;
+
+pub fn asks_for_target(game: &Game) -> bool {
+    game.phase() == Phase::Action
+        && game.selected_weapon().spec().aiming == Aiming::TargetAndPower
+        && game.target().is_none()
+}
 
 pub fn timer_seconds(ticks_left: u32) -> u32 {
     ticks_left / TICKS_PER_SECOND

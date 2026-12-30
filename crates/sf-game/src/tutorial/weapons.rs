@@ -471,4 +471,32 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         others: &[target(368, 0, 8), target(380, 0, 8), target(392, 0, 8)],
         ..PLAIN
     },
+    Mission {
+        weapon: WeaponKind::Sheep,
+        landmark: area(322, 92, 460, 129),
+        title: "Le mouton",
+        steps: &[step(
+            "Exploser près de la cible",
+            Goal::Destroy,
+            &[Tip::Fire],
+        )],
+        start: spot(302, 0),
+        others: &[target(382, 118, 30)],
+        relief: &[(321, 130), (322, 92), (472, 92), (478, 130)],
+        blocks: &[hole(322, 117, 460, 129)],
+        ..PLAIN
+    },
+    Mission {
+        weapon: WeaponKind::HomingMissile,
+        landmark: area(352, 76, 364, 130),
+        title: "Tête chercheuse",
+        steps: &[step(
+            "Contourner le mur avec le missile",
+            Goal::Destroy,
+            &[Tip::Point, Tip::Aim, Tip::Fire],
+        )],
+        others: &[target(400, 0, 30)],
+        blocks: &[rock(352, 76, 364, 130)],
+        ..PLAIN
+    },
 ];

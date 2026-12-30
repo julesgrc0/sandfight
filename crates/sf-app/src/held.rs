@@ -64,7 +64,7 @@ const FIRE_FRAME: usize = 2;
 
 pub fn grip(weapon: WeaponKind) -> Grip {
     match weapon {
-        WeaponKind::Rocket => Grip::Shoulder,
+        WeaponKind::Rocket | WeaponKind::HomingMissile => Grip::Shoulder,
         WeaponKind::Rifle
         | WeaponKind::XRay
         | WeaponKind::Grapple
@@ -84,7 +84,8 @@ pub fn grip(weapon: WeaponKind) -> Grip {
         | WeaponKind::Clone
         | WeaponKind::Bubble
         | WeaponKind::TimePill
-        | WeaponKind::Girder => Grip::Device,
+        | WeaponKind::Girder
+        | WeaponKind::Sheep => Grip::Device,
         WeaponKind::Fist => Grip::Fist,
         WeaponKind::Drill => Grip::Drill,
     }
@@ -92,7 +93,7 @@ pub fn grip(weapon: WeaponKind) -> Grip {
 
 pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
     match weapon {
-        WeaponKind::Rocket => (13.0, 10.0),
+        WeaponKind::Rocket | WeaponKind::HomingMissile => (13.0, 10.0),
         WeaponKind::Grenade
         | WeaponKind::SandBomb
         | WeaponKind::WaterBomb
@@ -117,6 +118,7 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
         WeaponKind::Bat => (7.0, 9.0),
         WeaponKind::MachineGun => (9.0, 9.0),
         WeaponKind::Girder => (7.0, 13.0),
+        WeaponKind::Sheep => (7.0, 12.0),
     }
 }
 
@@ -424,6 +426,8 @@ mod tests {
             (W::BlessedGrenade, Throw),
             (W::Banana, Throw),
             (W::Napalm, Remote),
+            (W::Sheep, Device),
+            (W::HomingMissile, Shoulder),
         ];
         assert_eq!(expected.len(), W::COUNT);
         for (weapon, held) in expected {
@@ -499,6 +503,7 @@ mod tests {
             WeaponKind::Clone,
             WeaponKind::Bubble,
             WeaponKind::Teleporter,
+            WeaponKind::Sheep,
         ] {
             assert!(held_pose(&input(weapon)).visible);
             let leaving = held_pose(&fired(weapon, 0.1));
@@ -743,6 +748,7 @@ mod tests {
             W::Bat,
             W::MachineGun,
             W::Girder,
+            W::Sheep,
         ] {
             assert_eq!(frame(weapon, 0.1, true), 0, "{weapon:?}");
             assert_eq!(frame(weapon, 0.3, true), 1, "{weapon:?}");

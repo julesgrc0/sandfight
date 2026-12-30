@@ -1,5 +1,5 @@
 use crate::arsenal::{rifle_ray_among, xray_end};
-use crate::game::{Game, aim_direction, launch_projectile};
+use crate::game::{Game, aim_direction, homing_of, launch_projectile};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile_among};
 use crate::rope::hook_point;
 use crate::tuning::{GRAPPLE_RANGE, RIFLE_RANGE};
@@ -27,7 +27,10 @@ pub fn aim_trajectory(
         .vehicle_of(shooter.id)
         .filter(|vehicle| vehicle.kind == VehicleKind::Tank);
     let projectile = tank.map_or_else(
-        || launch_projectile(shooter, weapon, power, game.fuse_seconds()),
+        || Projectile {
+            homing: homing_of(weapon, game.target()),
+            ..launch_projectile(shooter, weapon, power, game.fuse_seconds())
+        },
         |tank| shell(tank, shooter.id),
     );
     projectile_trajectory(

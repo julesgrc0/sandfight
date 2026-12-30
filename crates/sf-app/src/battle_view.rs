@@ -12,8 +12,8 @@ use crate::held::{
     passes_behind, shoulder,
 };
 use crate::hud::{
-    AmmoLabel, HudLayout, bar_width, cell_cover, locked_label, menu_weapon, team_bars, team_totals,
-    timer_seconds, vehicle_readout, wind_bar,
+    AmmoLabel, HudLayout, asks_for_target, bar_width, cell_cover, locked_label, menu_weapon,
+    team_bars, team_totals, timer_seconds, vehicle_readout, wind_bar,
 };
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
@@ -38,8 +38,8 @@ use crate::skins::{
 use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
 use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::{
-    UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell, held_sprite,
-    projectile_sprite, unit_sprite,
+    UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cells,
+    held_sprite, mirrors_to_the_left, projectile_sprite, unit_sprite,
 };
 use crate::stack_text::StackText;
 use crate::theme::theme;
@@ -54,10 +54,10 @@ use sf_assets::{
 };
 use sf_core::IVec2;
 use sf_game::{
-    Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
-    Flyover, FlyoverKind, Game, JET_HEIGHT, Load, Motion as UnitMotion, PARACHUTE_OPEN_TICKS,
-    Phase, Season, UNIT_HEIGHT, Unit, Vehicle, WeaponCategory, WeaponKind, cargo_bay_row,
-    cargo_top, rope_center,
+    BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
+    FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase, Season,
+    UNIT_HEIGHT, Unit, Vehicle, WalkerKind, WeaponCategory, WeaponKind, cargo_bay_row, cargo_top,
+    rope_center,
 };
 use sf_profile::Name;
 use sf_sim::{Material, RenderPalette};
@@ -572,7 +572,7 @@ impl BattleView {
             let base = to_screen((cell.x - width / 2, cell.y - height / 2));
             let origin = (base.0 + ahead.0, base.1 + ahead.1);
             let placement = Placement {
-                mirrored: projectile.load == Load::Shell && projectile.vel.x.signum() < 0,
+                mirrored: mirrors_to_the_left(projectile),
                 ..Placement::neutral(self.animation(id, tick), origin, zoom)
             };
             self.draw_sprite(d, id, &placement);

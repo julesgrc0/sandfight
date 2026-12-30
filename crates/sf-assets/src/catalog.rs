@@ -119,6 +119,8 @@ pub enum SpriteId {
     WeaponBlessedGrenade,
     WeaponBanana,
     WeaponNapalm,
+    WeaponSheep,
+    WeaponHomingMissile,
     CardRocket,
     CardGrenade,
     CardRifle,
@@ -146,6 +148,8 @@ pub enum SpriteId {
     CardBlessedGrenade,
     CardBanana,
     CardNapalm,
+    CardSheep,
+    CardHomingMissile,
     ProjRocket,
     ProjMissile,
     ProjDynamiteLit,
@@ -240,6 +244,8 @@ pub enum SpriteId {
     ProjBlessedGrenade,
     ProjBanana,
     ProjNapalm,
+    ProjSheep,
+    ProjHomingMissile,
     ParachuteLarge,
     HeldRocket,
     HeldGrenade,
@@ -268,10 +274,12 @@ pub enum SpriteId {
     HeldBlessedGrenade,
     HeldBanana,
     HeldNapalm,
+    HeldSheep,
+    HeldHomingMissile,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 184] = [
+    pub const ALL: [SpriteId; 192] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -307,6 +315,8 @@ impl SpriteId {
         SpriteId::WeaponBlessedGrenade,
         SpriteId::WeaponBanana,
         SpriteId::WeaponNapalm,
+        SpriteId::WeaponSheep,
+        SpriteId::WeaponHomingMissile,
         SpriteId::CardRocket,
         SpriteId::CardGrenade,
         SpriteId::CardRifle,
@@ -334,6 +344,8 @@ impl SpriteId {
         SpriteId::CardBlessedGrenade,
         SpriteId::CardBanana,
         SpriteId::CardNapalm,
+        SpriteId::CardSheep,
+        SpriteId::CardHomingMissile,
         SpriteId::ProjRocket,
         SpriteId::ProjMissile,
         SpriteId::ProjDynamiteLit,
@@ -428,6 +440,8 @@ impl SpriteId {
         SpriteId::ProjBlessedGrenade,
         SpriteId::ProjBanana,
         SpriteId::ProjNapalm,
+        SpriteId::ProjSheep,
+        SpriteId::ProjHomingMissile,
         SpriteId::ParachuteLarge,
         SpriteId::HeldRocket,
         SpriteId::HeldGrenade,
@@ -456,6 +470,8 @@ impl SpriteId {
         SpriteId::HeldBlessedGrenade,
         SpriteId::HeldBanana,
         SpriteId::HeldNapalm,
+        SpriteId::HeldSheep,
+        SpriteId::HeldHomingMissile,
     ];
 
     pub fn density(self) -> i32 {
@@ -516,6 +532,8 @@ impl SpriteId {
             SpriteId::WeaponBlessedGrenade => "weapon_blessed_grenade",
             SpriteId::WeaponBanana => "weapon_banana",
             SpriteId::WeaponNapalm => "weapon_napalm",
+            SpriteId::WeaponSheep => "weapon_sheep",
+            SpriteId::WeaponHomingMissile => "weapon_homing_missile",
             SpriteId::CardRocket => "card_rocket",
             SpriteId::CardGrenade => "card_grenade",
             SpriteId::CardRifle => "card_rifle",
@@ -543,6 +561,8 @@ impl SpriteId {
             SpriteId::CardBlessedGrenade => "card_blessed_grenade",
             SpriteId::CardBanana => "card_banana",
             SpriteId::CardNapalm => "card_napalm",
+            SpriteId::CardSheep => "card_sheep",
+            SpriteId::CardHomingMissile => "card_homing_missile",
             SpriteId::ProjRocket => "proj_rocket",
             SpriteId::ProjMissile => "proj_missile",
             SpriteId::ProjDynamiteLit => "proj_dynamite_lit",
@@ -624,6 +644,8 @@ impl SpriteId {
             SpriteId::ProjBlessedGrenade => "proj_blessed_grenade",
             SpriteId::ProjBanana => "proj_banana",
             SpriteId::ProjNapalm => "proj_napalm",
+            SpriteId::ProjSheep => "proj_sheep",
+            SpriteId::ProjHomingMissile => "proj_homing_missile",
             SpriteId::ParachuteLarge => "parachute_large",
             SpriteId::HeldRocket => "held_rocket",
             SpriteId::HeldGrenade => "held_grenade",
@@ -652,6 +674,8 @@ impl SpriteId {
             SpriteId::HeldBlessedGrenade => "held_blessed_grenade",
             SpriteId::HeldBanana => "held_banana",
             SpriteId::HeldNapalm => "held_napalm",
+            SpriteId::HeldSheep => "held_sheep",
+            SpriteId::HeldHomingMissile => "held_homing_missile",
         }
     }
 }

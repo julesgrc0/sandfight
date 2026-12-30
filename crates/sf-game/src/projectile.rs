@@ -1,14 +1,15 @@
 use crate::path::line_walk;
 use crate::tuning::{
-    GRAVITY, GRENADE_RESTITUTION, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS,
-    REST_SPEED, SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, WIND_ACCEL_PER_UNIT,
+    GRAVITY, GRENADE_RESTITUTION, HOMING_FREE_TICKS, HOMING_GUIDED_TICKS, HOMING_SPEED,
+    HOMING_TURN_DEGREES, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS, REST_SPEED,
+    SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, WIND_ACCEL_PER_UNIT,
 };
 use crate::unit::Unit;
 use crate::vehicle::Vehicle;
 use crate::walker::Walker;
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
-use sf_core::{Fx, FxVec2, IVec2};
+use sf_core::{Angle, Fx, FxVec2, IVec2};
 use sf_sim::World;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -20,6 +21,7 @@ pub struct Projectile {
     pub age: u32,
     pub fuse: Option<u32>,
     pub load: Load,
+    pub homing: Option<IVec2>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -72,7 +74,7 @@ pub(crate) fn step_projectile_among(
             return ProjectileStep::Impact(projectile.pos.floor());
         }
     }
-    accelerate(projectile, wind);
+    fly(projectile, wind);
     let start = projectile.pos.floor();
     let target = (projectile.pos + projectile.vel).floor();
     let mut last = start;
@@ -141,6 +143,44 @@ fn damped(speed: Fx, restitution: Fx) -> Fx {
     }
 }
 
+fn fly(projectile: &mut Projectile, wind: i32) {
+    let guided = HOMING_FREE_TICKS + 1..=HOMING_FREE_TICKS + HOMING_GUIDED_TICKS;
+    match projectile
+        .homing
+        .filter(|_| guided.contains(&projectile.age))
+    {
+        Some(target) => steer(projectile, target),
+        None => accelerate(projectile, wind),
+    }
+}
+
+fn steer(projectile: &mut Projectile, target: IVec2) {
+    let wanted = (FxVec2::from_ints(target.x, target.y) - projectile.pos).normalized();
+    let heading = projectile.vel.normalized();
+    if wanted == FxVec2::ZERO && heading == FxVec2::ZERO {
+        return;
+    }
+    let turn = Angle::from_degrees(HOMING_TURN_DEGREES);
+    let aligned = heading == FxVec2::ZERO || heading.dot(wanted) >= turn.cos();
+    let direction = if wanted == FxVec2::ZERO {
+        heading
+    } else if aligned {
+        wanted
+    } else {
+        let side = if heading.x * wanted.y - heading.y * wanted.x < Fx::ZERO {
+            -turn.sin()
+        } else {
+            turn.sin()
+        };
+        FxVec2::new(
+            heading.x * turn.cos() - heading.y * side,
+            heading.x * side + heading.y * turn.cos(),
+        )
+        .normalized()
+    };
+    projectile.vel = direction.scale(HOMING_SPEED);
+}
+
 fn accelerate(projectile: &mut Projectile, wind: i32) {
     if projectile.load == Load::Bullet {
         return;
@@ -148,7 +188,8 @@ fn accelerate(projectile: &mut Projectile, wind: i32) {
     let (gravity, drift, limit) = if projectile.load == Load::Shell {
         (SHELL_GRAVITY, false, SHELL_SPEED)
     } else {
-        (GRAVITY, projectile.weapon.spec().wind, PROJECTILE_MAX_SPEED)
+        let drift = projectile.weapon.spec().wind || projectile.weapon == WeaponKind::HomingMissile;
+        (GRAVITY, drift, PROJECTILE_MAX_SPEED)
     };
     projectile.vel.y += gravity;
     if drift {

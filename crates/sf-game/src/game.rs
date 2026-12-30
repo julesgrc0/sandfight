@@ -25,13 +25,13 @@ use crate::tuning::{
     DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GRAPPLE_RETREAT_TICKS,
     LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS, NAPALM_OIL_RADIUS,
     PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS,
-    ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS,
+    ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, SHEEP_TICKS,
     SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
     TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::vehicle::Vehicle;
-use crate::walker::Walker;
+use crate::walker::{Walker, WalkerKind};
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
@@ -109,6 +109,10 @@ pub struct Game {
     pub(crate) scene: MapScene,
 }
 
+pub(crate) fn homing_of(weapon: WeaponKind, target: Option<IVec2>) -> Option<IVec2> {
+    target.filter(|_| weapon.behavior() == Behavior::Homing)
+}
+
 pub(crate) fn aim_direction(unit: &Unit) -> FxVec2 {
     aim_direction_off(unit, 0)
 }
@@ -143,6 +147,7 @@ pub(crate) fn launch_projectile(
         age: 0,
         fuse,
         load: Load::Weapon,
+        homing: None,
     }
 }
 
@@ -155,6 +160,7 @@ pub(crate) fn banana_pieces(owner: u8, at: IVec2) -> impl Iterator<Item = Projec
         age: 0,
         fuse: None,
         load: Load::Banana,
+        homing: None,
     })
 }
 
@@ -167,6 +173,7 @@ pub(crate) fn shards(owner: u8, at: IVec2) -> impl Iterator<Item = Projectile> {
         age: 0,
         fuse: None,
         load: Load::Shard,
+        homing: None,
     })
 }
 
@@ -464,6 +471,9 @@ impl Game {
                 }
             }
         }
+        if self.phase == Phase::Retreat && self.pressed(input.buttons, Buttons::FIRE) {
+            self.detonate_sheep();
+        }
         if self.phase == Phase::Action {
             let selecting = input
                 .commands
@@ -502,6 +512,9 @@ impl Game {
             || self.shot_fired
         {
             return;
+        }
+        if weapon != self.selected_weapon {
+            self.target = None;
         }
         self.selected_weapon = weapon;
         self.shots_left = weapon.spec().shots;
@@ -551,6 +564,10 @@ impl Game {
             Behavior::Shield => self.raise_bubble(index),
             Behavior::Bat => self.swing_bat(index),
             Behavior::Burst => self.fire_burst(index),
+            Behavior::Sheep => {
+                self.spawn_walker(index, WalkerKind::Sheep);
+                self.finish_shot(index, self.selected_weapon);
+            }
             Behavior::Girder => {
                 if let Some(target) = target {
                     self.drop_girder(index, target);
@@ -765,6 +782,7 @@ impl Game {
             age: 0,
             fuse: Some(DYNAMITE_FUSE_TICKS),
             load: Load::Weapon,
+            homing: None,
         });
         self.finish_shot(index, self.selected_weapon);
     }
@@ -787,7 +805,11 @@ impl Game {
     fn charge_and_fire(&mut self, index: usize, buttons: Buttons) {
         let unit = self.units[index].id;
         let held = buttons.contains(Buttons::FIRE);
-        if !self.charging && self.pressed(buttons, Buttons::FIRE) && self.may_shoot(unit) {
+        if !self.charging
+            && self.pressed(buttons, Buttons::FIRE)
+            && self.may_shoot(unit)
+            && self.aimed()
+        {
             self.charging = true;
             self.power = 0;
         }
@@ -804,13 +826,18 @@ impl Game {
         }
     }
 
+    fn aimed(&self) -> bool {
+        !self.selected_weapon.spec().aiming.needs_target() || self.target.is_some()
+    }
+
     fn fire(&mut self, index: usize) {
         let weapon = self.selected_weapon;
         if weapon.behavior() == Behavior::Clone {
-            self.spawn_walker(index);
+            self.spawn_walker(index, WalkerKind::Clone);
         } else {
-            let projectile =
+            let mut projectile =
                 launch_projectile(&self.units[index], weapon, self.power, self.fuse_seconds);
+            projectile.homing = homing_of(weapon, self.target);
             self.projectiles.push(projectile);
         }
         self.finish_shot(index, weapon);
@@ -836,6 +863,9 @@ impl Game {
             let mut limit = GameSettings::ticks(self.settings.retreat_seconds);
             if self.rope.is_some() {
                 limit = limit.max(GRAPPLE_RETREAT_TICKS);
+            }
+            if self.sheep_of_active_unit().is_some() {
+                limit = limit.max(SHEEP_TICKS);
             }
             self.enter(Phase::Retreat, limit);
         }
@@ -1624,6 +1654,7 @@ mod tests {
             age: 0,
             fuse: None,
             load: Load::Weapon,
+            homing: None,
         };
         game.world.clear_bodies();
         game.detonate(&bomb, at);
