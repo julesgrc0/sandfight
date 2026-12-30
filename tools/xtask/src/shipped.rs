@@ -9,7 +9,7 @@ const DEV_MARKS: [(&str, &str); 11] = [
     ("Intelligence des bots", "crates/sf-app/src/screens.rs"),
     (
         "Modifications non enregistrées",
-        "crates/sf-app/src/dev/sprite_view.rs",
+        "crates/sf-app/src/dev/sprite_view/mod.rs",
     ),
     ("Cerveaux identiques", "crates/sf-app/src/dev/brain_duel.rs"),
     ("Fête nationale", "crates/sf-app/src/dev/playground.rs"),

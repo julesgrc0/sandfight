@@ -235,3 +235,56 @@ fn grid_layout() {
     let single_column = compose_grid(&items[..2], 0, 1, background);
     assert_eq!((single_column.width, single_column.height), (4, 7));
 }
+
+#[test]
+fn a_timing_line_gives_each_frame_its_duration() {
+    let sprites = parse_sprites("sprite a 1 1 3\ntiming 8 1 120\nk\nk\nk\n").unwrap();
+    assert_eq!(sprites[0].timing, [8, 1, 120]);
+    assert_eq!(sprites[0].frames.len(), 3);
+    let plain = parse_sprites("sprite a 1 1 1\nk\n").unwrap();
+    assert!(plain[0].timing.is_empty());
+}
+
+#[test]
+fn a_bad_timing_line_is_reported_with_its_line() {
+    let cases = [
+        (
+            "sprite a 1 1 2\ntiming 8\nk\nk\n",
+            2,
+            SheetErrorKind::TimingCount {
+                expected: 2,
+                found: 1,
+            },
+        ),
+        (
+            "sprite a 1 1 1\ntiming 8 8\nk\n",
+            2,
+            SheetErrorKind::TimingCount {
+                expected: 1,
+                found: 2,
+            },
+        ),
+        (
+            "\nsprite a 1 1 1\ntiming 0\nk\n",
+            3,
+            SheetErrorKind::TimingValue("0".into()),
+        ),
+        (
+            "sprite a 1 1 1\ntiming 121\nk\n",
+            2,
+            SheetErrorKind::TimingValue("121".into()),
+        ),
+        (
+            "sprite a 1 1 1\ntiming +8\nk\n",
+            2,
+            SheetErrorKind::TimingValue("+8".into()),
+        ),
+    ];
+    for (text, line, kind) in cases {
+        assert_eq!(
+            parse_sprites(text),
+            Err(SheetError { line, kind }),
+            "{text:?}"
+        );
+    }
+}

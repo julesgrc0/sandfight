@@ -8,9 +8,9 @@ Pour tous les formats : les espaces et le retour chariot de fin de ligne sont ig
 
 | Fichier | Format | Contenu |
 |---|---|---|
-| `data/sprites/*.sfs` (14 fichiers : units, weapons, held, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor, vehicles) | `sprite <nom> <largeur> <hauteur> <images>` puis `hauteur x images` lignes de `largeur` caractères | sprites ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
+| `data/sprites/*.sfs` (14 fichiers : units, weapons, held, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor, vehicles) | `sprite <nom> <largeur> <hauteur> <images>` puis, facultative, `timing <durée> ...`, puis `hauteur x images` lignes de `largeur` caractères | sprites ; `timing` donne une durée par image, de 1 à 120 images de jeu (sans elle, la cadence habituelle du sprite) ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
 | `data/font.sfs` | `font <hauteur> <ligne de base>` puis `glyph <nom> <largeur>` et `hauteur` lignes de `#` (encre) et `.` | police bitmap, hauteur 11, ASCII imprimable, accents français, lettres espagnoles et portugaises, alphabet russe ; `?` sert de glyphe de repli |
-| `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 77 icônes Lucide 16x16, fichier généré |
+| `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 90 icônes Lucide 16x16, fichier généré |
 | `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 49 presets de synthèse de type sfxr |
 | `data/shaders/time.fs` | GLSL, embarqué par `TIME_SHADER` (`lib.rs`) | shader de la pilule temporelle |
 | `data/chat.sft` | `quick <id> <Emote> <texte>` (8, 16 au plus), puis blocs `pool <nom>` de lignes `line [w=N] [c=N] <texte>` | messages rapides et répliques par situation |
@@ -37,7 +37,17 @@ Chaque fichier de `data/` est inclus par `include_str!` ou `include_bytes!` (`SP
 
 ## Mode dev : éditeurs et rechargement
 
-Le menu Développement (build debug natif uniquement) propose l'éditeur de sprites et d'animations (pinceau, gomme, pipette, zoom, annuler, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `source_dir()` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
+Le menu Développement (build debug natif uniquement) propose l'éditeur de sprites et d'animations (pinceau, gomme, remplissage, ligne, rectangle, ellipse, sélection avec copier, couper, coller et retourner, pipette, symétrie, zoom, annuler et rétablir, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `source_dir()` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
+
+### Éditeur de sprites
+
+- Outils : pinceau (B), gomme (E), remplissage (G), ligne (L), rectangle (R), ellipse (O), sélection (S), pipette (I). F1 affiche tous les raccourcis.
+- Ligne de temps : la largeur d'une case suit la durée de l'image ; le bord droit ou les boutons - et + la changent. Elle écrit la ligne `timing`, effacée quand toutes les durées valent la cadence habituelle. L'accueil, le combat et l'aperçu la suivent.
+- Pelure d'oignon (N) : 1 à 3 images avant (rouge) et après (bleu), opacité de 10 à 80 %, en boucle ou non. Elle reste sous l'image courante et n'est jamais enregistrée.
+- Référence : garde l'image courante en fond, même en changeant de sprite, avec sa propre opacité.
+- Différence : entoure les pixels changés depuis l'image précédente.
+- Fond : damier, ciel, terre, noir ou blanc, pour le plan et l'aperçu.
+- Aperçu : agrandi, avec à côté (ou dessous pour un sprite large) la taille du jeu à un zoom de combat habituel, densité 2 comprise. Les pièces du tank et de l'hélicoptère sont montrées assemblées.
 
 ## Planches de contrôle
 

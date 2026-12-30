@@ -82,7 +82,7 @@ impl App {
                 None => {}
             }
         } else {
-            let mut back = escape;
+            let mut back = escape && !self.dev.view.close_help();
             for event in events {
                 match event {
                     ViewEvent::Save => self.save_sprites(),

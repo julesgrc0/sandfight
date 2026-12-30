@@ -1,4 +1,6 @@
 use super::*;
+use crate::sprites::{PLANE_TICKS, timed_frame};
+use sf_game::tuning::TICKS_PER_SECOND;
 
 pub(crate) fn team_of(teams: &[Team], player: u8) -> usize {
     teams
@@ -104,6 +106,7 @@ impl BattleView {
         let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
         let width = game.world().width();
         let plane_frame = (frame.seconds / PLANE_FRAME_SECONDS) as usize;
+        let plane_tick = (frame.seconds * TICKS_PER_SECOND as f32) as u64;
         for flyover in game.flyovers() {
             let bay = game.bay(flyover);
             let id = plane_sprite(flyover.kind, bay.open);
@@ -117,7 +120,10 @@ impl BattleView {
             let origin = to_screen((left, flyover.top(game.world().height())));
             let placement = Placement {
                 team,
-                frame: plane_frame,
+                frame: match self.catalog.timing(id) {
+                    [] => plane_frame,
+                    timing => timed_frame(plane_tick, timing, timing.len(), PLANE_TICKS),
+                },
                 at: origin,
                 zoom: frame.camera.zoom,
                 mirrored: plane_mirrored(flyover),

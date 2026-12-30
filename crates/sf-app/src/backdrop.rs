@@ -136,6 +136,7 @@ pub fn advance_home(
 #[derive(Default)]
 pub(crate) struct HomeSprites {
     sprites: Vec<Vec<Vec<Sprite>>>,
+    timings: Vec<Vec<u8>>,
 }
 
 impl HomeSprites {
@@ -146,6 +147,10 @@ impl HomeSprites {
         catalog: &Catalog,
     ) -> HomeSprites {
         let mut sprites = Vec::new();
+        let timings = SpriteId::ALL
+            .iter()
+            .map(|&id| catalog.timing(id).to_vec())
+            .collect();
         for id in SpriteId::ALL {
             let mut per_team = Vec::new();
             if scene::SPRITES.contains(&id) {
@@ -171,7 +176,7 @@ impl HomeSprites {
             }
             sprites.push(per_team);
         }
-        HomeSprites { sprites }
+        HomeSprites { sprites, timings }
     }
 
     fn draw(&self, d: &mut impl RaylibDraw, cover: &Cover, item: &Placed) {
@@ -180,7 +185,8 @@ impl HomeSprites {
             return;
         }
         let frames = &per_team[item.team.min(per_team.len() - 1)];
-        let sprite = &frames[item.frame % frames.len()];
+        let timing = &self.timings[item.id as usize];
+        let sprite = &frames[item.shown_frame(timing, frames.len())];
         let at = cover.cell(item.x, item.y);
         let dest = Rectangle::new(
             at.0 as f32,

@@ -348,7 +348,7 @@ impl BattleView {
     }
 
     pub(crate) fn animation(&self, id: SpriteId, tick: u64) -> usize {
-        animation_frame(tick, self.frames(id, 0).len())
+        animation_frame(tick, self.catalog.timing(id), self.frames(id, 0).len())
     }
 
     pub fn draw_world(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &WorldFrame) {
@@ -577,7 +577,8 @@ impl BattleView {
             });
             let base = to_screen((cell.x - width / 2, cell.y - height / 2));
             let origin = (base.0 + ahead.0, base.1 + ahead.1);
-            let frame_index = projectile_frame(id, tick, self.frames(id, 0).len());
+            let frame_index =
+                projectile_frame(id, tick, self.catalog.timing(id), self.frames(id, 0).len());
             let placement = Placement::neutral(frame_index, origin, zoom);
             self.draw_turned(d, id, &placement, projectile_turn(projectile));
         }

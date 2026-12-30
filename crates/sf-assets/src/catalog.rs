@@ -745,6 +745,10 @@ impl Catalog {
         &self.sprites[id as usize]
     }
 
+    pub fn timing(&self, id: SpriteId) -> &[u8] {
+        &self.sprite(id).timing
+    }
+
     pub fn render(&self, id: SpriteId, frame: usize, team: Team) -> RgbaImage {
         self.sprite(id).render(frame, team)
     }

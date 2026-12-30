@@ -13,6 +13,8 @@ pub const GIRDER_SPIN_TICKS: u64 = 4;
 pub const HURT_TICKS: u64 = 6;
 pub const MOVING_TICKS: u64 = 6;
 pub const CROSSHAIR_DISTANCE: i32 = 16;
+pub const PLANE_TICKS: u64 = 6;
+const PLANE_PREFIX: &str = "plane_";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitPose {
@@ -40,17 +42,37 @@ fn seconds_since(at: u64, tick: u64, alpha: f32) -> f32 {
     (tick.saturating_sub(at) as f32 + alpha) / TICKS_PER_SECOND as f32
 }
 
-pub fn animation_frame(tick: u64, frames: usize) -> usize {
-    ((tick / ANIMATION_TICKS) % frames.max(1) as u64) as usize
-}
-
-pub fn projectile_frame(id: SpriteId, tick: u64, frames: usize) -> usize {
-    let ticks = if id == SpriteId::ProjGirder {
+pub fn usual_ticks(name: &str) -> u64 {
+    if name == SpriteId::ProjGirder.name() {
         GIRDER_SPIN_TICKS
+    } else if name.starts_with(PLANE_PREFIX) {
+        PLANE_TICKS
     } else {
         ANIMATION_TICKS
-    };
-    ((tick / ticks) % frames.max(1) as u64) as usize
+    }
+}
+
+pub fn timed_frame(tick: u64, timing: &[u8], frames: usize, usual: u64) -> usize {
+    let total: u64 = timing.iter().map(|&ticks| u64::from(ticks)).sum();
+    if timing.len() != frames || total == 0 {
+        return ((tick / usual.max(1)) % frames.max(1) as u64) as usize;
+    }
+    let mut left = tick % total;
+    for (frame, &ticks) in timing.iter().enumerate() {
+        match left.checked_sub(u64::from(ticks)) {
+            Some(after) => left = after,
+            None => return frame,
+        }
+    }
+    0
+}
+
+pub fn animation_frame(tick: u64, timing: &[u8], frames: usize) -> usize {
+    timed_frame(tick, timing, frames, ANIMATION_TICKS)
+}
+
+pub fn projectile_frame(id: SpriteId, tick: u64, timing: &[u8], frames: usize) -> usize {
+    timed_frame(tick, timing, frames, usual_ticks(id.name()))
 }
 
 pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
@@ -446,11 +468,41 @@ mod tests {
 
     #[test]
     fn animation_advances_every_eight_ticks() {
-        assert_eq!(animation_frame(0, 4), 0);
-        assert_eq!(animation_frame(7, 4), 0);
-        assert_eq!(animation_frame(8, 4), 1);
-        assert_eq!(animation_frame(32, 4), 0);
-        assert_eq!(animation_frame(100, 0), 0);
+        assert_eq!(animation_frame(0, &[], 4), 0);
+        assert_eq!(animation_frame(7, &[], 4), 0);
+        assert_eq!(animation_frame(8, &[], 4), 1);
+        assert_eq!(animation_frame(32, &[], 4), 0);
+        assert_eq!(animation_frame(100, &[], 0), 0);
+    }
+
+    #[test]
+    fn timed_frames_follow_their_durations_and_loop() {
+        let durations = [8, 4, 8];
+        let shown: Vec<usize> = [0, 7, 8, 11, 12, 19, 20, 28]
+            .into_iter()
+            .map(|tick| timed_frame(tick, &durations, 3, ANIMATION_TICKS))
+            .collect();
+        assert_eq!(shown, [0, 0, 1, 1, 2, 2, 0, 1]);
+        assert_eq!(timed_frame(12, &[], 3, ANIMATION_TICKS), 1);
+        assert_eq!(timed_frame(12, &[], 3, PLANE_TICKS), 2);
+        assert_eq!(timed_frame(12, &durations, 2, ANIMATION_TICKS), 1);
+        assert_eq!(timed_frame(12, &[], 0, ANIMATION_TICKS), 0);
+    }
+
+    #[test]
+    fn timing_drives_animations_and_projectiles() {
+        assert_eq!(animation_frame(8, &[20, 4], 2), 0);
+        assert_eq!(animation_frame(21, &[20, 4], 2), 1);
+        assert_eq!(projectile_frame(SpriteId::ProjGirder, 5, &[], 2), 1);
+        assert_eq!(projectile_frame(SpriteId::ProjGirder, 5, &[9, 9], 2), 0);
+    }
+
+    #[test]
+    fn usual_cadences_depend_on_the_sprite() {
+        assert_eq!(usual_ticks("unit_walk"), 8);
+        assert_eq!(usual_ticks("proj_girder"), 4);
+        assert_eq!(usual_ticks("plane_jet"), 6);
+        assert_eq!(usual_ticks("plane_bomber_open"), 6);
     }
 
     #[test]

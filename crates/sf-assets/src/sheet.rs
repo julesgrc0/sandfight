@@ -19,6 +19,7 @@ pub struct SheetSprite {
     pub width: u32,
     pub height: u32,
     pub frames: Vec<Vec<Pixel>>,
+    pub timing: Vec<u8>,
 }
 
 impl SheetSprite {
@@ -82,7 +83,14 @@ pub enum SheetErrorKind {
     MissingRows,
     #[error("nom en double : {0}")]
     Duplicate(String),
+    #[error("{found} durées au lieu de {expected}")]
+    TimingCount { expected: u32, found: u32 },
+    #[error("durée invalide : {0}")]
+    TimingValue(String),
 }
+
+pub const MAX_FRAME_TICKS: u8 = 120;
+const TIMING_PREFIX: &str = "timing ";
 
 #[derive(Copy, Clone)]
 struct Line<'a> {
@@ -116,6 +124,42 @@ impl<'a> Lines<'a> {
             }
         }
         None
+    }
+
+    fn timing(&mut self, frames: u32) -> Result<Vec<u8>, SheetError> {
+        let Some(line) = self
+            .lines
+            .get(self.next)
+            .copied()
+            .filter(|line| line.text.starts_with(TIMING_PREFIX))
+        else {
+            return Ok(Vec::new());
+        };
+        self.next += 1;
+        let fields: Vec<&str> = line.text.split_whitespace().skip(1).collect();
+        let found = fields.len() as u32;
+        if found != frames {
+            let kind = SheetErrorKind::TimingCount {
+                expected: frames,
+                found,
+            };
+            return Err(error(line.number, kind));
+        }
+        fields
+            .into_iter()
+            .map(|field| {
+                field
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|ticks| {
+                        field.bytes().all(|byte| byte.is_ascii_digit())
+                            && (1..=MAX_FRAME_TICKS).contains(ticks)
+                    })
+                    .ok_or_else(|| {
+                        error(line.number, SheetErrorKind::TimingValue(field.to_string()))
+                    })
+            })
+            .collect()
     }
 
     fn rows(
@@ -242,6 +286,7 @@ pub fn parse_sprites(text: &str) -> Result<Vec<SheetSprite>, SheetError> {
         let height = number_in(header, fields[2], 1..=64)?;
         let frame_count = number_in(header, fields[3], 1..=16)?;
         claim(&mut seen, header, &name)?;
+        let timing = lines.timing(frame_count)?;
         let rows = lines.rows(header, height * frame_count, width)?;
         let mut frames = Vec::new();
         for frame_rows in rows.chunks(height as usize) {
@@ -258,6 +303,7 @@ pub fn parse_sprites(text: &str) -> Result<Vec<SheetSprite>, SheetError> {
             width,
             height,
             frames,
+            timing,
         });
     }
     Ok(sprites)
@@ -297,6 +343,13 @@ pub fn write_sprites(sprites: &[SheetSprite]) -> Result<String, SheetWriteError>
             sprite.height,
             sprite.frames.len()
         ));
+        if !sprite.timing.is_empty() {
+            text.push_str("timing");
+            for ticks in &sprite.timing {
+                text.push_str(&format!(" {ticks}"));
+            }
+            text.push('\n');
+        }
         for (frame, pixels) in sprite.frames.iter().enumerate() {
             for (row, line) in pixels.chunks(sprite.width as usize).enumerate() {
                 for (column, pixel) in line.iter().enumerate() {
