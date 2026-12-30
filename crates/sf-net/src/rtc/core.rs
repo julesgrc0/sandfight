@@ -17,6 +17,7 @@ pub const MAX_CONNECTIONS: usize = 24;
 const MAX_PENDING_PER_SOURCE: usize = 2;
 const MAX_OFFER_SDP: usize = 16_000;
 const MAX_FAST_BYTES: usize = 1_200;
+const PENDING_GRACE_MS: u64 = 4_000;
 pub const DEFAULT_ICE: &[&str] = &[
     "stun:stun.l.google.com:19302",
     "stun:stun.cloudflare.com:3478",
@@ -81,6 +82,11 @@ pub enum BackendEvent {
 pub enum Role {
     Host { code: RoomCode },
     Join { link: JoinLink, name: String },
+}
+
+enum Room {
+    Free,
+    Evict(ConnId),
 }
 
 struct Connection {
@@ -351,18 +357,21 @@ impl RtcCore {
         now_ms: u64,
         out: &mut Vec<BackendCommand>,
     ) {
-        if !self.is_host()
-            || !self.accepting
-            || payload.sdp.len() > MAX_OFFER_SDP
-            || !self.has_room_for(&src)
-        {
+        if !self.is_host() || !self.accepting || payload.sdp.len() > MAX_OFFER_SDP {
             return;
         }
+        let Some(room) = self.room_for(&src, now_ms) else {
+            return;
+        };
         let conn = self.next_conn;
         let Some(next_conn) = conn.checked_add(1) else {
             return;
         };
         self.next_conn = next_conn;
+        if let Room::Evict(stale) = room {
+            self.connections.remove(&stale);
+            out.push(BackendCommand::ClosePeer { conn: stale });
+        }
         self.connections.insert(
             conn,
             Connection::new(now_ms, Some((src, payload.connection_id))),
@@ -378,20 +387,33 @@ impl RtcCore {
         });
     }
 
-    fn has_room_for(&self, source: &str) -> bool {
+    fn room_for(&self, source: &str, now_ms: u64) -> Option<Room> {
         let pending = self
             .connections
-            .values()
-            .filter(|connection| connection.peer.is_none());
+            .iter()
+            .filter(|(_, connection)| connection.peer.is_none());
         let from_source = pending
             .clone()
-            .filter(|connection| connection.source.as_deref() == Some(source))
+            .filter(|(_, connection)| connection.source.as_deref() == Some(source))
             .count();
-        let pending = pending.count();
-        self.connections.len() < MAX_CONNECTIONS
-            && pending < MAX_PENDING_OFFERS
-            && from_source < MAX_PENDING_PER_SOURCE
-            && pending < usize::from(PeerId::MAX - self.next_peer)
+        if from_source >= MAX_PENDING_PER_SOURCE {
+            return None;
+        }
+        let mut staying = pending.clone().count();
+        let total_full = self.connections.len() >= MAX_CONNECTIONS;
+        let room = if staying >= MAX_PENDING_OFFERS || (total_full && staying > 0) {
+            let (conn, oldest) = pending.min_by_key(|(_, connection)| connection.created_ms)?;
+            if now_ms.saturating_sub(oldest.created_ms) < PENDING_GRACE_MS {
+                return None;
+            }
+            staying -= 1;
+            Room::Evict(*conn)
+        } else if total_full {
+            return None;
+        } else {
+            Room::Free
+        };
+        (staying < usize::from(PeerId::MAX - self.next_peer)).then_some(room)
     }
 
     fn on_answer(&mut self, src: &str, payload: &SignalPayload, out: &mut Vec<BackendCommand>) {

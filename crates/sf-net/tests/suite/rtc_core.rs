@@ -456,6 +456,73 @@ fn pending_offers_never_outnumber_the_remaining_peer_ids() {
     );
 }
 
+fn fill_from_eight_sources(host: &mut RtcCore) {
+    for index in 0..16u64 {
+        let src = format!("mallory{}", index / 2);
+        assert_eq!(offer_from(host, &src, "v=0\r\n", index).len(), 2);
+    }
+}
+
+fn evicts(commands: &[BackendCommand], evicted: u32) -> bool {
+    matches!(
+        commands,
+        [
+            BackendCommand::ClosePeer { conn },
+            BackendCommand::CreatePeer { .. },
+            BackendCommand::AcceptOffer { .. },
+        ] if *conn == evicted
+    )
+}
+
+#[test]
+fn a_full_waiting_room_gives_up_its_oldest_stale_offer() {
+    let mut host = open_host();
+    fill_from_eight_sources(&mut host);
+    assert!(offer_from(&mut host, "ana", "v=0\r\n", 3_999).is_empty());
+    let commands = offer_from(&mut host, "ana", "v=0\r\n", 4_000);
+    assert!(evicts(&commands, 1), "{commands:?}");
+    assert!(offer_from(&mut host, "bob", "v=0\r\n", 4_000).is_empty());
+    assert!(host.drain_events().is_empty());
+}
+
+#[test]
+fn a_source_at_its_quota_evicts_nothing() {
+    let mut host = open_host();
+    fill_from_eight_sources(&mut host);
+    assert!(offer_from(&mut host, "mallory7", "v=0\r\n", 10_000).is_empty());
+}
+
+#[test]
+fn an_open_peer_is_never_evicted() {
+    let mut host = open_host();
+    for index in 0..MAX_CONNECTIONS {
+        let conn = accepted(&mut host, &format!("src{index}")).unwrap();
+        host.handle(BackendEvent::ChannelOpen { conn }, NOW);
+    }
+    host.drain_events();
+    assert!(offer_from(&mut host, "late", "v=0\r\n", 60_000).is_empty());
+    assert_eq!(host.peers().len(), MAX_CONNECTIONS);
+    assert!(host.drain_events().is_empty());
+}
+
+#[test]
+fn pending_offers_filling_the_total_give_up_their_oldest_one() {
+    let mut host = open_host();
+    for index in 0..16 {
+        let conn = accepted(&mut host, &format!("src{index}")).unwrap();
+        host.handle(BackendEvent::ChannelOpen { conn }, NOW);
+    }
+    for index in 0..8 {
+        assert!(accepted(&mut host, &format!("waiting{index}")).is_some());
+    }
+    host.drain_events();
+    assert!(offer_from(&mut host, "ana", "v=0\r\n", 3_999).is_empty());
+    let commands = offer_from(&mut host, "ana", "v=0\r\n", 4_000);
+    assert!(evicts(&commands, 17), "{commands:?}");
+    assert_eq!(host.peers().len(), 16);
+    assert!(host.drain_events().is_empty());
+}
+
 #[test]
 fn a_fast_message_for_an_unknown_peer_is_dropped() {
     assert_eq!(host_core().send_fast(1, b"x"), None);
