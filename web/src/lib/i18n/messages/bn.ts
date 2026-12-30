@@ -70,7 +70,8 @@ export const bn: Messages = {
 		loading: 'লোড হচ্ছে...',
 		error: 'ত্রুটি',
 		back: 'ফিরে যান',
-		loadFailed: 'খেলাটি লোড করা যায়নি।'
+		loadFailed: 'খেলাটি লোড করা যায়নি।',
+		crashed: 'খেলাটি থেমে গেছে। আবার খেলতে পৃষ্ঠাটি পুনরায় লোড করুন।'
 	},
 	credits: {
 		home: 'প্রচ্ছদ',
