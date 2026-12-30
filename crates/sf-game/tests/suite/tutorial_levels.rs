@@ -136,6 +136,25 @@ impl Pupil {
         self.until(Buttons::empty(), |course| course.step() >= 1);
     }
 
+    fn point(&mut self, x: i32, y: i32) {
+        self.order(Command::SetTarget(IVec2 { x, y }));
+        self.fire();
+    }
+
+    fn hop_right(&mut self) {
+        for tick in 0..PATIENCE {
+            if self.course.outcome().is_some() {
+                return;
+            }
+            let jump = if tick % 14 == 0 {
+                Buttons::JUMP
+            } else {
+                Buttons::empty()
+            };
+            self.hold(Buttons::RIGHT | jump, 1);
+        }
+    }
+
     pub(crate) fn wins(&mut self) {
         self.until(Buttons::empty(), |course| course.outcome().is_some());
         assert_eq!(self.course.outcome(), Some(Outcome::Won));
@@ -173,6 +192,11 @@ fn every_shot_lesson_fits_the_frame() {
 #[test]
 fn every_explosive_lesson_fits_the_frame() {
     fits_the_frame(WeaponCategory::Explosives.weapons());
+}
+
+#[test]
+fn every_material_lesson_fits_the_frame() {
+    fits_the_frame(WeaponCategory::Materials.weapons());
 }
 
 #[test]
@@ -459,4 +483,161 @@ fn a_misplaced_single_mine_ends_the_lesson() {
     pupil.hold(Buttons::LEFT, 170);
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+}
+
+#[test]
+fn sand_buries_the_target_on_the_platform() {
+    let mut pupil = Pupil::medium(WeaponKind::SandBomb);
+    pupil.throw(47, 64);
+    pupil.wins();
+}
+
+#[test]
+fn two_sand_bombs_fill_the_pit() {
+    let mut pupil = Pupil::hard(WeaponKind::SandBomb);
+    pupil.throw(-10, 82);
+    pupil.next_turn();
+    pupil.throw(17, 52);
+    pupil.next_turn();
+    pupil.hop_right();
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_sand_throw_does_not_fill_the_pit() {
+    let mut pupil = Pupil::hard(WeaponKind::SandBomb);
+    pupil.throw(45, 51);
+    pupil.is_not_won();
+    assert_eq!(pupil.course.step(), 0);
+}
+
+#[test]
+fn water_crusts_the_wider_lava() {
+    let mut pupil = Pupil::medium(WeaponKind::WaterBomb);
+    pupil.throw(20, 79);
+    pupil.next_turn();
+    pupil.hop_right();
+    pupil.wins();
+}
+
+#[test]
+fn one_well_placed_splash_cools_both_basins() {
+    let mut pupil = Pupil::hard(WeaponKind::WaterBomb);
+    pupil.throw(32, 64);
+    pupil.next_turn();
+    pupil.hop_right();
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_water_throw_cools_a_single_basin() {
+    let mut pupil = Pupil::hard(WeaponKind::WaterBomb);
+    pupil.throw(45, 49);
+    pupil.is_not_won();
+    assert_eq!(pupil.course.step(), 1);
+}
+
+#[test]
+fn lava_drops_over_the_wall_onto_the_hut() {
+    let mut pupil = Pupil::medium(WeaponKind::LavaCocktail);
+    pupil.throw(56, 67);
+    pupil.wins();
+}
+
+#[test]
+fn two_cocktails_burn_two_huts_in_the_wind() {
+    let mut pupil = Pupil::hard(WeaponKind::LavaCocktail);
+    pupil.throw(26, 58);
+    pupil.next_turn();
+    pupil.throw(11, 82);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_cocktail_is_not_enough_for_two_huts() {
+    let mut pupil = Pupil::hard(WeaponKind::LavaCocktail);
+    pupil.throw(50, 65);
+    pupil.is_not_won();
+}
+
+#[test]
+fn acid_eats_the_thick_bridge() {
+    let mut pupil = Pupil::medium(WeaponKind::AcidFlask);
+    pupil.throw(11, 91);
+    pupil.wins();
+}
+
+#[test]
+fn acid_melts_through_the_ceiling() {
+    let mut pupil = Pupil::hard(WeaponKind::AcidFlask);
+    pupil.throw(8, 82);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_flask_misses_the_room() {
+    let mut pupil = Pupil::hard(WeaponKind::AcidFlask);
+    pupil.throw(45, 56);
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+}
+
+#[test]
+fn two_walls_span_the_wide_gap() {
+    let mut pupil = Pupil::medium(WeaponKind::RockWall);
+    pupil.walk_to(317);
+    pupil.shoot(15);
+    pupil.next_turn();
+    pupil.shoot(50);
+    pupil.next_turn();
+    pupil.hop_right();
+    pupil.wins();
+}
+
+#[test]
+fn a_wall_makes_a_stair_up_the_cliff() {
+    let mut pupil = Pupil::hard(WeaponKind::RockWall);
+    pupil.walk_to(308);
+    pupil.shoot(50);
+    pupil.next_turn();
+    pupil.hop_right();
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_wall_does_not_reach_the_top() {
+    let mut pupil = Pupil::hard(WeaponKind::RockWall);
+    pupil.walk_to(316);
+    pupil.fire();
+    pupil.next_turn();
+    pupil.hop_right();
+    assert_ne!(pupil.course.outcome(), Some(Outcome::Won));
+}
+
+#[test]
+fn a_leaning_girder_climbs_to_the_far_bank() {
+    let mut pupil = Pupil::medium(WeaponKind::Girder);
+    pupil.point(324, 117);
+    pupil.next_turn();
+    pupil.hop_right();
+    pupil.wins();
+}
+
+#[test]
+fn two_girders_chain_over_the_lava() {
+    let mut pupil = Pupil::hard(WeaponKind::Girder);
+    pupil.point(336, 132);
+    pupil.next_turn();
+    pupil.point(348, 129);
+    pupil.next_turn();
+    pupil.hop_right();
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_girder_falls_short() {
+    let mut pupil = Pupil::hard(WeaponKind::Girder);
+    pupil.point(335, 132);
+    pupil.next_turn();
+    assert_eq!(pupil.course.step(), 0);
 }

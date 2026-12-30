@@ -89,12 +89,6 @@ const PLAIN: Mission = Mission {
     buildings: &[],
 };
 
-const fn entry(easy: Mission) -> (Subject, [Mission; 3]) {
-    let medium = Mission { ammo: 3, ..easy };
-    let hard = Mission { ammo: 2, ..easy };
-    (easy.subject, [easy, medium, hard])
-}
-
 const fn levels(easy: Mission, medium: Mission, hard: Mission) -> (Subject, [Mission; 3]) {
     (easy.subject, [easy, medium, hard])
 }
