@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use sf_assets::{Icon, IconSet, Rgba, parse_icons};
 
 const ICON_FILE: &str = include_str!("../../data/icons16.sfs");
-const LUCIDE_NAMES: [&str; 77] = [
+const LUCIDE_NAMES: [&str; 90] = [
     "play",
     "pause",
     "settings",
@@ -83,6 +83,19 @@ const LUCIDE_NAMES: [&str; 77] = [
     "bomb",
     "truck",
     "code",
+    "paint-bucket",
+    "slash",
+    "square",
+    "circle",
+    "square-dashed",
+    "pipette",
+    "redo-2",
+    "flip-horizontal-2",
+    "flip-vertical-2",
+    "scissors",
+    "clipboard-paste",
+    "grid-3x3",
+    "layers",
 ];
 
 fn vendor_dir() -> PathBuf {
@@ -95,7 +108,7 @@ fn icons_complete() {
     assert_eq!(names, LUCIDE_NAMES);
     let sheet = parse_icons(ICON_FILE).unwrap();
     assert_eq!(sheet.size, 16);
-    assert_eq!(sheet.icons.len(), 77);
+    assert_eq!(sheet.icons.len(), 90);
     let data_names: HashSet<&str> = sheet.icons.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(data_names, LUCIDE_NAMES.into_iter().collect());
     let icons = IconSet::load();

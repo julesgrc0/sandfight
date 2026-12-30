@@ -10,6 +10,10 @@ const LEFT_WIDTH: i32 = 150;
 const RIGHT_WIDTH: i32 = 124;
 const PREVIEW_HEIGHT: i32 = 112;
 pub(super) const PREVIEW_ZOOM: i32 = 4;
+pub(super) const TOOL_COUNT: usize = 8;
+pub(super) const OPTION_COUNT: usize = 10;
+const WIDE_OPTIONS: usize = 3;
+const WIDE_ROWS: i32 = 3;
 const CARD_BORDER: i32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,13 +29,15 @@ pub struct SpriteLayout {
     pub thumb_gap: i32,
     pub frame_buttons: [Rect; 5],
     pub swatches: Vec<Rect>,
-    pub tools: [Rect; 2],
+    pub tools: [Rect; TOOL_COUNT],
+    pub options: [Rect; OPTION_COUNT],
     pub team: [Rect; 3],
     pub look: [Rect; 3],
     pub preview: Rect,
     pub play: Rect,
     pub speeds: [Rect; 3],
     pub undo: Rect,
+    pub redo: Rect,
     pub save: Rect,
     pub status: Rect,
 }
@@ -47,12 +53,14 @@ impl SpriteLayout {
             self.preview,
             self.play,
             self.undo,
+            self.redo,
             self.save,
             self.status,
         ];
         rects.extend(self.frame_buttons);
         rects.extend(self.swatches.iter().copied());
         rects.extend(self.tools);
+        rects.extend(self.options);
         rects.extend(self.team);
         rects.extend(self.look);
         rects.extend(self.speeds);
@@ -167,7 +175,31 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         w: center_w,
         h: thumb_size,
     };
-    let canvas_top = top + row + gap;
+    let tools_top = top + row + gap;
+    let tools = std::array::from_fn(|index| Rect {
+        x: center_x + index as i32 * (row + gap),
+        y: tools_top,
+        w: row,
+        h: row,
+    });
+    let options_top = tools_top + row + gap;
+    let mut option_x = center_x;
+    let options = std::array::from_fn(|index| {
+        let w = if index < WIDE_OPTIONS {
+            WIDE_ROWS * row
+        } else {
+            row
+        };
+        let rect = Rect {
+            x: option_x,
+            y: options_top,
+            w,
+            h: row,
+        };
+        option_x += w + gap;
+        rect
+    });
+    let canvas_top = options_top + row + gap;
     let canvas = Rect {
         x: center_x,
         y: canvas_top,
@@ -197,8 +229,6 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         y += height + gap;
         area
     };
-    let tools_area = next_row(row);
-    let tool_rects = split_row(tools_area, 2, gap);
     let team = stepper(next_row(row), gap);
     let look = stepper(next_row(row), gap);
     let preview_room = bottom - look[0].y - look[0].h - gap - 2 * (row + gap);
@@ -217,7 +247,7 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         h: row,
     };
     let speed_rects = split_row(speed_area, 3, gap);
-    let history = split_row(next_row(row), 2, gap);
+    let history = split_row(next_row(row), 3, gap);
     SpriteLayout {
         list,
         row,
@@ -230,14 +260,16 @@ pub fn sprite_layout(screen: (i32, i32), scale: i32, text: i32) -> SpriteLayout 
         thumb_gap: gap,
         frame_buttons,
         swatches,
-        tools: [tool_rects[0], tool_rects[1]],
+        tools,
+        options,
         team,
         look,
         preview,
         play,
         speeds: [speed_rects[0], speed_rects[1], speed_rects[2]],
         undo: history[0],
-        save: history[1],
+        redo: history[1],
+        save: history[2],
         status,
     }
 }

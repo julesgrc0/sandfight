@@ -84,10 +84,23 @@ pub enum Icon {
     Bomb,
     Truck,
     Code,
+    PaintBucket,
+    Slash,
+    Square,
+    Circle,
+    SquareDashed,
+    Pipette,
+    Redo,
+    FlipHorizontal,
+    FlipVertical,
+    Scissors,
+    ClipboardPaste,
+    Grid,
+    Layers,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 77] = [
+    pub const ALL: [Icon; 90] = [
         Icon::Play,
         Icon::Pause,
         Icon::Settings,
@@ -165,6 +178,19 @@ impl Icon {
         Icon::Bomb,
         Icon::Truck,
         Icon::Code,
+        Icon::PaintBucket,
+        Icon::Slash,
+        Icon::Square,
+        Icon::Circle,
+        Icon::SquareDashed,
+        Icon::Pipette,
+        Icon::Redo,
+        Icon::FlipHorizontal,
+        Icon::FlipVertical,
+        Icon::Scissors,
+        Icon::ClipboardPaste,
+        Icon::Grid,
+        Icon::Layers,
     ];
 
     pub fn lucide_name(self) -> &'static str {
@@ -246,6 +272,19 @@ impl Icon {
             Icon::Bomb => "bomb",
             Icon::Truck => "truck",
             Icon::Code => "code",
+            Icon::PaintBucket => "paint-bucket",
+            Icon::Slash => "slash",
+            Icon::Square => "square",
+            Icon::Circle => "circle",
+            Icon::SquareDashed => "square-dashed",
+            Icon::Pipette => "pipette",
+            Icon::Redo => "redo-2",
+            Icon::FlipHorizontal => "flip-horizontal-2",
+            Icon::FlipVertical => "flip-vertical-2",
+            Icon::Scissors => "scissors",
+            Icon::ClipboardPaste => "clipboard-paste",
+            Icon::Grid => "grid-3x3",
+            Icon::Layers => "layers",
         }
     }
 }

@@ -1,4 +1,12 @@
-use std::collections::VecDeque;
+mod history;
+mod paint;
+mod selection;
+mod shapes;
+
+use history::{History, Stroke};
+use selection::Clipboard;
+use sf_core::IRect;
+pub use shapes::line_pixels;
 
 use sf_assets::{
     Pixel, SheetSprite, SheetWriteError, SpriteFile, palette_color, palette_key, write_sprites,
@@ -7,11 +15,70 @@ use sf_assets::{
 pub const MAX_HISTORY: usize = 64;
 pub const MIN_FRAMES: usize = 1;
 pub const MAX_FRAMES: usize = 16;
+pub const MAX_BRUSH: u8 = 4;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Tool {
     Brush,
     Eraser,
+    Fill,
+    Line,
+    Rectangle,
+    Ellipse,
+    Select,
+    Picker,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Symmetry {
+    #[default]
+    None,
+    Vertical,
+    Horizontal,
+    Both,
+}
+
+impl Symmetry {
+    pub fn axes(self) -> (bool, bool) {
+        match self {
+            Symmetry::None => (false, false),
+            Symmetry::Vertical => (true, false),
+            Symmetry::Horizontal => (false, true),
+            Symmetry::Both => (true, true),
+        }
+    }
+
+    pub fn next(self) -> Symmetry {
+        match self {
+            Symmetry::None => Symmetry::Vertical,
+            Symmetry::Vertical => Symmetry::Horizontal,
+            Symmetry::Horizontal => Symmetry::Both,
+            Symmetry::Both => Symmetry::None,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Brush {
+    pub size: u8,
+    pub symmetry: Symmetry,
+    pub outline_only: bool,
+}
+
+impl Default for Brush {
+    fn default() -> Brush {
+        Brush {
+            size: 1,
+            symmetry: Symmetry::None,
+            outline_only: true,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Axis {
+    Horizontal,
+    Vertical,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -45,16 +112,6 @@ impl Ink {
     }
 }
 
-struct UndoStep {
-    file: usize,
-    sprite: usize,
-    before: SheetSprite,
-}
-
-struct Stroke {
-    before: SheetSprite,
-}
-
 pub struct SpriteEditor {
     files: Vec<SpriteFile>,
     baseline: Vec<Vec<SheetSprite>>,
@@ -63,7 +120,11 @@ pub struct SpriteEditor {
     frame: usize,
     tool: Tool,
     ink: Ink,
-    history: VecDeque<UndoStep>,
+    brush: Brush,
+    all_frames: bool,
+    selection: Option<IRect>,
+    clipboard: Option<Clipboard>,
+    history: History,
     stroke: Option<Stroke>,
     revision: u64,
 }
@@ -83,7 +144,11 @@ impl SpriteEditor {
             frame: 0,
             tool: Tool::Brush,
             ink: Ink::Key('k'),
-            history: VecDeque::new(),
+            brush: Brush::default(),
+            all_frames: false,
+            selection: None,
+            clipboard: None,
+            history: History::default(),
             stroke: None,
             revision: 0,
         }
@@ -133,21 +198,35 @@ impl SpriteEditor {
         self.ink = ink;
     }
 
-    pub fn history_len(&self) -> usize {
-        self.history.len()
+    pub fn brush(&self) -> Brush {
+        self.brush
     }
 
-    pub fn can_undo(&self) -> bool {
-        !self.history.is_empty()
+    pub fn set_brush(&mut self, brush: Brush) {
+        self.brush = Brush {
+            size: brush.size.clamp(1, MAX_BRUSH),
+            ..brush
+        };
     }
 
-    pub fn select(&mut self, file: usize, sprite: usize) {
+    pub fn all_frames(&self) -> bool {
+        self.all_frames
+    }
+
+    pub fn set_all_frames(&mut self, all_frames: bool) {
+        self.all_frames = all_frames;
+    }
+
+    pub fn open(&mut self, file: usize, sprite: usize) {
         self.end_stroke();
         if self
             .files
             .get(file)
             .is_some_and(|candidate| sprite < candidate.sprites.len())
         {
+            if (file, sprite) != (self.file, self.sprite) {
+                self.selection = None;
+            }
             self.file = file;
             self.sprite = sprite;
             self.frame = 0;
@@ -170,50 +249,6 @@ impl SpriteEditor {
         inside.then(|| y as usize * sprite.width as usize + x as usize)
     }
 
-    fn sprite_mut(&mut self) -> &mut SheetSprite {
-        &mut self.files[self.file].sprites[self.sprite]
-    }
-
-    pub fn begin_stroke(&mut self) {
-        self.end_stroke();
-        self.stroke = Some(Stroke {
-            before: self.sprite().clone(),
-        });
-    }
-
-    pub fn paint(&mut self, x: i32, y: i32) -> bool {
-        let pixel = match self.tool {
-            Tool::Eraser => Pixel::Clear,
-            Tool::Brush => match self.ink.pixel() {
-                Some(pixel) => pixel,
-                None => return false,
-            },
-        };
-        let Some(index) = self.index_of(x, y) else {
-            return false;
-        };
-        if self.stroke.is_none() {
-            self.begin_stroke();
-        }
-        let frame = self.frame;
-        let slot = &mut self.sprite_mut().frames[frame][index];
-        if *slot == pixel {
-            return false;
-        }
-        *slot = pixel;
-        self.revision += 1;
-        true
-    }
-
-    pub fn end_stroke(&mut self) {
-        let Some(stroke) = self.stroke.take() else {
-            return;
-        };
-        if stroke.before != *self.sprite() {
-            self.push_step(stroke.before);
-        }
-    }
-
     pub fn pick(&mut self, x: i32, y: i32) -> bool {
         let Some(ink) = self.pixel_at(x, y).and_then(Ink::of_pixel) else {
             return false;
@@ -222,37 +257,16 @@ impl SpriteEditor {
         true
     }
 
-    fn push_step(&mut self, before: SheetSprite) {
-        self.history.push_back(UndoStep {
-            file: self.file,
-            sprite: self.sprite,
-            before,
-        });
-        while self.history.len() > MAX_HISTORY {
-            self.history.pop_front();
-        }
-    }
-
-    pub fn undo(&mut self) -> bool {
-        self.end_stroke();
-        let Some(step) = self.history.pop_back() else {
-            return false;
-        };
-        self.file = step.file;
-        self.sprite = step.sprite;
-        self.files[step.file].sprites[step.sprite] = step.before;
-        self.frame = self.frame.min(self.frame_count() - 1);
-        self.revision += 1;
-        true
-    }
-
     fn edit_frames(&mut self, edit: impl FnOnce(&mut Vec<Vec<Pixel>>, usize) -> usize) {
         self.end_stroke();
         let before = self.sprite().clone();
         let current = self.frame;
-        let next = edit(&mut self.sprite_mut().frames, current);
+        let next = edit(
+            &mut self.files[self.file].sprites[self.sprite].frames,
+            current,
+        );
         self.frame = next;
-        self.push_step(before);
+        self.push_step(before, self.selection);
         self.revision += 1;
     }
 
@@ -346,7 +360,10 @@ impl SpriteEditor {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests;
+
+#[cfg(test)]
+mod basic_tests {
     use super::*;
     use sf_assets::{parse_sprites, sprite_files};
 
@@ -461,13 +478,13 @@ mod tests {
         let mut files = sprite_files();
         files.truncate(2);
         let mut editor = SpriteEditor::new(files);
-        editor.select(0, 0);
+        editor.open(0, 0);
         editor.set_ink(Ink::Key('w'));
         editor.begin_stroke();
         editor.paint(0, 0);
         editor.end_stroke();
         let changed = editor.sprite().clone();
-        editor.select(1, 0);
+        editor.open(1, 0);
         assert!(editor.undo());
         assert_eq!(editor.selected(), (0, 0));
         assert_ne!(*editor.sprite(), changed);

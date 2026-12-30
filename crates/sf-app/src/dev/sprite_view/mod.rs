@@ -1,16 +1,19 @@
 mod canvas;
+mod interact;
 mod layout;
 mod preview;
 mod timeline;
+mod toolbar;
 mod tools;
 
-pub use canvas::{Canvas, MAX_ZOOM, MIN_ZOOM, line_pixels};
+pub use crate::dev::sprite_editor::line_pixels;
+pub use canvas::{Canvas, MAX_ZOOM, MIN_ZOOM};
 pub use layout::{DialogLayout, SpriteLayout, dialog_layout, fitted, sprite_layout};
 pub(crate) use layout::{bounds, split_row, stepper};
 pub use preview::{animation_seconds_per_frame, preview_frame};
 
 use crate::dev::shortcuts::command_held;
-use crate::dev::sprite_editor::{SpriteEditor, Tool};
+use crate::dev::sprite_editor::SpriteEditor;
 use crate::dialog::{ChoiceLayout, draw_choice_dialog};
 use crate::gfx::color;
 use crate::input::{FrameInput, Key};
@@ -22,6 +25,7 @@ use crate::widget_style::Emphasis;
 use preview::DEFAULT_SPEED;
 use raylib::prelude::*;
 use sf_assets::{Catalog, Icon, SpriteFile, Team};
+use toolbar::TOOLS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewEvent {
@@ -62,7 +66,9 @@ pub struct SpriteView {
     camera: Option<(i32, (i32, i32))>,
     framed: (usize, usize),
     grab: Option<(i32, i32)>,
-    stroke: Option<((usize, usize), usize)>,
+    gesture: Option<interact::Gesture>,
+    hovered: Option<(i32, i32)>,
+    grid: bool,
     last_pixel: Option<(i32, i32)>,
     space_tap: bool,
     playing: bool,
@@ -82,7 +88,9 @@ impl Default for SpriteView {
             camera: None,
             framed: (0, 0),
             grab: None,
-            stroke: None,
+            gesture: None,
+            hovered: None,
+            grid: true,
             last_pixel: None,
             space_tap: false,
             playing: true,
@@ -135,6 +143,7 @@ impl SpriteView {
         }
         self.handle_keys(editor, input, &mut events);
         self.draw_list(d, ui, editor, input, &layout, scale);
+        let hint = self.draw_toolbar(d, ui, editor, input, &layout);
         self.draw_canvas(d, ui, editor, input, &layout, scale);
         self.draw_frames(d, ui, editor, input, &layout);
         self.draw_tools(d, ui, editor, input, &layout, scale);
@@ -160,6 +169,9 @@ impl SpriteView {
             scale,
             theme().text_dim,
         );
+        if let Some(hint) = hint {
+            Self::draw_hint(d, ui, hint, context.screen, scale);
+        }
         d.gui_unlock();
         events
     }
@@ -182,6 +194,49 @@ impl SpriteView {
         line
     }
 
+    fn arrow(editor: &mut SpriteEditor, step: (i32, i32), alt: bool) {
+        if editor.selection().is_some() || alt {
+            editor.nudge(step.0, step.1);
+        } else if step.0 < 0 {
+            editor.set_frame(editor.frame().saturating_sub(1));
+        } else if step.0 > 0 {
+            editor.set_frame(editor.frame() + 1);
+        }
+    }
+
+    fn handle_shortcut(
+        &mut self,
+        editor: &mut SpriteEditor,
+        key: Key,
+        input: &FrameInput,
+        events: &mut Vec<ViewEvent>,
+    ) {
+        match key {
+            Key::Z if interact::shift_held(input) => {
+                editor.redo();
+            }
+            Key::Z => {
+                editor.undo();
+            }
+            Key::Y => {
+                editor.redo();
+            }
+            Key::S => events.push(ViewEvent::Save),
+            Key::C => {
+                editor.copy();
+            }
+            Key::X => {
+                editor.cut();
+            }
+            Key::V => {
+                if let Some(at) = self.paste_target(editor) {
+                    editor.paste(at);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn handle_keys(
         &mut self,
         editor: &mut SpriteEditor,
@@ -189,19 +244,27 @@ impl SpriteView {
         events: &mut Vec<ViewEvent>,
     ) {
         let control = command_held(&input.down);
-        for key in &input.pressed {
+        let alt = input.down.contains(&Key::LeftAlt) || input.down.contains(&Key::RightAlt);
+        for &key in &input.pressed {
             match key {
-                Key::Z if control => {
-                    editor.undo();
-                }
-                Key::S if control => events.push(ViewEvent::Save),
-                Key::B if !control => editor.set_tool(Tool::Brush),
-                Key::E if !control => editor.set_tool(Tool::Eraser),
-                Key::Left => editor.set_frame(editor.frame().saturating_sub(1)),
-                Key::Right => editor.set_frame(editor.frame() + 1),
+                Key::Left => Self::arrow(editor, (-1, 0), alt),
+                Key::Right => Self::arrow(editor, (1, 0), alt),
+                Key::Up => Self::arrow(editor, (0, -1), alt),
+                Key::Down => Self::arrow(editor, (0, 1), alt),
                 Key::Space => self.space_tap = true,
-                Key::Num0 if !control => self.camera = None,
-                _ => {}
+                _ if control => self.handle_shortcut(editor, key, input, events),
+                Key::Num0 => self.camera = None,
+                Key::H => self.grid = !self.grid,
+                Key::Delete | Key::Backspace => {
+                    editor.erase();
+                }
+                _ => {
+                    if let Some(&(tool, ..)) =
+                        TOOLS.iter().find(|(_, shortcut, ..)| *shortcut == key)
+                    {
+                        editor.set_tool(tool);
+                    }
+                }
             }
         }
         if self.space_tap && !input.down.contains(&Key::Space) {
@@ -302,7 +365,7 @@ impl SpriteView {
             if let Some(Entry::Sprite(file, sprite)) = self.list_press.take()
                 && !step.dragged
             {
-                editor.select(file, sprite);
+                editor.open(file, sprite);
                 self.clock = 0.0;
             }
             self.list_press = None;
@@ -325,6 +388,15 @@ impl SpriteView {
             editor.can_undo(),
         ) {
             editor.undo();
+        }
+        if ui.press(
+            d,
+            bounds(&layout.redo),
+            ("", Some(Icon::Redo)),
+            Emphasis::Normal,
+            editor.can_redo(),
+        ) {
+            editor.redo();
         }
         if ui.press(
             d,
@@ -370,6 +442,49 @@ pub fn draw_leave_dialog(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dev::sprite_editor::Tool;
+
+    fn pressed(down: &[Key], key: Key) -> FrameInput {
+        FrameInput {
+            down: down.to_vec(),
+            pressed: vec![key],
+            ..FrameInput::default()
+        }
+    }
+
+    #[test]
+    fn shortcuts_pick_tools_save_and_step_through_frames() {
+        let mut view = SpriteView::default();
+        let mut editor = SpriteEditor::new(sf_assets::sprite_files());
+        let mut events = Vec::new();
+        for (tool, key, ..) in TOOLS {
+            view.handle_keys(&mut editor, &pressed(&[], key), &mut events);
+            assert_eq!(editor.tool(), tool);
+        }
+        assert!(events.is_empty());
+        view.handle_keys(
+            &mut editor,
+            &pressed(&[Key::LeftControl], Key::S),
+            &mut events,
+        );
+        assert_eq!(events, [ViewEvent::Save]);
+        assert_eq!(editor.tool(), Tool::Picker);
+        editor.add_frame();
+        view.handle_keys(&mut editor, &pressed(&[], Key::Left), &mut events);
+        assert_eq!(editor.frame(), 0);
+        view.handle_keys(
+            &mut editor,
+            &pressed(&[Key::LeftControl], Key::Z),
+            &mut events,
+        );
+        assert!(editor.can_redo());
+        view.handle_keys(
+            &mut editor,
+            &pressed(&[Key::LeftControl], Key::Y),
+            &mut events,
+        );
+        assert!(!editor.can_redo());
+    }
 
     #[test]
     fn entries_list_a_header_before_the_sprites_of_each_file() {

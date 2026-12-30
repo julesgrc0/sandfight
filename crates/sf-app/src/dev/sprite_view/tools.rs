@@ -67,16 +67,9 @@ impl SpriteView {
             d.draw_rectangle_lines_ex(bounds(rect), thickness, color(outline));
             if input.left_pressed && rect.contains(input.mouse) {
                 editor.set_ink(ink);
-                editor.set_tool(Tool::Brush);
-            }
-        }
-        let tools = [
-            (Icon::Paintbrush, Tool::Brush),
-            (Icon::Eraser, Tool::Eraser),
-        ];
-        for (rect, (icon, tool)) in layout.tools.iter().zip(tools) {
-            if ui.icon_button(d, rect, icon, editor.tool() == tool, scale) {
-                editor.set_tool(tool);
+                if matches!(editor.tool(), Tool::Eraser | Tool::Picker | Tool::Select) {
+                    editor.set_tool(Tool::Brush);
+                }
             }
         }
         let [previous, label, next] = layout.team;
