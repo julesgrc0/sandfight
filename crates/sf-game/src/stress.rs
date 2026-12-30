@@ -1,10 +1,11 @@
+use crate::building::BuildingKind;
 use crate::mapgen::generate;
 use crate::{
-    Bot, BotLevel, Cargo, CrateKind, FlyoverKind, Game, GameSettings, MapSize, Phase, TerrainMode,
-    TickInput, WeaponKind,
+    Bot, BotLevel, Cargo, CrateKind, Facing, FlyoverKind, Game, GameSettings, MapSize, Phase,
+    TerrainMode, TickInput, WeaponKind,
 };
 use serde::Serialize;
-use sf_core::{IRect, Rng};
+use sf_core::{IRect, IVec2, Rng};
 use sf_sim::{Material, World};
 
 pub const PLAYERS: usize = 4;
@@ -22,7 +23,14 @@ const FOREST_FIRES: usize = 12;
 const FOREST_FIRE_RADIUS: i32 = 3;
 const FOREST_SCAN_STEP: usize = 7;
 const FLYOVER_PERIOD: u32 = 300;
+const BUILDING_ROW_DIVISOR: i32 = 8;
 const STRIKE_MISSILES: i32 = 3;
+const STRESS_BUILDINGS: [BuildingKind; 4] = [
+    BuildingKind::Turret,
+    BuildingKind::Interceptor,
+    BuildingKind::Tesla,
+    BuildingKind::Fan,
+];
 const SUPPLY_CRATES: i32 = 2;
 const MATCH_TICK_LIMIT: u32 = 20_000;
 const EVERYTHING_TICKS: u32 = 1200;
@@ -87,6 +95,10 @@ impl Scenario {
 
     fn reacts(self) -> bool {
         matches!(self, Scenario::Reactions | Scenario::Everything)
+    }
+
+    fn builds(self) -> bool {
+        self == Scenario::Everything
     }
 
     fn flies(self) -> bool {
@@ -230,6 +242,18 @@ fn ignite_forests(world: &mut World) {
     }
 }
 
+fn place_buildings(game: &mut Game, (first, last): (i32, i32)) {
+    let gap = (last - first) / (STRESS_BUILDINGS.len() as i32 + 1);
+    let y = game.world().height() / BUILDING_ROW_DIVISOR;
+    for (owner, kind) in STRESS_BUILDINGS.into_iter().enumerate() {
+        let top_left = IVec2 {
+            x: first + gap * (owner as i32 + 1),
+            y,
+        };
+        game.add_building(kind, owner as u8, top_left, Facing::Right);
+    }
+}
+
 pub struct Script {
     scenario: Scenario,
     rng: Rng,
@@ -248,6 +272,9 @@ impl Script {
         let height = game.world().height();
         let bounds = game.play_bounds();
         let (first, last) = bounds;
+        if self.scenario.builds() && tick == 0 {
+            place_buildings(game, bounds);
+        }
         if self.scenario.floods() {
             if tick == 0 {
                 fill_pool(game.world_mut(), bounds);
@@ -504,6 +531,19 @@ mod tests {
         );
         assert_ne!(quiet.checksum, stormy.checksum);
         assert!(stormy.moved_cells.max > quiet.moved_cells.max);
+    }
+
+    #[test]
+    fn the_everything_scenario_runs_with_buildings() {
+        let mut kinds = Vec::new();
+        observe(Scenario::Everything, small(2), &mut |game, _| {
+            kinds = game
+                .buildings()
+                .iter()
+                .map(|building| building.kind)
+                .collect();
+        });
+        assert_eq!(kinds, STRESS_BUILDINGS);
     }
 
     #[test]

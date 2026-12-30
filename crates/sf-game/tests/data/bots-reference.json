@@ -27,7 +27,13 @@
         "Bubble",
         "Girder",
         "Sheep",
-        "HomingMissile"
+        "HomingMissile",
+        "Turret",
+        "Stairs",
+        "Fort",
+        "Interceptor",
+        "Tesla",
+        "Fan"
       ],
       "weighs_knockback": false,
       "reranks_shots": false,

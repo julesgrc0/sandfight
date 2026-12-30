@@ -369,6 +369,7 @@ stateDiagram-v2
 - Un bloc Test lit un fait de la partie et choisit une de ses deux sorties ; un bloc Réglage multiplie un poids (état, danger, arme, caprice). Les faits sur les tirs n'existent qu'entre Plan et Choose, et les poids déjà consommés par la planification y sont refusés.
 - `BotState` (Collect, Reposition, etc.) qualifie un plan, pas une étape du diagramme. Conduire un engin est `BotTask::Pilot`, la pilule `PillStep`, et `TimeChoice` a son choisisseur.
 - Planificateur (`bot_planner.rs`) : chaque destination est simulée sur une copie ; `shot_is_safe` écarte les tirs contre son camp.
+- Bâtiments (`bot_buildings.rs`) : depuis la position de départ seulement, tourelle si un site permis voit un ennemi à portée, tesla si un ennemi est à moins de 45 cellules d'un site et aucune de ses unités ne trempe, missile de défense sous 50 points de vie, fort sous les yeux de deux ennemis. Un plan de bâtiment est retiré dès qu'un tir vaut autant ; il n'y en a pas si le camp en a déjà un de ce type, si l'arme figure parmi les derniers tirs ou après deux tours sans résultat. Escalier et soufflerie ne sont jamais planifiés, et Faible a toute la catégorie interdite. Un tir compte en plus un tiers des dégâts faits aux bâtiments ennemis.
 - Prévision (`bot_forecast.rs`) : tir et retraite joués sur une copie, par tranches ; un tir refusé est banni, 4 replanifications au plus.
 - Niveaux : Moyen et Fort ne creusent pas pour se cacher quand ils sont repérés, cèdent peu au caprice et préfèrent le cocktail de lave ; Moyen décote les tirs que sa propre erreur ferait manquer ; tous deux passent leur tour quand le feu va les achever. Faible n'a rien de cela.
 - Un changement de comportement écrit dans le code passe par un champ de `Tuning`, dont l'ancienne valeur est dans `crates/sf-game/tests/data/bots-reference.json` : les deux camps d'un duel partagent le même code.
@@ -533,7 +534,7 @@ stateDiagram-v2
 `sf-profile` enregistre où passe le temps dans les builds de débogage et avec la feature `profile` ; sinon `ENABLED` est faux et les appels sont vides.
 
 - Quatre mesures : portée, intervalle, compteur, marque ; les noms sont fermés dans `catalogue.rs`, une mesure neuve s'y ajoute d'abord.
-- `cargo xtask profile record` joue une partie de bots (`tools/sf-stress`, scénarios de `sf_game::stress`) ; la même graine rejoue la même partie.
+- `cargo xtask profile record` joue une partie de bots (`tools/sf-stress`, scénarios de `sf_game::stress`, dont `tout` pose aussi les quatre bâtiments actifs) ; la même graine rejoue la même partie.
 - Lecture : `report`, `frame`, `diff` (échoue si un poste ralentit de plus de 10 %), `view` (page HTML), `export` (Perfetto) ; F9 écrit la boîte noire.
 
 ## Applications mobiles

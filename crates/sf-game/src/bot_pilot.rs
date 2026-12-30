@@ -1,8 +1,10 @@
 #[cfg(test)]
 use crate::bot::BotLevel;
+use crate::bot_buildings::enemy_building_value;
 use crate::bot_memory::TRACKED_PLAYERS;
 use crate::bot_planner::damage_score;
 use crate::bot_terrain::{Environment, Walk};
+use crate::bot_weapons::Blast;
 #[cfg(test)]
 use crate::brain::Brains;
 use crate::brain::Tuning;
@@ -208,6 +210,13 @@ impl Gunnery {
             SHELL_DAMAGE,
         )
         .map_or(0, |(_, dealt)| dealt);
+        let blast = Blast {
+            at: impact,
+            radius: SHELL_RADIUS,
+            damage: SHELL_DAMAGE,
+            knockback: SHELL_KNOCKBACK,
+        };
+        let razed = enemy_building_value(&self.buildings, &self.units, self.player, &[blast]);
         let score = damage_score(
             &self.units,
             &after,
@@ -215,7 +224,7 @@ impl Gunnery {
             &self.priorities,
             hull,
             self.weights,
-        );
+        ) + razed;
         (score, landing)
     }
 }

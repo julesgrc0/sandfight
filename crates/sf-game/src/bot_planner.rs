@@ -1,5 +1,6 @@
 use crate::arsenal::{fist_targets, rifle_ray, teleport_rect};
 use crate::bot::{AIM_STEP, BotLevel, BotState, MAX_SIM_TICKS, ShotPlan, TurnPlan};
+use crate::bot_buildings::{enemy_building_value, is_construction};
 use crate::bot_grapple::Search;
 use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
@@ -527,7 +528,10 @@ impl PlanJob {
             return;
         }
         self.next += 1;
-        let (shots, fallback) = planner.finish();
+        let (mut shots, fallback) = planner.finish();
+        if destination.reach.buttons.is_empty() {
+            shots.extend(planner.construction_shots(game, &self.options.recent));
+        }
         let planner = planner.draft;
         self.simulated_ticks += planner.simulated_ticks;
         destination.fallback = fallback;
@@ -591,6 +595,7 @@ impl PlanJob {
         for shot in shots {
             let penalty = match shot.weapon {
                 WeaponKind::Teleporter | WeaponKind::Drill | WeaponKind::Grapple => 0,
+                weapon if is_construction(weapon) => 0,
                 _ => travel_penalty,
             };
             let taste = if shot.score < tuning.kill_bonus {
@@ -670,7 +675,27 @@ impl PlanJob {
         self.tunnel.is_some() && self.jump.is_none() && !self.killing()
     }
 
+    fn drop_outshot_constructions(&mut self) {
+        let best = self
+            .plans
+            .iter()
+            .filter_map(|plan| plan.shot)
+            .filter(|shot| can_kill(shot.weapon) && !is_construction(shot.weapon))
+            .map(|shot| shot.score)
+            .max();
+        let Some(best) = best else {
+            return;
+        };
+        let outshot = |shot: &ShotPlan| is_construction(shot.weapon) && shot.score <= best;
+        self.plans
+            .retain(|plan| !plan.shot.as_ref().is_some_and(outshot));
+        for destination in &mut self.destinations {
+            destination.top = destination.top.filter(|shot| !outshot(shot));
+        }
+    }
+
     pub fn finish(mut self) -> Vec<TurnPlan> {
+        self.drop_outshot_constructions();
         let sheltering = self.shelters();
         if self.tunnels()
             && let Some(plan) = self.tunnel.take()
@@ -1025,12 +1050,7 @@ impl Planner<'_> {
         let usable: Vec<WeaponKind> = PLAN_ORDER
             .into_iter()
             .filter(|&weapon| {
-                self.ammo[weapon.index()] != 0
-                    && !matches!(
-                        weapon.behavior(),
-                        Behavior::Build(_) | Behavior::Stairs | Behavior::Fort
-                    )
-                    && self.usable(weapon)
+                self.ammo[weapon.index()] != 0 && !is_construction(weapon) && self.usable(weapon)
             })
             .collect();
         while let Some(&weapon) = usable.get(self.progress.weapon) {
@@ -1109,7 +1129,7 @@ impl Planner<'_> {
         self.keep(plan);
     }
 
-    fn usable(&self, weapon: WeaponKind) -> bool {
+    pub(crate) fn usable(&self, weapon: WeaponKind) -> bool {
         if weapon == WeaponKind::AtomicBomb && self.opening {
             return false;
         }
@@ -1496,12 +1516,14 @@ impl Planner<'_> {
             return None;
         }
         let outcome = self.assess(&self.blasted(blasts));
+        let razed =
+            enemy_building_value(self.env.buildings, &self.units, self.shooter.player, blasts);
         let burnt = if weapon.behavior() == Behavior::Napalm {
             self.burn_value(blasts)
         } else {
             0
         };
-        Self::is_harmless_to_own(&outcome).then_some(outcome.score + burnt)
+        Self::is_harmless_to_own(&outcome).then_some(outcome.score + burnt + razed)
     }
 
     fn burn_value(&self, blasts: &[Blast]) -> i32 {

@@ -1,5 +1,6 @@
 pub mod arsenal;
 pub mod bot;
+mod bot_buildings;
 mod bot_facts;
 mod bot_forecast;
 mod bot_grapple;

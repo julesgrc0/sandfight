@@ -3,8 +3,8 @@ use crate::support::turns;
 use crate::support::{calm_settings, fill, flat_map, flat_map_of, held, to_phase};
 use sf_core::{IRect, IVec2};
 use sf_game::{
-    Bot, BotLevel, Brains, Buttons, Command, Game, GameEvent, GameSettings, MapSize, POWER_TICKS,
-    Personality, Phase, ShotPlan, TickInput, WeaponKind,
+    Bot, BotLevel, Brains, BuildingKind, Buttons, Command, Game, GameEvent, GameSettings, MapSize,
+    POWER_TICKS, Personality, Phase, ShotPlan, TickInput, WeaponKind,
 };
 use sf_sim::{Material, World};
 use std::sync::Arc;
@@ -201,6 +201,12 @@ fn every_level_may_use_its_weapons() {
         WeaponKind::Girder,
         WeaponKind::Sheep,
         WeaponKind::HomingMissile,
+        WeaponKind::Turret,
+        WeaponKind::Stairs,
+        WeaponKind::Fort,
+        WeaponKind::Interceptor,
+        WeaponKind::Tesla,
+        WeaponKind::Fan,
     ];
     for weapon in WeaponKind::ALL {
         assert_eq!(
@@ -809,5 +815,153 @@ fn a_bot_sheltered_by_the_drill_comes_back_out() {
             }
         }
         assert!(fired, "{level:?}");
+    }
+}
+
+const WOUNDED_HP: i32 = 40;
+
+fn built(game: &mut Game, level: BotLevel) -> Vec<BuildingKind> {
+    play(game, level);
+    game.buildings()
+        .iter()
+        .map(|building| building.kind)
+        .collect()
+}
+
+fn wounded_duel(weapon: WeaponKind) -> Game {
+    let settings = GameSettings {
+        unit_hp: WOUNDED_HP,
+        ..squads(1, weapon, 1)
+    };
+    crowd(&flat_map(), settings, &[SUBJECT_X], &[FAR_X])
+}
+
+fn crossfire() -> Game {
+    crowd(
+        &flat_map(),
+        squads(2, WeaponKind::Fort, 1),
+        &[SUBJECT_X, 100],
+        &[260, 320],
+    )
+}
+
+#[test]
+fn a_bot_places_a_turret_that_sees_an_enemy() {
+    for level in SKILLED {
+        let mut game = armed(&flat_map(), SUBJECT_X + 100, WeaponKind::Turret, 1);
+        assert_eq!(chosen(&game, level), Some(WeaponKind::Turret), "{level:?}");
+        assert_eq!(built(&mut game, level), [BuildingKind::Turret], "{level:?}");
+    }
+}
+
+#[test]
+fn a_bot_keeps_its_turret_when_no_site_sees_an_enemy() {
+    let mut map = flat_map();
+    fill(&mut map, IRect::new(215, 0, 234, 199), Material::Rock);
+    for level in SKILLED {
+        let game = armed(&map, SUBJECT_X + 150, WeaponKind::Turret, 1);
+        assert_ne!(chosen(&game, level), Some(WeaponKind::Turret), "{level:?}");
+    }
+}
+
+#[test]
+fn a_bot_plants_a_tesla_next_to_an_enemy() {
+    for level in SKILLED {
+        let mut game = armed(&flat_map(), SUBJECT_X + 70, WeaponKind::Tesla, 1);
+        assert_eq!(chosen(&game, level), Some(WeaponKind::Tesla), "{level:?}");
+        assert_eq!(built(&mut game, level), [BuildingKind::Tesla], "{level:?}");
+        let far = armed(&flat_map(), FAR_X, WeaponKind::Tesla, 1);
+        assert_ne!(chosen(&far, level), Some(WeaponKind::Tesla), "{level:?}");
+    }
+}
+
+#[test]
+fn a_wounded_bot_raises_a_missile_defence() {
+    for level in SKILLED {
+        let mut game = wounded_duel(WeaponKind::Interceptor);
+        assert_eq!(
+            chosen(&game, level),
+            Some(WeaponKind::Interceptor),
+            "{level:?}"
+        );
+        assert_eq!(
+            built(&mut game, level),
+            [BuildingKind::Interceptor],
+            "{level:?}"
+        );
+        let healthy = armed(&flat_map(), FAR_X, WeaponKind::Interceptor, 1);
+        assert_ne!(
+            chosen(&healthy, level),
+            Some(WeaponKind::Interceptor),
+            "{level:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bot_under_two_enemies_raises_a_fort() {
+    for level in SKILLED {
+        let mut game = crossfire();
+        assert_eq!(chosen(&game, level), Some(WeaponKind::Fort), "{level:?}");
+        let events = events_of_turn(&mut game, level);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, GameEvent::FortRaised { .. })),
+            "{level:?}"
+        );
+        let alone = armed(&flat_map(), FAR_X, WeaponKind::Fort, 1);
+        assert_ne!(chosen(&alone, level), Some(WeaponKind::Fort), "{level:?}");
+    }
+}
+
+#[test]
+fn stairs_and_the_wind_machine_are_never_planned() {
+    for weapon in [WeaponKind::Stairs, WeaponKind::Fan] {
+        for level in SKILLED {
+            let game = armed(&flat_map(), SUBJECT_X + 70, weapon, 3);
+            assert_ne!(chosen(&game, level), Some(weapon), "{level:?}");
+        }
+    }
+}
+
+#[test]
+fn a_good_shot_comes_before_a_building() {
+    let ammo = ammo_of(&[
+        (WeaponKind::Rocket, 3),
+        (WeaponKind::Turret, 1),
+        (WeaponKind::Fist, -1),
+    ]);
+    let game = subject_first(&flat_map(), at(SUBJECT_X), at(SUBJECT_X + 100), ammo, 1);
+    for level in SKILLED {
+        assert_eq!(chosen(&game, level), Some(WeaponKind::Rocket), "{level:?}");
+    }
+}
+
+#[test]
+fn a_bot_does_not_build_the_same_building_twice() {
+    for level in SKILLED {
+        let mut game = armed(&flat_map(), SUBJECT_X + 100, WeaponKind::Turret, 3);
+        let mut bots = bots_of(&[level, level], SEED);
+        for _ in 0..6 {
+            run_turn(&mut game, &mut bots, |_| {});
+        }
+        assert!(
+            game.buildings().len() <= 2,
+            "{level:?}: {:?}",
+            game.buildings()
+        );
+    }
+}
+
+#[test]
+fn a_weak_bot_never_builds() {
+    for weapon in [
+        WeaponKind::Turret,
+        WeaponKind::Tesla,
+        WeaponKind::Interceptor,
+    ] {
+        let mut game = armed(&flat_map(), SUBJECT_X + 70, weapon, 1);
+        assert_eq!(built(&mut game, BotLevel::Faible), []);
     }
 }
