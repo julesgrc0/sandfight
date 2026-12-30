@@ -545,3 +545,43 @@ fn napalm_scorches_the_three_targets() {
     pupil.fire();
     pupil.wins();
 }
+
+fn release_the_sheep() -> Pupil {
+    let mut pupil = Pupil::facing(WeaponKind::Sheep);
+    pupil.fire();
+    pupil
+}
+
+#[test]
+fn the_sheep_is_blown_up_beside_the_target() {
+    let mut pupil = release_the_sheep();
+    pupil.until(Buttons::empty(), |course| {
+        course
+            .game()
+            .walkers()
+            .iter()
+            .any(|sheep| sheep.body.center().x >= 381)
+    });
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn a_sheep_left_alone_runs_past_the_target() {
+    let mut pupil = release_the_sheep();
+    pupil.until(Buttons::empty(), |course| {
+        course.game().walkers().is_empty()
+    });
+    pupil.wait(120);
+    assert_ne!(pupil.course.outcome(), Some(Outcome::Won));
+    assert!(pupil.course.game().units()[1].alive);
+}
+
+#[test]
+fn the_missile_goes_round_the_wall() {
+    let mut pupil = Pupil::facing(WeaponKind::HomingMissile);
+    let target = pupil.course.game().units()[1].center();
+    pupil.order(Command::SetTarget(target));
+    pupil.throw(75, 80);
+    pupil.wins();
+}
