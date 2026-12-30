@@ -1335,7 +1335,7 @@ mod tests {
             editor.set_level(level);
             assert_clean(editor.nodes());
             for link in wiring(editor.nodes()).links {
-                assert_eq!(link.editable, link.from <= 3, "{link:?}");
+                assert_eq!(link.editable, !(4..=11).contains(&link.from), "{link:?}");
             }
         }
         assert_clean(grown().nodes());

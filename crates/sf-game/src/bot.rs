@@ -647,6 +647,9 @@ impl Bot {
         if let Some(input) = self.head_for_vehicle(game, unit.id) {
             return input;
         }
+        if self.gives_up_alight(unit) {
+            return self.end_turn();
+        }
         let (destination, shot) = match &self.turn.plan {
             Some(plan) => {
                 if let Some(&buttons) = plan.moves.get(self.turn.move_index) {
@@ -761,6 +764,13 @@ impl Bot {
             });
         }
         input
+    }
+
+    fn gives_up_alight(&self, unit: &Unit) -> bool {
+        self.turn.move_index == 0
+            && !self.turn.selected
+            && unit.burning_ticks > 0
+            && unit.hp <= self.tuning().burning_skip_health
     }
 
     fn weighs_vehicles(&self, game: &Game) -> bool {

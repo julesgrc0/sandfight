@@ -620,7 +620,7 @@ impl PlanJob {
             return self.plans.is_empty() && self.refuge_plan().is_none();
         }
         self.wounded
-            || self.options.spotted
+            || self.options.spotted && self.tuning().digs_in_when_spotted
             || self.advancing && !self.solid() && self.advance_plan().is_none()
     }
 
@@ -1095,7 +1095,9 @@ impl Planner<'_> {
             self.progress.cursor = 0;
             self.shortlist();
         }
-        if !self.tuning().weighs_knockback {
+        let knocks = self.tuning().weighs_knockback;
+        let steadies = self.tuning().expects_noise && self.tuning().aim_noise > 0;
+        if !knocks && !steadies {
             return true;
         }
         while self.progress.cursor < self.candidates.len() {
@@ -1103,9 +1105,12 @@ impl Planner<'_> {
                 return false;
             }
             let shot = self.candidates[self.progress.cursor];
-            if self.can_fly(shot.weapon) {
+            let index = self.progress.cursor;
+            if steadies {
+                self.candidates[index].score = self.steadied_score(&shot);
+            }
+            if knocks && self.can_fly(shot.weapon) {
                 let bonus = self.knock_bonus(&shot);
-                let index = self.progress.cursor;
                 self.candidates[index].score += bonus;
             }
             self.progress.cursor += 1;
@@ -1864,6 +1869,36 @@ impl Planner<'_> {
                 .collect(),
             _ => Vec::new(),
         }
+    }
+
+    pub(crate) fn steadied_score(&mut self, plan: &ShotPlan) -> i32 {
+        if plan.swing.is_some()
+            || plan.weapon.behavior() == Behavior::Beam
+            || !matches!(
+                plan.weapon.spec().aiming,
+                Aiming::Angle | Aiming::AngleAndPower
+            )
+        {
+            return plan.score;
+        }
+        let noise = self.tuning().aim_noise;
+        let mut total = 2 * plan.score;
+        for offset in [-noise, noise] {
+            let mut skewed = *plan;
+            skewed.aim_degrees += offset;
+            let blasts = self.blasts_of(&skewed);
+            if !blasts.is_empty() {
+                total += self
+                    .safe_score(skewed.weapon, &blasts)
+                    .unwrap_or(-plan.score.max(0));
+            }
+        }
+        let floor = if plan.score >= self.tuning().kill_bonus {
+            plan.score / 2 + 1
+        } else {
+            i32::MIN
+        };
+        (total / 4).max(floor)
     }
 
     fn knock_bonus(&mut self, plan: &ShotPlan) -> i32 {

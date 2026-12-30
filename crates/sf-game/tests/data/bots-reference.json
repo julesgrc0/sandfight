@@ -37,7 +37,10 @@
       "solid_shot_score": 12,
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
-      "lava_push_bonus": 25
+      "lava_push_bonus": 25,
+      "expects_noise": false,
+      "digs_in_when_spotted": true,
+      "burning_skip_health": 0
     },
     "graph": {
       "nodes": [
@@ -239,7 +242,10 @@
       "solid_shot_score": 12,
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
-      "lava_push_bonus": 25
+      "lava_push_bonus": 25,
+      "expects_noise": false,
+      "digs_in_when_spotted": true,
+      "burning_skip_health": 0
     },
     "graph": {
       "nodes": [
@@ -441,7 +447,10 @@
       "solid_shot_score": 12,
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
-      "lava_push_bonus": 25
+      "lava_push_bonus": 25,
+      "expects_noise": false,
+      "digs_in_when_spotted": true,
+      "burning_skip_health": 0
     },
     "graph": {
       "nodes": [

@@ -1,4 +1,4 @@
-use crate::support::turns::{active_player, ammo_of, subject_first};
+use crate::support::turns::{REFERENCE, active_player, ammo_of, reference_brains, subject_first};
 use crate::support::{flat_map, to_phase};
 use serde_json::{Value, json};
 use sf_core::IVec2;
@@ -12,7 +12,6 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 const SHIPPED: &str = include_str!("../../data/bots.json");
-const REFERENCE: &str = include_str!("../data/bots-reference.json");
 const BLOCK_WIDTH: i32 = 160;
 const BLOCK_HEIGHT: i32 = 48;
 const BLOCK_GAP: i32 = 40;
@@ -58,13 +57,50 @@ fn checksum_after_match(level: BotLevel, brains: &Arc<Brains>) -> u64 {
 
 #[test]
 fn bots_play_as_before() {
-    let brains = Arc::new(reference());
+    assert_eq!(match_checksums(Brains::shipped()), SHIPPED_CHECKSUMS);
+}
+
+#[test]
+fn the_reference_brains_keep_the_old_behaviour() {
+    let brains = reference_brains();
     assert_eq!(match_checksums(&brains), REFERENCE_CHECKSUMS);
+}
+
+#[test]
+fn the_stronger_levels_stop_hiding_tame_whims_and_favour_lava() {
+    let brains = Brains::shipped();
+    let unread = |_: Fact| 0;
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        let brain = brains.level(level);
+        assert!(!brain.tuning.digs_in_when_spotted, "{level:?}");
+        let first = brain.graph.walk(CodeStep::Assess, &unread).policy;
+        let taste = Dial::Weapon(WeaponKind::LavaCocktail);
+        assert_eq!(first.percent(taste), 150);
+        let late = brain.graph.walk(CodeStep::Plan, &unread).policy;
+        assert_eq!(late.percent(Dial::Whim), 25, "{level:?}");
+    }
+    assert!(brains.moyen.tuning.expects_noise);
+    let old = reference().faible;
+    assert_eq!(brains.faible.tuning, old.tuning);
+    let links = |graph: &Graph| -> Vec<_> {
+        graph
+            .nodes
+            .iter()
+            .map(|node| (node.id, node.block, node.next.clone()))
+            .collect()
+    };
+    assert_eq!(links(&brains.faible.graph), links(&old.graph));
 }
 
 const REFERENCE_CHECKSUMS: [u64; 3] = [
     17_443_949_819_413_238_242,
     8_104_928_888_381_370_428,
+    10_018_550_690_754_125_185,
+];
+
+const SHIPPED_CHECKSUMS: [u64; 3] = [
+    17_443_949_819_413_238_242,
+    2_211_221_122_421_949_389,
     10_018_550_690_754_125_185,
 ];
 
@@ -168,8 +204,8 @@ fn a_bot_thinks_with_the_brains_it_is_given() {
     assert!(spent_less < spent, "{spent_less} {spent}");
 }
 
-fn shipped_graph() -> Graph {
-    Brains::shipped().fort.graph.clone()
+fn neutral_graph() -> Graph {
+    reference().fort.graph
 }
 
 fn code_index(graph: &Graph, step: CodeStep) -> usize {
@@ -225,7 +261,7 @@ fn thinking_with(graph: &Graph) -> Arc<Brains> {
 
 #[test]
 fn a_test_block_picks_its_branch() {
-    let mut graph = shipped_graph();
+    let mut graph = neutral_graph();
     let calm = inserted(&mut graph, CodeStep::Assess, adjust(Dial::Danger, 50));
     let test = inserted(
         &mut graph,
@@ -258,7 +294,7 @@ fn a_test_block_picks_its_branch() {
 
 #[test]
 fn dials_multiply_along_the_path() {
-    let mut graph = shipped_graph();
+    let mut graph = neutral_graph();
     inserted(&mut graph, CodeStep::Plan, adjust(Dial::Attack, 200));
     inserted(&mut graph, CodeStep::Plan, adjust(Dial::Attack, 150));
     inserted(&mut graph, CodeStep::Plan, adjust(Dial::Collect, 300));
@@ -273,8 +309,8 @@ fn dials_multiply_along_the_path() {
 }
 
 #[test]
-fn the_shipped_graph_reads_no_fact() {
-    let graph = shipped_graph();
+fn the_neutral_graph_reads_no_fact() {
+    let graph = neutral_graph();
     let read = RefCell::new(Vec::new());
     for step in [CodeStep::Assess, CodeStep::Vehicles, CodeStep::Plan] {
         let walked = graph.walk(step, &|fact| {
@@ -288,7 +324,7 @@ fn the_shipped_graph_reads_no_fact() {
 
 #[test]
 fn a_loop_is_refused() {
-    let mut graph = shipped_graph();
+    let mut graph = neutral_graph();
     let first = inserted(&mut graph, CodeStep::Assess, adjust(Dial::Danger, 100));
     let second = inserted(&mut graph, CodeStep::Assess, test_of(Fact::Flood));
     graph
@@ -303,13 +339,13 @@ fn a_loop_is_refused() {
 
 #[test]
 fn an_unlinked_outlet_is_refused() {
-    let mut missing = shipped_graph();
+    let mut missing = neutral_graph();
     let fire = code_index(&missing, CodeStep::Fire);
     missing.nodes[fire].next.pop();
-    let mut dangling = shipped_graph();
+    let mut dangling = neutral_graph();
     inserted(&mut dangling, CodeStep::Assess, test_of(Fact::Flood));
     dangling.nodes.last_mut().expect("a test").next[1] = 999;
-    let mut crossed = shipped_graph();
+    let mut crossed = neutral_graph();
     let index = code_index(&crossed, CodeStep::Assess);
     let plan = crossed.nodes[code_index(&crossed, CodeStep::Plan)].id;
     crossed.nodes[index].next = vec![plan];
@@ -321,18 +357,18 @@ fn an_unlinked_outlet_is_refused() {
 
 #[test]
 fn a_broken_set_of_blocks_is_refused() {
-    let mut orphan = shipped_graph();
+    let mut orphan = neutral_graph();
     inserted(&mut orphan, CodeStep::Assess, adjust(Dial::Danger, 100));
     let index = code_index(&orphan, CodeStep::Assess);
     let vehicles = orphan.nodes[code_index(&orphan, CodeStep::Vehicles)].id;
     orphan.nodes[index].next = vec![vehicles];
-    let mut misplaced = shipped_graph();
+    let mut misplaced = neutral_graph();
     inserted(&mut misplaced, CodeStep::Retreat, adjust(Dial::Danger, 100));
-    let mut doubled = shipped_graph();
+    let mut doubled = neutral_graph();
     inserted(&mut doubled, CodeStep::Assess, Block::Code(CodeStep::Fire));
-    let mut wild = shipped_graph();
+    let mut wild = neutral_graph();
     inserted(&mut wild, CodeStep::Assess, adjust(Dial::Danger, 401));
-    let mut crowded = shipped_graph();
+    let mut crowded = neutral_graph();
     for _ in 0..54 {
         inserted(&mut crowded, CodeStep::Assess, adjust(Dial::Danger, 100));
     }
@@ -353,7 +389,7 @@ fn a_broken_set_of_blocks_is_refused() {
 fn a_late_fact_is_refused_before_planning() {
     for fact in [Fact::BestScore, Fact::KillAvailable] {
         for step in [CodeStep::Assess, CodeStep::Vehicles] {
-            let mut graph = shipped_graph();
+            let mut graph = neutral_graph();
             inserted(&mut graph, step, test_of(fact));
             let error = graph.validate().expect_err("a late fact");
             assert!(matches!(error, GraphError::LateFact(_)), "{error}");
@@ -362,7 +398,7 @@ fn a_late_fact_is_refused_before_planning() {
             let message = refusal(&brains.to_json());
             assert!(message.contains("moyen.graph"), "{message}");
         }
-        let mut graph = shipped_graph();
+        let mut graph = neutral_graph();
         inserted(&mut graph, CodeStep::Plan, test_of(fact));
         assert_eq!(graph.validate(), Ok(()));
     }
@@ -372,11 +408,11 @@ fn a_late_fact_is_refused_before_planning() {
 fn a_late_dial_is_refused_after_planning() {
     for dial in PLANNING_DIALS {
         for step in [CodeStep::Assess, CodeStep::Vehicles] {
-            let mut graph = shipped_graph();
+            let mut graph = neutral_graph();
             inserted(&mut graph, step, adjust(dial, 50));
             assert_eq!(graph.validate(), Ok(()), "{dial:?}");
         }
-        let mut graph = shipped_graph();
+        let mut graph = neutral_graph();
         let id = inserted(&mut graph, CodeStep::Plan, adjust(dial, 50));
         assert_eq!(graph.validate(), Err(GraphError::LateDial(id)), "{dial:?}");
         let mut brains = reference();
@@ -392,7 +428,7 @@ fn a_late_dial_is_refused_after_planning() {
         Dial::Reposition,
         Dial::Retreat,
     ] {
-        let mut graph = shipped_graph();
+        let mut graph = neutral_graph();
         inserted(&mut graph, CodeStep::Plan, adjust(dial, 50));
         assert_eq!(graph.validate(), Ok(()), "{dial:?}");
     }
@@ -406,7 +442,7 @@ fn raising_a_state_dial_never_lowers_a_plan() {
             let weighed: Vec<i32> = [0, 50, 100, 150, 200, 400]
                 .into_iter()
                 .map(|percent| {
-                    let mut graph = shipped_graph();
+                    let mut graph = neutral_graph();
                     inserted(&mut graph, CodeStep::Plan, adjust(dial, percent));
                     let policy = graph.walk(CodeStep::Plan, &|_| 0).policy;
                     policy.weigh_plan(dial, score)
@@ -419,12 +455,18 @@ fn raising_a_state_dial_never_lowers_a_plan() {
 }
 
 #[test]
-fn the_shipped_diagram_reads_left_to_right() {
-    let graph = shipped_graph();
+fn every_shipped_diagram_reads_left_to_right() {
+    let brains = Brains::shipped();
+    for level in [BotLevel::Faible, BotLevel::Moyen, BotLevel::Fort] {
+        assert_reads_left_to_right(&brains.level(level).graph);
+    }
+}
+
+fn assert_reads_left_to_right(graph: &Graph) {
     assert_eq!(graph.validate(), Ok(()));
     let columns: Vec<i32> = CodeStep::ALL
         .iter()
-        .map(|&step| graph.nodes[code_index(&graph, step)].at.0)
+        .map(|&step| graph.nodes[code_index(graph, step)].at.0)
         .collect();
     assert!(columns.is_sorted(), "{columns:?}");
     for (index, node) in graph.nodes.iter().enumerate() {
@@ -466,7 +508,7 @@ fn a_neutral_policy_changes_no_score() {
         Dial::Reposition,
         Dial::Retreat,
     ];
-    let mut graph = shipped_graph();
+    let mut graph = neutral_graph();
     for dial in dials.into_iter().chain(WeaponKind::ALL.map(Dial::Weapon)) {
         inserted(&mut graph, CodeStep::Assess, adjust(dial, 100));
         if graph.nodes.len() == 40 {
@@ -499,7 +541,7 @@ fn crate_plan(brains: Arc<Brains>) -> TurnPlan {
 
 #[test]
 fn raising_the_crate_dial_sends_the_bot_to_the_crate() {
-    let mut graph = shipped_graph();
+    let mut graph = neutral_graph();
     inserted(&mut graph, CodeStep::Assess, adjust(Dial::Crates, 400));
     let usual = crate_plan(Arc::new(reference()));
     let eager = crate_plan(thinking_with(&graph));
@@ -509,7 +551,7 @@ fn raising_the_crate_dial_sends_the_bot_to_the_crate() {
 
 #[test]
 fn every_fact_is_read_from_the_game() {
-    let mut graph = shipped_graph();
+    let mut graph = neutral_graph();
     let early = [
         (Fact::OwnHealthPercent, 100),
         (Fact::UnitsLeft, 1),
@@ -552,7 +594,7 @@ fn every_fact_is_read_from_the_game() {
 
 #[test]
 fn a_bot_keeps_the_path_and_the_facts_of_its_turn() {
-    let mut graph = shipped_graph();
+    let mut graph = neutral_graph();
     let health = inserted(
         &mut graph,
         CodeStep::Assess,
@@ -604,19 +646,19 @@ fn a_bot_keeps_the_path_and_the_facts_of_its_turn() {
 
 #[test]
 fn a_new_brain_waits_for_the_next_turn_of_the_bot() {
-    let mut graph = shipped_graph();
+    let mut graph = neutral_graph();
     let health = inserted(
         &mut graph,
         CodeStep::Assess,
         test_of(Fact::OwnHealthPercent),
     );
     let edited = thinking_with(&graph);
-    let shipped = thinking_with(&shipped_graph());
+    let neutral = thinking_with(&neutral_graph());
     let settings = GameSettings::default();
     let mut game = Game::new(settings, 2, &flat_map(), SEED);
     to_phase(&mut game, Phase::Action);
     let player = game.active_player().expect("a player");
-    let mut bot = Bot::new(player, BotLevel::Fort, SEED).with_brains(shipped.clone());
+    let mut bot = Bot::new(player, BotLevel::Fort, SEED).with_brains(neutral.clone());
     assert!(!bot.follows_turn(&game));
     for _ in 0..3_000 {
         if !bot.path().is_empty() {
@@ -633,7 +675,7 @@ fn a_new_brain_waits_for_the_next_turn_of_the_bot() {
             break;
         }
         if game.active_player() == Some(player) {
-            assert!(Arc::ptr_eq(bot.brains(), &shipped));
+            assert!(Arc::ptr_eq(bot.brains(), &neutral));
             assert!(!bot.path().contains(&health));
             let input = bot.input(&game);
             game.step(&input);

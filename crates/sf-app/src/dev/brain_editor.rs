@@ -583,6 +583,7 @@ fn tuning_label(name: &str) -> (&'static str, i64) {
         "unsafe_stay_penalty" => ("Malus : rester exposé", 5),
         "spotted_stay_penalty" => ("Malus : rester repéré", 5),
         "lava_push_bonus" => ("Prime de poussée dans la lave", 5),
+        "burning_skip_health" => ("En feu : passe son tour sous (PV)", 5),
         _ => ("", 1),
     }
 }
@@ -599,6 +600,12 @@ fn tuning_fields(tuning: &Tuning) -> Vec<Field> {
         ("simple_retreat", "Retraite simple", tuning.simple_retreat),
         ("weighs_knockback", "Juge le recul", tuning.weighs_knockback),
         ("reranks_shots", "Reclasse les tirs", tuning.reranks_shots),
+        ("expects_noise", "Anticipe son erreur", tuning.expects_noise),
+        (
+            "digs_in_when_spotted",
+            "Creuse s'il est repéré",
+            tuning.digs_in_when_spotted,
+        ),
         (
             "spreads_bouncing_aims",
             "Disperse les tirs à rebond",
@@ -648,12 +655,15 @@ fn write_tuning(tuning: &mut Tuning, name: &str, value: i64) {
         "unsafe_stay_penalty" => tuning.unsafe_stay_penalty = small,
         "spotted_stay_penalty" => tuning.spotted_stay_penalty = small,
         "lava_push_bonus" => tuning.lava_push_bonus = small,
+        "burning_skip_health" => tuning.burning_skip_health = small,
         "long_walks" => tuning.long_walks = on,
         "drives" => tuning.drives = on,
         "height_sense" => tuning.height_sense = on,
         "simple_retreat" => tuning.simple_retreat = on,
         "weighs_knockback" => tuning.weighs_knockback = on,
         "reranks_shots" => tuning.reranks_shots = on,
+        "expects_noise" => tuning.expects_noise = on,
+        "digs_in_when_spotted" => tuning.digs_in_when_spotted = on,
         "spreads_bouncing_aims" => tuning.spreads_bouncing_aims = on,
         _ => {
             if let Some(weapon) = name.strip_prefix(FORBIDDEN_PREFIX).and_then(weapon_named) {
@@ -949,7 +959,7 @@ mod tests {
         editor.add_test((0, 0)).unwrap();
         editor.set_level(BotLevel::Fort);
         assert_eq!(editor.selected(), None);
-        assert_eq!(editor.nodes().len(), 11);
+        assert_eq!(editor.nodes().len(), 13);
         assert!(editor.problem().unwrap().starts_with("Faible : "));
     }
 

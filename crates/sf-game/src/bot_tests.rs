@@ -1222,6 +1222,77 @@ fn planner_for<'a>(
     }
 }
 
+fn passes_its_turn_alight(brains: crate::brain::Brains, hp: i32) -> bool {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        ammo_of(&[(WeaponKind::Rifle, -1)]),
+        100,
+    );
+    let id = duel.game.active_unit().expect("a unit");
+    let unit = &mut duel.game.units[usize::from(id)];
+    unit.hp = hp;
+    unit.burning_ticks = crate::tuning::BURN_TICKS;
+    let mut bot =
+        Bot::new(duel.subject, BotLevel::Moyen, 1).with_brains(std::sync::Arc::new(brains));
+    for _ in 0..600 {
+        let input = bot.input(&duel.game);
+        if input.commands.contains(&Command::SkipTurn) {
+            return true;
+        }
+        if !input.commands.is_empty() {
+            return false;
+        }
+        duel.game.step(&input);
+    }
+    false
+}
+
+#[test]
+fn a_bot_about_to_burn_to_death_passes_its_turn() {
+    let shipped = || crate::brain::Brains::shipped().as_ref().clone();
+    assert!(passes_its_turn_alight(shipped(), 20));
+    assert!(!passes_its_turn_alight(shipped(), 60));
+    let mut reckless = shipped();
+    reckless.moyen.tuning.burning_skip_health = 0;
+    assert!(!passes_its_turn_alight(reckless, 20));
+}
+
+#[test]
+fn a_shot_the_aim_noise_would_miss_is_worth_less() {
+    let duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        ammo_of(&[(WeaponKind::Rifle, -1)]),
+        100,
+    );
+    let mut terrain = duel.game.world().clone();
+    terrain.clear_bodies();
+    let environment = Environment::new(&duel.game, &terrain);
+    let mut planner = planner_for(&environment, &duel, u32::MAX, None);
+    planner.draft.brains = {
+        let mut brains = crate::brain::Brains::shipped().as_ref().clone();
+        brains.faible.tuning.aim_noise = 3;
+        std::sync::Arc::new(brains)
+    };
+    let toward = if planner.draft.shooter.center().x < 225 {
+        Facing::Right
+    } else {
+        Facing::Left
+    };
+    let aimed = planner.shot(WeaponKind::Rifle, toward, 0, 20);
+    assert_eq!(planner.steadied_score(&aimed), 10);
+    let killing = ShotPlan { score: 80, ..aimed };
+    assert_eq!(planner.steadied_score(&killing), 41);
+    let called = ShotPlan {
+        weapon: WeaponKind::Airstrike,
+        ..aimed
+    };
+    assert_eq!(planner.steadied_score(&called), 20);
+}
+
 #[test]
 fn every_simulated_walk_is_counted() {
     for level in LEVELS {
@@ -2042,8 +2113,11 @@ fn a_bot_gets_tired_of_the_same_weapon() {
     let ammo = ammo_of(&[(WeaponKind::Rocket, -1), (WeaponKind::Grenade, -1)]);
     let duel = roomy_duel(ammo, 130);
     let chosen = |recent: &[WeaponKind]| {
-        let mut bot =
-            Bot::new(duel.subject, BotLevel::Moyen, 1).with_personality(Personality::Prudent);
+        let mut brains = crate::brain::Brains::shipped().as_ref().clone();
+        brains.moyen.tuning.expects_noise = false;
+        let mut bot = Bot::new(duel.subject, BotLevel::Moyen, 1)
+            .with_personality(Personality::Prudent)
+            .with_brains(std::sync::Arc::new(brains));
         for &weapon in recent {
             bot.remember_shot(weapon);
         }

@@ -75,6 +75,9 @@ pub struct Tuning {
     pub unsafe_stay_penalty: i32,
     pub spotted_stay_penalty: i32,
     pub lava_push_bonus: i32,
+    pub expects_noise: bool,
+    pub digs_in_when_spotted: bool,
+    pub burning_skip_health: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,7 +145,7 @@ impl Tuning {
         !self.forbidden.contains(&weapon)
     }
 
-    pub fn ranged(&self) -> [(&'static str, i64, RangeInclusive<i64>); 19] {
+    pub fn ranged(&self) -> [(&'static str, i64, RangeInclusive<i64>); 20] {
         let (won, drawn) = self.wind_known;
         let sweeps = 1..=SWEEPS.len() as i64;
         [
@@ -193,6 +196,11 @@ impl Tuning {
                 POINTS,
             ),
             ("lava_push_bonus", i64::from(self.lava_push_bonus), POINTS),
+            (
+                "burning_skip_health",
+                i64::from(self.burning_skip_health),
+                POINTS,
+            ),
         ]
     }
 

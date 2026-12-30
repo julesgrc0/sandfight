@@ -37,7 +37,10 @@
       "solid_shot_score": 12,
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
-      "lava_push_bonus": 25
+      "lava_push_bonus": 25,
+      "expects_noise": false,
+      "digs_in_when_spotted": true,
+      "burning_skip_health": 0
     },
     "graph": {
       "nodes": [
@@ -239,7 +242,10 @@
       "solid_shot_score": 12,
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
-      "lava_push_bonus": 25
+      "lava_push_bonus": 25,
+      "expects_noise": true,
+      "digs_in_when_spotted": false,
+      "burning_skip_health": 25
     },
     "graph": {
       "nodes": [
@@ -253,14 +259,14 @@
             "code": "Assess"
           },
           "next": [
-            2
+            12
           ]
         },
         {
           "id": 2,
           "at": [
             0,
-            140
+            200
           ],
           "block": {
             "code": "Vehicles"
@@ -273,13 +279,13 @@
           "id": 3,
           "at": [
             0,
-            280
+            300
           ],
           "block": {
             "code": "Plan"
           },
           "next": [
-            4
+            13
           ]
         },
         {
@@ -406,6 +412,40 @@
           },
           "next": [
             1
+          ]
+        },
+        {
+          "id": 12,
+          "at": [
+            0,
+            100
+          ],
+          "block": {
+            "adjust": {
+              "dial": {
+                "Weapon": "LavaCocktail"
+              },
+              "percent": 150
+            }
+          },
+          "next": [
+            2
+          ]
+        },
+        {
+          "id": 13,
+          "at": [
+            0,
+            400
+          ],
+          "block": {
+            "adjust": {
+              "dial": "Whim",
+              "percent": 25
+            }
+          },
+          "next": [
+            4
           ]
         }
       ]
@@ -441,7 +481,10 @@
       "solid_shot_score": 12,
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
-      "lava_push_bonus": 25
+      "lava_push_bonus": 25,
+      "expects_noise": false,
+      "digs_in_when_spotted": false,
+      "burning_skip_health": 25
     },
     "graph": {
       "nodes": [
@@ -455,14 +498,14 @@
             "code": "Assess"
           },
           "next": [
-            2
+            12
           ]
         },
         {
           "id": 2,
           "at": [
             0,
-            140
+            200
           ],
           "block": {
             "code": "Vehicles"
@@ -475,13 +518,13 @@
           "id": 3,
           "at": [
             0,
-            280
+            300
           ],
           "block": {
             "code": "Plan"
           },
           "next": [
-            4
+            13
           ]
         },
         {
@@ -608,6 +651,40 @@
           },
           "next": [
             1
+          ]
+        },
+        {
+          "id": 12,
+          "at": [
+            0,
+            100
+          ],
+          "block": {
+            "adjust": {
+              "dial": {
+                "Weapon": "LavaCocktail"
+              },
+              "percent": 150
+            }
+          },
+          "next": [
+            2
+          ]
+        },
+        {
+          "id": 13,
+          "at": [
+            0,
+            400
+          ],
+          "block": {
+            "adjust": {
+              "dial": "Whim",
+              "percent": 25
+            }
+          },
+          "next": [
+            4
           ]
         }
       ]

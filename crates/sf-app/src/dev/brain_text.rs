@@ -70,6 +70,8 @@ pub fn group_name(field: &str) -> &'static str {
         | "simple_retreat"
         | "weighs_knockback"
         | "reranks_shots"
+        | "expects_noise"
+        | "digs_in_when_spotted"
         | "spreads_bouncing_aims" => "Capacités",
         "low_health_percent" | "engage_gap" | "danger_percent" | "whim_percent" | "patience"
         | "grudge_percent" | "cover" => "Tempérament",
