@@ -1,8 +1,10 @@
 use super::*;
+use crate::ambience::Ambience;
 use crate::cloud::Wake;
 use crate::foliage::Foliage;
 
 const FOLIAGE_SEED_SALT: u32 = 0x1EAF_5EED;
+const AMBIENCE_SEED_SALT: u32 = 0xA1B1_E4CE;
 
 pub(super) struct MatchRun {
     pub(super) mission: Option<MissionRun>,
@@ -16,6 +18,7 @@ pub(super) struct MatchRun {
     pub(super) scenery: Option<Scenery>,
     pub(super) weather: Weather,
     pub(super) foliage: Foliage,
+    pub(super) ambience: Ambience,
     pub(super) wakes: Vec<Wake>,
     pub(super) wake_tick: u64,
     pub(super) camera: Camera,
@@ -121,6 +124,7 @@ impl MatchRun {
         self.motion.clear();
         self.particles.clear();
         self.ripples.clear();
+        self.ambience.clear();
         self.reactions.clear();
         self.chat.reset();
         self.season_banner = None;
@@ -143,6 +147,7 @@ impl MatchRun {
         self.director.reset();
         self.grid.invalidate();
         self.wakes.clear();
+        self.ambience.clear();
         let Some(game) = self.source.as_ref().and_then(MatchSource::game) else {
             return;
         };
@@ -305,6 +310,7 @@ impl App {
             scenery: None,
             weather: Weather::new(WeatherKind::of(self.launch_theme), now_ms),
             foliage: Foliage::new(now_ms as u32 ^ FOLIAGE_SEED_SALT),
+            ambience: Ambience::new(now_ms as u32 ^ AMBIENCE_SEED_SALT),
             wakes: Vec::new(),
             wake_tick: 0,
             camera,

@@ -1,5 +1,6 @@
 pub mod access;
 pub mod aim_guide;
+pub mod ambience;
 pub mod anim;
 pub mod app;
 pub mod atlas;

@@ -24,7 +24,7 @@ use crate::look::Look;
 use crate::parachute::{
     canopy_visible, clearance, drawn_strength, load_frame, sway, sway_strength, sway_ticks,
 };
-use crate::particles::Particles;
+use crate::particles::{Grain, Particles};
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
 use crate::reactions::{Emote, Reactions, surroundings};
 use crate::reactions_view::{
@@ -207,6 +207,7 @@ pub struct WorldFrame<'a> {
     pub effects: &'a Effects,
     pub tracker: &'a UnitTracker,
     pub particles: &'a Particles,
+    pub ambience: &'a [Grain],
     pub blend: Option<Blend<'a>>,
     pub light: bool,
     pub seconds: f32,
@@ -366,6 +367,8 @@ impl BattleView {
         let label_scale = world_text_scale(frame.scale);
         let mut scratch = self.scratch.borrow_mut();
         let scratch = &mut *scratch;
+        draw_stats::section(Category::Particles);
+        self.draw_grains(d, frame.ambience, zoom, &to_screen);
         draw_stats::section(Category::Effects);
         self.draw_ripples(d, frame.ripples, zoom, &to_screen);
         draw_stats::section(Category::Units);
@@ -619,7 +622,7 @@ impl BattleView {
             self.draw_crosshair(d, game, frame.reticle, zoom, &to_screen);
         }
         draw_stats::section(Category::Particles);
-        self.draw_grains(d, frame.particles, zoom, &to_screen);
+        self.draw_grains(d, frame.particles.grains(), zoom, &to_screen);
         draw_stats::section(Category::Effects);
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);

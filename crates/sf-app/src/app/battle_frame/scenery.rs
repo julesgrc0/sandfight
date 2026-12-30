@@ -1,4 +1,5 @@
 use super::*;
+use crate::ambience::Air;
 use crate::cloud::projectile_wakes;
 use crate::foliage::Breeze;
 use crate::look::Look;
@@ -108,12 +109,22 @@ impl App {
             .palette()
             .colors(Material::Leaves)
             .map(|[r, g, b, a]| Rgba { r, g, b, a });
+        let visible = IRect::from_pos_size(view_origin.0, view_origin.1, view_size.0, view_size.1);
+        run.ambience.advance(&Air {
+            world: game.world(),
+            view: visible,
+            wind: game.wind() as f32 / WIND_MAX as f32,
+            season: game.season(),
+            level: graphics.particles,
+            animated: graphics.animations,
+            dt,
+        });
         run.foliage.advance(
             game.world(),
             &Breeze {
                 dt,
                 wind: game.wind() as f32 / WIND_MAX as f32,
-                view: IRect::from_pos_size(view_origin.0, view_origin.1, view_size.0, view_size.1),
+                view: visible,
                 season: game.season(),
                 greens: &greens,
                 level: graphics.particles,
