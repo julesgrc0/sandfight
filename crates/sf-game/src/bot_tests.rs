@@ -1293,6 +1293,64 @@ fn a_shot_the_aim_noise_would_miss_is_worth_less() {
     assert_eq!(planner.steadied_score(&called), 20);
 }
 
+fn bare_terrain(duel: &Duel) -> World {
+    let mut terrain = duel.game.world().clone();
+    terrain.clear_bodies();
+    terrain
+}
+
+fn noisy_planner<'a>(env: &'a Environment<'a>, duel: &Duel, enemy_x: i32) -> Planner<'a> {
+    let mut planner = planner_for(env, duel, u32::MAX, None);
+    let mut brains = crate::brain::Brains::shipped().as_ref().clone();
+    brains.faible.tuning.aim_noise = 3;
+    planner.draft.brains = std::sync::Arc::new(brains);
+    arranged(&mut planner, (20, FLOOR), (enemy_x, FLOOR));
+    planner
+}
+
+#[test]
+fn the_aim_noise_replays_a_bat_swing_with_the_bat() {
+    let duel = armed_duel(WeaponKind::Bat, 2);
+    let terrain = bare_terrain(&duel);
+    let env = Environment::new(&duel.game, &terrain);
+    let mut planner = noisy_planner(&env, &duel, 66);
+    let score = planner
+        .bat_score(WeaponKind::Bat, Facing::Right, 0)
+        .expect("an enemy within reach");
+    let swing = planner.shot(WeaponKind::Bat, Facing::Right, 0, score);
+    assert!(score > 0);
+    assert_eq!(planner.steadied_score(&swing), score);
+    arranged(&mut planner, (20, FLOOR), (300, FLOOR));
+    assert_eq!(planner.steadied_score(&swing), score / 2);
+}
+
+#[test]
+fn the_aim_noise_replays_a_burst_with_its_own_rays() {
+    let duel = armed_duel(WeaponKind::MachineGun, 3);
+    let terrain = bare_terrain(&duel);
+    let env = Environment::new(&duel.game, &terrain);
+    let mut planner = noisy_planner(&env, &duel, 90);
+    let blasts = planner.burst_blasts(Facing::Right, 0);
+    let score = planner
+        .safe_score(WeaponKind::MachineGun, &blasts)
+        .expect("a safe burst");
+    let burst = planner.shot(WeaponKind::MachineGun, Facing::Right, 0, score);
+    assert!(score > 0);
+    assert!(planner.steadied_score(&burst) > score / 2);
+}
+
+#[test]
+fn a_weapon_without_a_blast_keeps_its_score_despite_the_aim_noise() {
+    let duel = armed_duel(WeaponKind::Girder, 2);
+    let terrain = bare_terrain(&duel);
+    let env = Environment::new(&duel.game, &terrain);
+    let mut planner = noisy_planner(&env, &duel, 300);
+    for weapon in [WeaponKind::Girder, WeaponKind::Sheep, WeaponKind::RockWall] {
+        let plan = planner.shot(weapon, Facing::Right, 0, 20);
+        assert_eq!(planner.steadied_score(&plan), 20, "{weapon:?}");
+    }
+}
+
 #[test]
 fn every_simulated_walk_is_counted() {
     for level in LEVELS {

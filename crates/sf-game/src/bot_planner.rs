@@ -1922,7 +1922,7 @@ impl Planner<'_> {
 
     pub(crate) fn steadied_score(&mut self, plan: &ShotPlan) -> i32 {
         if plan.swing.is_some()
-            || plan.weapon.behavior() == Behavior::Beam
+            || matches!(plan.weapon.behavior(), Behavior::Beam | Behavior::Wall)
             || !matches!(
                 plan.weapon.spec().aiming,
                 Aiming::Angle | Aiming::AngleAndPower
@@ -1935,11 +1935,8 @@ impl Planner<'_> {
         for offset in [-noise, noise] {
             let mut skewed = *plan;
             skewed.aim_degrees += offset;
-            let blasts = self.blasts_of(&skewed);
-            if !blasts.is_empty() {
-                total += self
-                    .safe_score(skewed.weapon, &blasts)
-                    .unwrap_or(-plan.score.max(0));
+            if let Some(score) = self.replayed_score(&skewed) {
+                total += score.unwrap_or(-plan.score.max(0));
             }
         }
         let floor = if plan.score >= self.tuning().kill_bonus {
@@ -1948,6 +1945,18 @@ impl Planner<'_> {
             i32::MIN
         };
         (total / 4).max(floor)
+    }
+
+    fn replayed_score(&mut self, plan: &ShotPlan) -> Option<Option<i32>> {
+        if plan.weapon.behavior() == Behavior::Bat {
+            let batter = self.aimed(plan.facing, plan.aim_degrees);
+            if fist_targets(&self.units, &batter).is_empty() {
+                return None;
+            }
+            return Some(self.bat_score(plan.weapon, plan.facing, plan.aim_degrees));
+        }
+        let blasts = self.blasts_of(plan);
+        (!blasts.is_empty()).then(|| self.safe_score(plan.weapon, &blasts))
     }
 
     fn knock_bonus(&mut self, plan: &ShotPlan) -> i32 {
