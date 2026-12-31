@@ -2173,6 +2173,12 @@ The wind machine
 Toucher la cible hors de portée grâce au souffle
 Hit the out-of-range target with the wind
 
+Poser la soufflerie derrière soi
+Set the fan behind you
+
+Changer d'arme
+Change weapon
+
 Franchir la fosse grâce au souffle
 Cross the pit with the wind
 
@@ -2926,8 +2932,8 @@ Lay the second mine further on, then back off
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Set the fan behind you, walk to the edge, then jump right
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
-Set the fan behind you, then fire at 30 degrees, at 67%
+Poser la soufflerie derrière soi, prendre la roquette, puis tirer à 30 degrés et 67 %
+Set the fan behind you, take the rocket, then fire at 30 degrees, at 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
 Set the tesla at the water's edge to hit the target
@@ -3088,8 +3094,8 @@ On the mound
 Tir croisé
 Crossfire
 
-Tirer deux roquettes à 40 degrés, lâchées à 67 %
-Fire two rockets at 40 degrees, released at 67%
+Prendre la roquette, puis tirer deux fois à 40 degrés, lâché à 67 %
+Take the rocket, then fire twice at 40 degrees, released at 67%
 
 Tirer par-dessus la falaise depuis le bassin
 Fire over the cliff from the pool

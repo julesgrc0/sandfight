@@ -1395,6 +1395,13 @@ impl Game {
         self.phase_elapsed >= RESOLVE_MIN_TICKS && self.calm >= CALM_TICKS
     }
 
+    pub(crate) fn at_rest_for(&self, ticks: u32) -> bool {
+        self.calm >= ticks
+            && self.strike_ticks_left() == 0
+            && self.walker_ticks_left() == 0
+            && self.landing_ticks_left() == 0
+    }
+
     pub(crate) fn in_motion(&self) -> bool {
         !self.projectiles.is_empty()
             || self.drill.is_some()

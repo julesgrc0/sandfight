@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { chromium, type CDPSession, type Page } from 'playwright';
+import { decode, GamePage } from './game-frames';
 
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
@@ -17,6 +18,7 @@ const groups = [
 		pinch,
 		servedViewport,
 		tutorial,
+		weaponSwap,
 		slowStart,
 		lostCover,
 		bandReloadsMatch,
@@ -207,6 +209,23 @@ const PATH_TO_TUTORIAL: NamedClick[] = [
 ];
 const ROCKET_MISSION: NamedClick = { name: 'Roquette Facile', x: 380, y: 280 };
 const MISSION_PANEL_AREA = { x: 384, y: 6, width: 510, height: 64 };
+const BUILDINGS_TAB: NamedClick = { name: 'onglet Bâtiments', x: 877, y: 82 };
+const TURRET_HARD: NamedClick = { name: 'Tourelle Difficile', x: 567, y: 192 };
+const GAUGE_AREA = { x: 96, y: 636, width: 124, height: 16 };
+const PAD_GAUGE_AREA = { x: 96, y: 380, width: 124, height: 16 };
+const PAD_WEAPON = { x: 1092, y: 465 };
+const PAD_FIRE = { x: 1092, y: 628 };
+const DARK = 70;
+const GAUGE_ABSENT = 100;
+const GAUGE_SHOWN = 600;
+const TURRET_PASSED = {
+	tutorial: {
+		levels: [
+			[{ Weapon: 'Turret' }, 'Easy'],
+			[{ Weapon: 'Turret' }, 'Medium']
+		]
+	}
+};
 
 async function settled(page: Page, ms: number) {
 	const frames = Math.max(LEAST_FRAMES, Math.ceil(ms / MAX_ANIMATION_STEP_MS));
@@ -1588,6 +1607,59 @@ async function desktopWheel() {
 	const further = await alignedDifference(page, notch, await wheeled(page, -100, 1));
 	expect('molette: un second cran zoome encore', further > 8000, further);
 	await context.close();
+}
+
+function darkPixels(png: Buffer, area: Area): number {
+	const { width, data } = decode(png);
+	let found = 0;
+	for (let y = area.y; y < area.y + area.height; y++) {
+		for (let x = area.x; x < area.x + area.width; x++) {
+			const at = (y * width + x) * 4;
+			if (Math.max(data[at], data[at + 1], data[at + 2]) < DARK) found += 1;
+		}
+	}
+	return found;
+}
+
+async function chargeWhileHeld(page: GamePage, touch: boolean, name: string): Promise<number> {
+	if (touch) await page.press(PAD_FIRE.x, PAD_FIRE.y);
+	else await page.down('Space');
+	await page.step(20);
+	const { png } = await page.picture(name);
+	if (shots) await Bun.write(`${shots}/${name}.png`, png);
+	if (touch) await page.lift();
+	else await page.up('Space');
+	await page.step(6);
+	return darkPixels(png, touch ? PAD_GAUGE_AREA : GAUGE_AREA);
+}
+
+async function swapsToTheRocket(touch: boolean) {
+	const label = touch ? 'arme au doigt' : 'arme au clavier';
+	const page = await GamePage.open(browser, origin, {
+		query: '',
+		touch,
+		settings: TURRET_PASSED,
+		viewport: { width: 1280, height: 720 }
+	});
+	await page.step(60);
+	for (const { x, y } of [...PATH_TO_TUTORIAL, BUILDINGS_TAB, TURRET_HARD]) {
+		if (touch) await page.touch(x, y);
+		else await page.click(x, y);
+		await page.step(30);
+	}
+	await page.step(60);
+	const sentry = await chargeWhileHeld(page, touch, `${label} sentinelle`);
+	expect(`${label}: pas de jauge avec la sentinelle`, sentry < GAUGE_ABSENT, sentry);
+	if (touch) await page.touch(PAD_WEAPON.x, PAD_WEAPON.y);
+	else await page.key('Tab');
+	const rocket = await chargeWhileHeld(page, touch, `${label} roquette`);
+	expect(`${label}: la jauge de la roquette apparait`, rocket > GAUGE_SHOWN, rocket);
+	await page.close();
+}
+
+async function weaponSwap() {
+	await swapsToTheRocket(false);
+	await swapsToTheRocket(true);
 }
 
 async function tutorial() {

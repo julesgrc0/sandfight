@@ -21,6 +21,8 @@ const STAGE_GROUND: i32 = 12;
 const EMPTY_QUIET_TICKS: u32 = 30;
 const EMPTY_SETTLE_TICKS: u32 = 600;
 const STRANDED_TICKS: u32 = 1500;
+const LULL_TICKS: u32 = 15;
+const LONGEST_RETREAT_TICKS: u32 = 600;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Defeat {
@@ -240,7 +242,9 @@ impl Course {
             && self.game.active_player() == Some(PUPIL);
         self.spent_ticks += u32::from(held);
         let seen = self.game.events.len();
+        self.wait_for_the_shot();
         self.game.step(&input);
+        self.end_the_lull();
         let fresh = self.game.events[seen..].to_vec();
         if self.outcome.is_none() {
             self.count_shots(&fresh);
@@ -255,6 +259,38 @@ impl Course {
         if self.outcome.is_none() {
             self.outcome = self.judge(&fresh);
         }
+    }
+
+    fn wait_for_the_shot(&mut self) {
+        let in_the_air = !self.game.projectiles().is_empty()
+            || self.game.mines().iter().any(|mine| mine.fuse.is_some());
+        let game = &mut self.game;
+        let expiring = game.phase == Phase::Retreat
+            && game.active_player == Some(PUPIL)
+            && game.phase_elapsed + 1 >= game.phase_limit
+            && game.phase_limit < LONGEST_RETREAT_TICKS;
+        if expiring && in_the_air {
+            game.phase_limit += 1;
+        }
+    }
+
+    fn end_the_lull(&mut self) {
+        let lulled = match self.game.phase() {
+            Phase::Retreat => !self.pupil().shielded && !self.others_play_next(),
+            Phase::Resolve => true,
+            _ => false,
+        };
+        if !lulled
+            || self.game.phase_elapsed < LULL_TICKS
+            || !self.game.at_rest_for(LULL_TICKS)
+            || !self.game.world().is_settled()
+        {
+            return;
+        }
+        if self.game.phase() == Phase::Retreat {
+            self.game.enter_resolve();
+        }
+        self.game.finish_resolve();
     }
 
     fn count_shots(&mut self, fresh: &[GameEvent]) {
@@ -367,6 +403,15 @@ impl Course {
         self.game.units[usize::from(player)].alive && self.game.ammo(player, salvo.weapon()) != 0
     }
 
+    fn takes_a_turn(&self, player: u8) -> bool {
+        let walks = matches!(self.role(player), Some(Role::Walker { .. }));
+        walks && self.game.units[usize::from(player)].alive || self.armed(player)
+    }
+
+    fn others_play_next(&self) -> bool {
+        (1..=self.mission.others.len() as u8).any(|player| self.takes_a_turn(player))
+    }
+
     fn under_threat(&self) -> bool {
         (1..=self.mission.others.len() as u8).any(|player| self.armed(player))
     }
@@ -399,8 +444,7 @@ impl Course {
                 return;
             }
             let player = self.game.active_player().unwrap_or(PUPIL);
-            let acts = matches!(self.role(player), Some(Role::Walker { .. })) || self.armed(player);
-            if player == PUPIL || acts {
+            if player == PUPIL || self.takes_a_turn(player) {
                 self.take_aim(player);
                 self.game.enter_action();
                 return;
@@ -423,8 +467,24 @@ impl Course {
             && game.rope.is_none()
             && !game.shot_fired;
         if ready && !armed {
-            game.select_weapon(self.mission.weapon(), Buttons::empty());
+            let owed = [Some(self.mission.weapon()), self.mission.also]
+                .into_iter()
+                .flatten()
+                .find(|&weapon| game.ammo(PUPIL, weapon) != 0);
+            if let Some(weapon) = owed {
+                game.select_weapon(weapon, Buttons::empty());
+            }
         }
+    }
+
+    pub fn other_weapon(&self) -> Option<WeaponKind> {
+        let second = self.mission.also.filter(|_| self.mission.swaps_weapons())?;
+        let other = if self.game.selected_weapon() == self.mission.weapon() {
+            second
+        } else {
+            self.mission.weapon()
+        };
+        (self.game.ammo(PUPIL, other) != 0).then_some(other)
     }
 
     pub fn pupil(&self) -> &Unit {
@@ -577,9 +637,24 @@ impl Course {
                 self.game.vehicles().is_empty() && self.pupil_in(area)
             }
             Goal::AtLeast(area, material, cells) => self.count(area, material) >= cells,
+            Goal::See(Signal::BuildingRaised, area) => fresh
+                .iter()
+                .any(|event| self.raised_by_the_pupil(event, area)),
             Goal::See(signal, area) => fresh.iter().any(|event| seen(event, signal, area)),
             Goal::Outlast => !self.under_threat() && !self.game.in_motion(),
         }
+    }
+
+    fn raised_by_the_pupil(&self, event: &GameEvent, area: Option<IRect>) -> bool {
+        let GameEvent::BuildingPlaced { id, x, y } = *event else {
+            return false;
+        };
+        let own = self
+            .game
+            .buildings()
+            .iter()
+            .any(|building| building.id == id && building.owner == PUPIL);
+        own && area.is_none_or(|area| area.contains(x, y))
     }
 
     fn pupil_in(&self, area: IRect) -> bool {
@@ -630,6 +705,7 @@ impl Course {
                 Tip::Move | Tip::Jump => true,
                 Tip::Fire => self.mission.vehicle.is_none(),
                 Tip::Board => self.game.can_board(),
+                Tip::Switch => self.other_weapon().is_some(),
                 Tip::Aim => {
                     self.mission.vehicle.is_none()
                         && matches!(

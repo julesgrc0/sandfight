@@ -25,6 +25,7 @@ pub enum Tip {
     Drive,
     Fly,
     Leave,
+    Switch,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -38,6 +39,7 @@ pub enum Signal {
     Boarded,
     Landed,
     Scuttled,
+    BuildingRaised,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -129,6 +131,12 @@ pub struct Mission {
 impl Mission {
     pub fn of(subject: Subject, level: Level) -> &'static Mission {
         super::missions::find(subject, level)
+    }
+
+    pub fn swaps_weapons(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| step.tips.contains(&Tip::Switch))
     }
 
     pub fn weapon(&self) -> WeaponKind {
