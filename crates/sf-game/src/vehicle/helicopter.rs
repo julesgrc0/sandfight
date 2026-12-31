@@ -7,7 +7,7 @@ use crate::projectile::{Load, Projectile};
 use crate::tuning::{
     BULLET_DAMAGE, BULLET_KNOCKBACK, BULLET_RADIUS, BULLET_SPEED, BULLET_TICKS, FLIGHT_TICKS,
     HELICOPTER_ACCELERATION, HELICOPTER_LANDING_SPEED, HELICOPTER_MAX_X, HELICOPTER_MAX_Y,
-    HELICOPTER_ROUNDS, LANDING_DAMAGE,
+    HELICOPTER_ROUNDS, LANDING_DAMAGE, SUBMARINE_RISE_TICKS,
 };
 use crate::unit::Facing;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, obstructed, supported};
@@ -25,11 +25,11 @@ const TAKE_OFF_BUTTONS: [Buttons; 5] = [
     Buttons::FIRE,
 ];
 
-fn approach(speed: Fx, goal: Fx) -> Fx {
+pub(super) fn approach(speed: Fx, goal: Fx, acceleration: Fx) -> Fx {
     if speed < goal {
-        (speed + HELICOPTER_ACCELERATION).min(goal)
+        (speed + acceleration).min(goal)
     } else {
-        (speed - HELICOPTER_ACCELERATION).max(goal)
+        (speed - acceleration).max(goal)
     }
 }
 
@@ -97,6 +97,10 @@ impl Game {
     }
 
     pub(crate) fn take_off(&mut self, index: usize) {
+        if self.vehicles[index].kind == VehicleKind::Submarine {
+            self.dive(index);
+            return;
+        }
         let helicopter = &mut self.vehicles[index];
         let Some(unit) = helicopter.driver else {
             return;
@@ -152,6 +156,9 @@ impl Game {
             .iter()
             .filter(|vehicle| vehicle.motion == VehicleMotion::Landing)
             .map(|vehicle| {
+                if vehicle.kind == VehicleKind::Submarine {
+                    return vehicle.rect().min_y.max(0) as u32 * SUBMARINE_RISE_TICKS as u32;
+                }
                 let drop = self.world.height() - vehicle.rect().max_y;
                 (Fx::from_int(drop) / HELICOPTER_LANDING_SPEED)
                     .round()
@@ -176,8 +183,10 @@ impl Game {
         let along =
             i32::from(buttons.contains(Buttons::DOWN)) - i32::from(buttons.contains(Buttons::UP));
         let helicopter = &mut self.vehicles[index];
-        helicopter.vel.x = approach(helicopter.vel.x, HELICOPTER_MAX_X * across);
-        helicopter.vel.y = approach(helicopter.vel.y, HELICOPTER_MAX_Y * along);
+        let goal_x = HELICOPTER_MAX_X * across;
+        let goal_y = HELICOPTER_MAX_Y * along;
+        helicopter.vel.x = approach(helicopter.vel.x, goal_x, HELICOPTER_ACCELERATION);
+        helicopter.vel.y = approach(helicopter.vel.y, goal_y, HELICOPTER_ACCELERATION);
         if across != 0 {
             helicopter.facing = if across < 0 {
                 Facing::Left

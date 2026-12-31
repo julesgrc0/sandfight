@@ -1,4 +1,4 @@
-use super::{PLAIN, area, bedrock, guide, hole, lava, rock, seconds, spot, step, target};
+use super::{PLAIN, area, bedrock, guide, hole, lava, rock, seconds, spot, step, target, water};
 use crate::tutorial::level::Subject;
 use crate::tutorial::mission::{Goal, Mission, Signal, Step, Tip};
 use crate::vehicle::VehicleKind;
@@ -11,6 +11,9 @@ const STRAFE: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly, Tip::Fire];
 const LAND: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly, Tip::Leave];
 
 const TUNNEL: &[Tip] = &[Tip::Move, Tip::Board, Tip::Drive, Tip::Fire];
+
+const DIVE: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly, Tip::Point, Tip::Fire];
+const ESCAPE: &[Tip] = &[Tip::Move, Tip::Board, Tip::Leave];
 
 const fn board() -> Step {
     step("Monter à bord", Goal::See(Signal::Boarded, None), BOARD)
@@ -40,7 +43,15 @@ const BORER: Mission = Mission {
     ..PLAIN
 };
 
-pub(super) static VEHICLES: [(Subject, [Mission; 3]); 3] = [
+const SUBMARINE: Mission = Mission {
+    subject: Subject::Vehicle(VehicleKind::Submarine),
+    title: "Sous-marin",
+    start: spot(284, 0),
+    vehicle: Some((VehicleKind::Submarine, spot(230, 131))),
+    ..PLAIN
+};
+
+pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
     (
         TANK.subject,
         [
@@ -171,6 +182,71 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 3] = [
                 turns: Some(1),
                 par: seconds(15),
                 ..BORER
+            },
+        ],
+    ),
+    (
+        SUBMARINE.subject,
+        [
+            Mission {
+                steps: &[board(), step("Trois coups", Goal::Destroy, DIVE)],
+                others: &[target(296, 0, 15), target(320, 0, 15), target(344, 0, 15)],
+                blocks: &[
+                    rock(194, 130, 265, 169),
+                    hole(198, 130, 261, 130),
+                    water(198, 131, 261, 165),
+                ],
+                landmark: area(198, 131, 261, 165),
+                par: seconds(15),
+                ..SUBMARINE
+            },
+            Mission {
+                steps: &[board(), step("Derrière la falaise", Goal::Destroy, DIVE)],
+                others: &[target(322, 0, 15), target(346, 0, 15)],
+                blocks: &[
+                    rock(194, 130, 265, 169),
+                    hole(198, 130, 261, 130),
+                    water(198, 131, 261, 165),
+                    rock(292, 60, 304, 129),
+                ],
+                landmark: area(292, 60, 304, 129),
+                wind: 8,
+                par: seconds(15),
+                ..SUBMARINE
+            },
+            Mission {
+                steps: &[
+                    board(),
+                    step(
+                        "Passer le tunnel",
+                        Goal::Reach(area(284, 108, 318, 150)),
+                        DIVE,
+                    ),
+                    step("Détruire les trois cibles", Goal::Destroy, DIVE),
+                    step(
+                        "Sauve qui peut",
+                        Goal::See(Signal::Scuttled, Some(area(340, 108, 392, 132))),
+                        ESCAPE,
+                    ),
+                ],
+                start: spot(230, 0),
+                vehicle: Some((VehicleKind::Submarine, spot(238, 131))),
+                others: &[
+                    target(340, 0, 15),
+                    target(364, 0, 15),
+                    target(388, 0, 15),
+                    guide(274, 0),
+                ],
+                blocks: &[
+                    rock(224, 130, 396, 169),
+                    hole(236, 130, 316, 130),
+                    water(236, 131, 316, 165),
+                    rock(270, 96, 280, 150),
+                ],
+                landmark: area(270, 96, 280, 150),
+                unhurt: true,
+                par: seconds(40),
+                ..SUBMARINE
             },
         ],
     ),

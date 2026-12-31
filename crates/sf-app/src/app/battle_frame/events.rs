@@ -4,6 +4,7 @@ use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use crate::vehicle_view::{resting_target, shown_muzzle};
 use sf_core::IVec2;
+use sf_game::tuning::SUBMARINE_WATERLINE;
 use sf_game::tuning::{FORT_LIFT, FORT_WIDTH, GIRDER_LENGTH};
 use sf_game::{Building, Load, WeaponKind};
 use sf_lang::tr;
@@ -204,6 +205,23 @@ pub(in crate::app) fn apply_event(
                     }
                     VehicleKind::Helicopter | VehicleKind::Borer => {
                         (vehicle_muzzle(fired), ShotFx::Gunshot)
+                    }
+                    VehicleKind::Submarine => {
+                        let hull = fired.rect();
+                        let kiosk = (fired.center().x as f32, hull.min_y as f32);
+                        sinks.ripples.splash(
+                            kiosk.0,
+                            (hull.max_y + 1 - SUBMARINE_WATERLINE) as f32,
+                            RippleMode {
+                                animated: graphics.animations,
+                                level: graphics.particles,
+                            },
+                        );
+                        let muzzle = Muzzle {
+                            at: kiosk,
+                            aim: (0.0, -1.0),
+                        };
+                        (muzzle, ShotFx::Spray)
                     }
                 };
                 sinks.particles.shoot(&muzzle, fx, graphics.particles);

@@ -52,6 +52,14 @@ impl Hatch {
     }
 }
 
+fn flight_hatch(kind: VehicleKind) -> Hatch {
+    if kind == VehicleKind::Submarine {
+        Hatch::Quit
+    } else {
+        Hatch::Land
+    }
+}
+
 pub fn hatch_action(game: &Game) -> Option<Hatch> {
     let unit = game.active_unit()?;
     if game.detonable_sheep() {
@@ -60,7 +68,7 @@ pub fn hatch_action(game: &Game) -> Option<Hatch> {
     if let Some(vehicle) = game.vehicle_of(unit) {
         let manoeuvring = matches!(game.phase(), Phase::Action | Phase::Retreat);
         return match vehicle.motion {
-            VehicleMotion::Flying => Some(Hatch::Land),
+            VehicleMotion::Flying => Some(flight_hatch(vehicle.kind)),
             VehicleMotion::Grounded if game.boring_under_way() => Some(Hatch::Quit),
             VehicleMotion::Grounded if manoeuvring => Some(Hatch::Leave),
             _ => None,
@@ -165,6 +173,15 @@ fn borer_label(tip: Tip) -> &'static str {
     }
 }
 
+fn submarine_label(tip: Tip) -> &'static str {
+    match tip {
+        Tip::Fly => "Naviguer",
+        Tip::Point => "Choisir une cible",
+        Tip::Fire => "Tirer un missile",
+        _ => label(tip, WeaponKind::Rifle),
+    }
+}
+
 fn arrow(key: Key) -> Option<Icon> {
     match key {
         Key::Left => Some(Icon::ChevronLeft),
@@ -238,15 +255,34 @@ impl Controls<'_> {
         let vehicle = game.active_unit().and_then(|unit| game.vehicle_of(unit));
         match vehicle {
             Some(vehicle) if tip == Tip::Leave && vehicle.motion == VehicleMotion::Flying => {
-                self.hatch(Hatch::Land)
+                self.hatch(flight_hatch(vehicle.kind))
             }
             Some(vehicle) if vehicle.kind == VehicleKind::Borer => Hint {
                 label: tr(borer_label(tip)),
                 ..self.hint(tip, WeaponKind::Rifle)
             },
+            Some(vehicle) if vehicle.kind == VehicleKind::Submarine => Hint {
+                label: tr(submarine_label(tip)),
+                ..self.hint(tip, WeaponKind::Rifle)
+            },
             Some(_) => self.hint(tip, WeaponKind::Rifle),
             None => self.hint(tip, game.selected_weapon()),
         }
+    }
+
+    pub fn missile(&self, game: &Game) -> Option<Hint> {
+        let submarine = game.dive_in_hand()?;
+        if submarine.rounds == 0 {
+            return None;
+        }
+        let (tip, label) = match game.target() {
+            Some(_) => (Tip::Fire, "Tirer un missile"),
+            None => (Tip::Point, "Choisir une cible"),
+        };
+        Some(Hint {
+            caps: self.caps(tip),
+            label: tr(label),
+        })
     }
 
     pub fn hatch(&self, action: Hatch) -> Hint {
@@ -554,6 +590,77 @@ mod tests {
         assert_eq!(hatch_action(&game).map(Hatch::label), Some("Descendre"));
         press(&mut game, Buttons::BACKFLIP);
         assert_eq!(hatch_action(&game), None);
+    }
+
+    fn diving_game() -> Game {
+        use sf_sim::{Material, World};
+        let mut map = World::new(480, 270, 11);
+        for y in 200..270 {
+            for x in 0..480 {
+                let shore = x < 100;
+                let water = (210..250).contains(&y);
+                let material = match (shore, water) {
+                    (false, false) if y < 210 => continue,
+                    (false, true) => Material::Water,
+                    _ => Material::Rock,
+                };
+                map.place(x, y, material);
+            }
+        }
+        let settings = sf_game::GameSettings {
+            units_per_player: 1,
+            wind: false,
+            vehicles: false,
+            ..sf_game::GameSettings::default()
+        };
+        let spawns = [
+            sf_core::IVec2 { x: 60, y: 0 },
+            sf_core::IVec2 { x: 92, y: 0 },
+        ];
+        let mut game = Game::with_spawns(settings, 2, &map, 1, &spawns);
+        for _ in 0..5000 {
+            if game.phase() == Phase::Action {
+                break;
+            }
+            game.step(&sf_game::TickInput::default());
+        }
+        game.spawn_vehicle(VehicleKind::Submarine, sf_core::IVec2 { x: 100, y: 206 })
+            .expect("room for the submarine");
+        for _ in 0..60 {
+            game.step(&sf_game::TickInput::default());
+        }
+        game
+    }
+
+    #[test]
+    fn a_diving_submarine_offers_to_quit_and_to_pick_a_target() {
+        let mut game = diving_game();
+        let controls = Controls {
+            device: Device::Keyboard,
+            keys: &Bindings::default(),
+            names: &KeyNames::default(),
+            pad: &PadBindings::default(),
+        };
+        assert!(controls.missile(&game).is_none());
+        press(&mut game, Buttons::BACKFLIP);
+        game.step(&sf_game::TickInput::default());
+        assert_eq!(hatch_action(&game), Some(Hatch::Quit));
+        let aim = controls.missile(&game).expect("a missile to fire");
+        assert_eq!(aim.label, "Choisir une cible");
+        game.step(&sf_game::TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![sf_game::Command::SetTarget(sf_core::IVec2 {
+                x: 40,
+                y: 199,
+            })],
+        });
+        let fire = controls.missile(&game).expect("a missile to fire");
+        assert_eq!(fire.label, "Tirer un missile");
+        assert_eq!(controls.mission_hint(Tip::Fly, &game).label, "Naviguer");
+        assert_eq!(
+            controls.mission_hint(Tip::Fire, &game).label,
+            "Tirer un missile"
+        );
     }
 
     #[test]

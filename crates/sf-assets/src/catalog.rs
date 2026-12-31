@@ -254,6 +254,8 @@ pub enum SpriteId {
     HelicopterTail,
     BorerBody,
     BorerHead,
+    SubmarineBody,
+    SubmarinePropeller,
     PlaneHauler,
     PlaneHaulerOpen,
     ProjShell,
@@ -263,6 +265,7 @@ pub enum SpriteId {
     ProjNapalm,
     ProjSheep,
     ProjHomingMissile,
+    ProjCruiseMissile,
     ProjGirder,
     ProjGrenadeLauncher,
     ParachuteLarge,
@@ -314,7 +317,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 223] = [
+    pub const ALL: [SpriteId; 226] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -481,6 +484,8 @@ impl SpriteId {
         SpriteId::HelicopterTail,
         SpriteId::BorerBody,
         SpriteId::BorerHead,
+        SpriteId::SubmarineBody,
+        SpriteId::SubmarinePropeller,
         SpriteId::PlaneHauler,
         SpriteId::PlaneHaulerOpen,
         SpriteId::ProjShell,
@@ -490,6 +495,7 @@ impl SpriteId {
         SpriteId::ProjNapalm,
         SpriteId::ProjSheep,
         SpriteId::ProjHomingMissile,
+        SpriteId::ProjCruiseMissile,
         SpriteId::ProjGirder,
         SpriteId::ProjGrenadeLauncher,
         SpriteId::ParachuteLarge,
@@ -716,6 +722,8 @@ impl SpriteId {
             SpriteId::HelicopterTail => "helicopter_tail",
             SpriteId::BorerBody => "borer_body",
             SpriteId::BorerHead => "borer_head",
+            SpriteId::SubmarineBody => "submarine_body",
+            SpriteId::SubmarinePropeller => "submarine_propeller",
             SpriteId::PlaneHauler => "plane_hauler",
             SpriteId::PlaneHaulerOpen => "plane_hauler_open",
             SpriteId::ProjShell => "proj_shell",
@@ -725,6 +733,7 @@ impl SpriteId {
             SpriteId::ProjNapalm => "proj_napalm",
             SpriteId::ProjSheep => "proj_sheep",
             SpriteId::ProjHomingMissile => "proj_homing_missile",
+            SpriteId::ProjCruiseMissile => "proj_cruise_missile",
             SpriteId::ProjGirder => "proj_girder",
             SpriteId::ProjGrenadeLauncher => "proj_grenade_launcher",
             SpriteId::ParachuteLarge => "parachute_large",

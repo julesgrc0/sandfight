@@ -37,6 +37,7 @@ pub enum Signal {
     BuildingWrecked,
     Boarded,
     Landed,
+    Scuttled,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -145,7 +146,7 @@ impl Mission {
         GameSettings {
             map_size: MapSize::Small,
             terrain: TerrainMode::Generated,
-            max_players: 4,
+            max_players: u8::try_from(self.others.len() + 1).map_or(4, |players| players.max(4)),
             units_per_player: 1,
             turn_seconds: self.seconds,
             wind: false,
