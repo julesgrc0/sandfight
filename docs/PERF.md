@@ -30,7 +30,7 @@ Gzip de `sandfight.js` et `sandfight.wasm` sur M4.
 | départ (main 597f74f) | 977 225 |
 | std compacte, `panic=immediate-abort` | 914 287 |
 | `sf-game` pour la taille, puis bots en binaire et passes binaryen | 812 769 |
-| tout le lot et son contenu (2 engins, forme de carte, 120 niveaux), raylib `-Oz`, sha2 compact, `wasm_order.rs` | 828 054 |
+| tout le lot et son contenu (2 engins, forme de carte, 120 niveaux), raylib `-Oz`, sha2 compact, `wasm_order.rs` | 830 751 |
 
 - Budget : 832 194 ; ranger les fonctions retire 27 Ko à lui seul, sans changer une instruction.
 - Écartés : `sf-game` en `s` (Immense 634 -> 902 ms), inlining (+9 à +17 %), serde en `s`, emmalloc.
