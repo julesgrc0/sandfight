@@ -77,8 +77,8 @@ fn crowds(placed: &ViewRect, rect: &ViewRect) -> bool {
 
 pub(crate) fn place_label(placed: &mut Vec<ViewRect>, wanted: ViewRect) -> ViewRect {
     let mut rect = wanted;
-    while placed.iter().any(|other| crowds(other, &rect)) {
-        rect.y -= rect.h + 1;
+    while let Some(blocker) = placed.iter().find(|other| crowds(other, &rect)) {
+        rect.y = blocker.y - rect.h - 1;
     }
     placed.push(rect);
     rect
@@ -155,6 +155,13 @@ mod tests {
         assert_eq!(labels[0].1.y, 100 - 14);
         assert_eq!(labels[1].1.y, 100 - 28);
         assert_eq!(labels[7].1.y, 100 - 7 * 14);
+    }
+
+    #[test]
+    fn a_crowded_number_settles_right_above_what_blocks_it() {
+        let mut placed = vec![label(0)];
+        let low = ViewRect { y: 108, ..label(0) };
+        assert_eq!(place_label(&mut placed, low).y, 100 - 14);
     }
 
     #[test]
