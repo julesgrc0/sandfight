@@ -3,8 +3,8 @@ use crate::stack_text::StackText;
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
 use sf_assets::Icon;
 use sf_game::{
-    Aiming, Behavior, Game, GameSettings, HELICOPTER_ROUNDS, Phase, Unit, VehicleKind, WIND_MAX,
-    WeaponCategory, WeaponKind,
+    Aiming, BORE_BITES, Behavior, Game, GameSettings, HELICOPTER_ROUNDS, Phase, Unit, VehicleKind,
+    WIND_MAX, WeaponCategory, WeaponKind,
 };
 use sf_lang::{fill, tr};
 
@@ -405,6 +405,13 @@ pub fn vehicle_readout(kind: VehicleKind, shot_fired: bool, rounds: u8) -> Vehic
             name: tr("Char"),
             stock: fill(tr("Obus : {0}"), &[&u8::from(!shot_fired)]),
         },
+        VehicleKind::Borer => {
+            let bites = if shot_fired { rounds } else { BORE_BITES };
+            VehicleReadout {
+                name: tr("Foreuse"),
+                stock: fill(tr("Morsures : {0}"), &[&bites]),
+            }
+        }
         VehicleKind::Helicopter => {
             let bullets = if shot_fired {
                 rounds

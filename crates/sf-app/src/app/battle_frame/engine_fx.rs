@@ -49,8 +49,8 @@ pub(super) fn after_tick(
             continue;
         }
         match (vehicle.kind, vehicle.motion) {
-            (VehicleKind::Tank, VehicleMotion::Grounded)
-                if game.tick().is_multiple_of(ROLL_TICKS) =>
+            (VehicleKind::Tank | VehicleKind::Borer, VehicleMotion::Grounded)
+                if game.tick().is_multiple_of(ROLL_TICKS) && !vehicle.boring() =>
             {
                 let travel = vehicle.pos.x.to_f32() - before.at.0;
                 roll(particles, game.world(), vehicle, travel, level);

@@ -1,3 +1,4 @@
+pub(crate) mod borer;
 mod helicopter;
 pub(crate) mod tank;
 mod topple;
@@ -8,12 +9,13 @@ use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::input::Buttons;
 use crate::tuning::{
-    BARREL_LENGTH, BULLET_TICKS, EJECT_VELOCITY, GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT,
-    HELICOPTER_ROUNDS, HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES,
-    PARACHUTE_FALL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_FINE_TICKS, TANK_HEIGHT,
-    TANK_TICKS_PER_CELL, TANK_WIDTH, TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE,
-    VEHICLE_DROP_ODDS, VEHICLE_DROWN_DAMAGE, VEHICLE_HP, VEHICLE_MAX_SPEED, VEHICLE_REACH,
-    VERTICAL_DEGREES, WRECK_DAMAGE, WRECK_KNOCKBACK, WRECK_RADIUS,
+    BARREL_LENGTH, BORE_BITES, BORE_CLOCK, BORER_HEIGHT, BORER_WIDTH, BULLET_TICKS, EJECT_VELOCITY,
+    GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT, HELICOPTER_ROUNDS, HELICOPTER_WIDTH,
+    LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED, TANK_AIM_MAX,
+    TANK_AIM_MIN, TANK_FINE_TICKS, TANK_HEIGHT, TANK_TICKS_PER_CELL, TANK_WIDTH, TURRET_ROW,
+    UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS, VEHICLE_DROWN_DAMAGE,
+    VEHICLE_HP, VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES, WRECK_DAMAGE, WRECK_KNOCKBACK,
+    WRECK_RADIUS,
 };
 use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
@@ -24,13 +26,21 @@ use sf_sim::{Material, MaterialKind, SPECK_SIZE, World};
 pub enum VehicleKind {
     Tank,
     Helicopter,
+    Borer,
 }
+
+const DROPPED_KINDS: [VehicleKind; 3] = [
+    VehicleKind::Tank,
+    VehicleKind::Helicopter,
+    VehicleKind::Borer,
+];
 
 impl VehicleKind {
     pub fn size(self) -> (i32, i32) {
         match self {
             VehicleKind::Tank => (TANK_WIDTH, TANK_HEIGHT),
             VehicleKind::Helicopter => (HELICOPTER_WIDTH, HELICOPTER_HEIGHT),
+            VehicleKind::Borer => (BORER_WIDTH, BORER_HEIGHT),
         }
     }
 }
@@ -119,7 +129,7 @@ fn seat(vehicle: &Vehicle) -> IVec2 {
 pub(crate) fn obstructed(world: &World, rect: IRect, kind: VehicleKind) -> bool {
     match kind {
         VehicleKind::Helicopter => world.rect_blocked(rect),
-        VehicleKind::Tank => {
+        VehicleKind::Tank | VehicleKind::Borer => {
             rect.intersect(&world.bounds()) != rect
                 || (rect.min_y..=rect.max_y).any(|y| {
                     (rect.min_x..=rect.max_x).any(|x| {
@@ -350,12 +360,18 @@ impl Game {
         };
         let id = parked.id;
         self.vehicles[vehicle].driver = None;
+        let working =
+            self.vehicles[vehicle].kind == VehicleKind::Borer && self.phase == Phase::Action;
         self.step_out(unit, spot, FxVec2::ZERO);
         self.left = true;
         self.events.push(GameEvent::VehicleLeft {
             vehicle: id,
             unit: self.units[unit].id,
         });
+        if working && self.shot_fired {
+            self.vehicles[vehicle].aim_held = 0;
+            self.enter_resolve();
+        }
         true
     }
 
@@ -485,11 +501,8 @@ impl Game {
         {
             return None;
         }
-        let kind = if self.rng.range_i32(0, 1) == 0 {
-            VehicleKind::Tank
-        } else {
-            VehicleKind::Helicopter
-        };
+        let pick = self.rng.range_i32(0, DROPPED_KINDS.len() as i32 - 1);
+        let kind = DROPPED_KINDS[pick as usize];
         let (width, _) = kind.size();
         let x = self.supply_column(width, width);
         self.launch_from_nearest_edge(FlyoverKind::Hauler, vec![Cargo::Vehicle { kind, x }]);
@@ -503,7 +516,9 @@ impl Game {
         self.release_dead_drivers();
         for index in 0..self.vehicles.len() {
             let from = self.vehicles[index].pos.floor();
+            let boring = self.boring_held(index, buttons);
             match self.vehicles[index].motion {
+                _ if boring => self.bore(index, buttons),
                 VehicleMotion::Landing => self.land(index),
                 VehicleMotion::Flying => {
                     self.vehicles[index].fall(&self.world);
@@ -511,12 +526,15 @@ impl Game {
                 }
                 _ => self.vehicles[index].fall(&self.world),
             }
-            let steered = self.steered(&self.vehicles[index]);
+            if !boring && self.vehicles[index].kind == VehicleKind::Borer {
+                self.vehicles[index].aim_held = 0;
+            }
+            let steered = !boring && self.steered(&self.vehicles[index]);
             if steered {
                 self.drive_tank(index, buttons);
             }
             let moved = self.vehicles[index].pos.floor() != from;
-            if moved && self.vehicles[index].kind == VehicleKind::Tank {
+            if moved && self.vehicles[index].kind != VehicleKind::Helicopter {
                 crush_leaves(&mut self.world, self.vehicles[index].rect());
             }
             if self.vehicles[index].kind == VehicleKind::Tank {
@@ -686,7 +704,7 @@ impl Game {
     }
 
     fn steered(&self, vehicle: &Vehicle) -> bool {
-        vehicle.kind == VehicleKind::Tank
+        matches!(vehicle.kind, VehicleKind::Tank | VehicleKind::Borer)
             && matches!(self.phase, Phase::Action | Phase::Retreat)
             && vehicle.driver.is_some()
             && vehicle.driver == self.active_unit
@@ -730,7 +748,9 @@ impl Game {
         let cell = vehicle.pos.floor();
         let aim = match vehicle.kind {
             VehicleKind::Tank => TANK_AIM_MIN * 10..=TANK_AIM_MAX * 10,
-            VehicleKind::Helicopter => -VERTICAL_DEGREES * 10..=VERTICAL_DEGREES * 10,
+            VehicleKind::Helicopter | VehicleKind::Borer => {
+                -VERTICAL_DEGREES * 10..=VERTICAL_DEGREES * 10
+            }
         };
         let speed = -VEHICLE_MAX_SPEED..=VEHICLE_MAX_SPEED;
         let works = match vehicle.kind {
@@ -741,6 +761,15 @@ impl Game {
                 ) && vehicle.clock < TANK_TICKS_PER_CELL
                     && vehicle.rounds == 0
                     && vehicle.aim_held <= TANK_FINE_TICKS
+            }
+            VehicleKind::Borer => {
+                !matches!(
+                    vehicle.motion,
+                    VehicleMotion::Flying | VehicleMotion::Landing
+                ) && vehicle.clock < BORE_CLOCK
+                    && vehicle.rounds <= BORE_BITES
+                    && vehicle.aim_held <= 1
+                    && vehicle.aim_tenths % borer::BORE_PITCH == 0
             }
             VehicleKind::Helicopter => {
                 (vehicle.motion != VehicleMotion::Flying || vehicle.driver.is_some())

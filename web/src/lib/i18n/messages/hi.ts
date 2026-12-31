@@ -70,7 +70,8 @@ export const hi: Messages = {
 		loading: 'लोड हो रहा है...',
 		error: 'त्रुटि',
 		back: 'वापस',
-		loadFailed: 'खेल लोड नहीं हो सका।'
+		loadFailed: 'खेल लोड नहीं हो सका।',
+		crashed: 'खेल रुक गया। फिर से खेलने के लिए पेज दोबारा लोड करें।'
 	},
 	credits: {
 		home: 'मुखपृष्ठ',

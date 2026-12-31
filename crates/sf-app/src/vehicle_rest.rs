@@ -86,6 +86,7 @@ impl VehicleRests {
 mod tests {
     use super::*;
     use crate::vehicle_view::LEAN_MAX_DEGREES;
+    use sf_game::{BORER_WIDTH, TANK_WIDTH};
 
     const FLOOR: i32 = 60;
 
@@ -100,12 +101,16 @@ mod tests {
     }
 
     fn resting(world: &World) -> IRect {
-        let bottom = (40..64)
+        parked(world, 24)
+    }
+
+    fn parked(world: &World, width: i32) -> IRect {
+        let bottom = (40..40 + width)
             .flat_map(|x| (0..100).find(|&y| world.is_blocking(x, y)))
             .min()
             .unwrap_or(FLOOR)
             - 1;
-        IRect::from_pos_size(40, bottom - 12, 24, 13)
+        IRect::from_pos_size(40, bottom - 12, width, 13)
     }
 
     fn tracks_gap(world: &World, rect: IRect, rest: Rest, x: i32) -> f32 {
@@ -115,7 +120,8 @@ mod tests {
             .unwrap_or(100);
         let line = floor as f32
             + rest.sink
-            + rest.lean.to_radians().tan() * (x as f32 + 0.5 - (rect.min_x + 12) as f32);
+            + rest.lean.to_radians().tan()
+                * (x as f32 + 0.5 - (rect.min_x + rect.width() / 2) as f32);
         surface as f32 - line
     }
 
@@ -128,13 +134,22 @@ mod tests {
 
     #[test]
     fn a_tank_on_a_slope_touches_it_everywhere() {
+        touches_every_slope(TANK_WIDTH);
+    }
+
+    #[test]
+    fn a_borer_on_a_slope_touches_it_everywhere() {
+        touches_every_slope(BORER_WIDTH);
+    }
+
+    fn touches_every_slope(width: i32) {
         for degrees in [10.0_f32, 20.0, 30.0, 40.0] {
             let slope = degrees.to_radians().tan();
             for side in [1.0, -1.0] {
                 let world = ground(|x| {
                     (FLOOR as f32 + side * slope * (x as f32 + 0.5 - 52.0)).round() as i32
                 });
-                let rect = resting(&world);
+                let rect = parked(&world, width);
                 let rest = ground_rest(&world, rect, LEAN_MAX_DEGREES);
                 assert!((rest.lean - side * degrees).abs() < 2.0, "{rest:?}");
                 for x in rect.min_x..=rect.max_x {

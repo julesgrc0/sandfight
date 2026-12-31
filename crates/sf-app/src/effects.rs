@@ -1,5 +1,6 @@
 use crate::anim::ease_out_cubic;
 use crate::building_fx::Barrels;
+use crate::head_turn::HeadTurns;
 use crate::staging::Staging;
 use crate::vehicle_rest::{Rest, VehicleRests};
 use crate::vehicle_view::resting_target;
@@ -358,6 +359,7 @@ pub struct Effects {
     live_water: Vec<(Vec<IVec2>, f32)>,
     rests: VehicleRests,
     staging: Staging,
+    heads: HeadTurns,
 }
 
 impl Default for Effects {
@@ -386,6 +388,7 @@ impl Effects {
             live_water: Vec::new(),
             rests: VehicleRests::default(),
             staging: Staging::default(),
+            heads: HeadTurns::default(),
         }
     }
 
@@ -546,6 +549,15 @@ impl Effects {
             .iter()
             .map(|vehicle| (vehicle.id, resting_target(game.world(), vehicle)));
         self.rests.settle(targets, dt, smooth);
+        let angles = game
+            .vehicles()
+            .iter()
+            .map(|vehicle| (vehicle.id, vehicle.aim_tenths as f32 / 10.0));
+        self.heads.settle(angles, dt, smooth);
+    }
+
+    pub fn head_of(&self, vehicle: u8) -> Option<f32> {
+        self.heads.of(vehicle)
     }
 
     pub fn rest_of(&self, vehicle: u8) -> Option<Rest> {

@@ -68,7 +68,8 @@ export const fr = {
 		loading: 'Chargement...',
 		error: 'Erreur',
 		back: 'Retour',
-		loadFailed: 'Impossible de charger le jeu.'
+		loadFailed: 'Impossible de charger le jeu.',
+		crashed: "Le jeu s'est arrêté. Rechargez la page pour rejouer."
 	},
 	credits: {
 		home: 'Accueil',

@@ -70,7 +70,8 @@ export const ar: Messages = {
 		loading: 'جارٍ التحميل...',
 		error: 'خطأ',
 		back: 'رجوع',
-		loadFailed: 'تعذر تحميل اللعبة.'
+		loadFailed: 'تعذر تحميل اللعبة.',
+		crashed: 'توقفت اللعبة. أعد تحميل الصفحة للعب من جديد.'
 	},
 	credits: {
 		home: 'الرئيسية',
