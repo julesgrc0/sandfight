@@ -297,6 +297,28 @@ export class GamePage {
 		await this.step(3);
 	}
 
+	async instantTap(x: number, y: number): Promise<void> {
+		await this.page.evaluate(
+			([clientX, clientY]) => {
+				const canvas = document.querySelector('canvas#canvas')!;
+				const finger = new Touch({ identifier: 77, target: canvas, clientX, clientY });
+				const fire = (type: string, live: Touch[]) =>
+					canvas.dispatchEvent(
+						new TouchEvent(type, {
+							touches: live,
+							targetTouches: live,
+							changedTouches: [finger],
+							bubbles: true,
+							cancelable: true
+						})
+					);
+				fire('touchstart', [finger]);
+				fire('touchend', []);
+			},
+			[x, y]
+		);
+	}
+
 	async lift(): Promise<void> {
 		if (!this.session) throw new Error("la page n'est pas tactile");
 		await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

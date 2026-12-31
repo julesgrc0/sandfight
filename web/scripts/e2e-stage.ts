@@ -19,6 +19,7 @@ const groups = [
 		servedViewport,
 		tutorial,
 		weaponSwap,
+		briefTap,
 		slowStart,
 		lostCover,
 		bandReloadsMatch,
@@ -1660,6 +1661,73 @@ async function swapsToTheRocket(touch: boolean) {
 async function weaponSwap() {
 	await swapsToTheRocket(false);
 	await swapsToTheRocket(true);
+}
+
+const UNDER_THE_ROOF = [
+	{ x: 420, y: 146 },
+	{ x: 420, y: 242 },
+	{ x: 162, y: 100 },
+	{ x: 755, y: 216 }
+];
+const MISSION_PHONE = { width: 844, height: 356 };
+const BULB = { x: 768, y: 40 };
+const HINT_BUBBLE = { x: 150, y: 80, width: 540, height: 60 };
+const BEFORE_HARD_GRENADE = {
+	tutorial: {
+		levels: [
+			...['Rocket', 'Rifle', 'MachineGun', 'GrenadeLauncher', 'HomingMissile', 'XRay'].flatMap(
+				(weapon) => ['Easy', 'Medium', 'Hard'].map((level) => [{ Weapon: weapon }, level])
+			),
+			[{ Weapon: 'Grenade' }, 'Easy'],
+			[{ Weapon: 'Grenade' }, 'Medium']
+		]
+	}
+};
+
+async function underTheRoofPage(): Promise<GamePage> {
+	const page = await GamePage.open(browser, origin, {
+		query: '',
+		touch: true,
+		settings: BEFORE_HARD_GRENADE,
+		viewport: MISSION_PHONE
+	});
+	await page.step(60);
+	for (const { x, y } of UNDER_THE_ROOF) await page.touch(x, y);
+	await page.step(240);
+	return page;
+}
+
+function changedPixels(before: Buffer, after: Buffer, area: Area): number {
+	const first = decode(before);
+	const second = decode(after);
+	let found = 0;
+	for (let y = area.y; y < area.y + area.height; y++) {
+		for (let x = area.x; x < area.x + area.width; x++) {
+			const at = (y * first.width + x) * 4;
+			if (first.data.readUInt32BE(at) !== second.data.readUInt32BE(at)) found += 1;
+		}
+	}
+	return found;
+}
+
+async function briefTap() {
+	const page = await underTheRoofPage();
+	const closed = (await page.picture('indice-ferme')).png;
+	await page.instantTap(BULB.x, BULB.y);
+	await page.step(30);
+	const opened = (await page.picture('indice-ouvert')).png;
+	await page.instantTap(BULB.x, BULB.y);
+	await page.step(30);
+	const again = (await page.picture('indice-referme')).png;
+	await page.touch(BULB.x, BULB.y);
+	const held = (await page.picture('indice-tenu')).png;
+	await page.close();
+	const once = changedPixels(closed, held, HINT_BUBBLE);
+	const open = changedPixels(closed, opened, HINT_BUBBLE);
+	const left = changedPixels(closed, again, HINT_BUBBLE);
+	expect('tap bref: l indice s ouvre', open > 10000, open);
+	expect('tap bref: l indice se referme', left * 4 < open, { open, left });
+	expect('tap tenu: un seul appui compte', once * 2 > open, { open, once });
 }
 
 async function tutorial() {

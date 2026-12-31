@@ -1,4 +1,5 @@
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
+use crate::brief_tap::BriefTap;
 use crate::brush::{MAX_RADIUS, MIN_RADIUS};
 use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
@@ -27,6 +28,7 @@ use crate::setup_layout::{FieldList, client_names};
 use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::stats::{FrameBars, HISTORY};
 use crate::theme::{raygui_color, theme};
+use crate::touch::TouchPoint;
 use crate::widget_style::{
     ButtonLook, Emphasis, SHADOW, WidgetState, border, button_look, card_shadow, handle_position,
 };
@@ -81,6 +83,7 @@ pub struct UiResources {
     alpha: Cell<f32>,
     nav: RefCell<NavState>,
     pointer: Cell<(f32, f32, bool)>,
+    tap: BriefTap,
     dense: Cell<bool>,
     inert: Cell<bool>,
     stars: [Sprite; 2],
@@ -329,6 +332,7 @@ impl UiResources {
             alpha: Cell::new(1.0),
             nav: RefCell::new(NavState::default()),
             pointer: Cell::new((-1.0, -1.0, false)),
+            tap: BriefTap::default(),
             dense: Cell::new(false),
             inert: Cell::new(false),
         }
@@ -389,6 +393,14 @@ impl UiResources {
 
     pub fn set_pointer(&self, position: (f32, f32), down: bool) {
         self.pointer.set((position.0, position.1, down));
+    }
+
+    pub fn observe_taps(&self, downs: &[TouchPoint], live: &[TouchPoint]) {
+        self.tap.observe(downs, live);
+    }
+
+    fn tapped(&self, rect: &ViewRect) -> bool {
+        self.under_clip() && self.tap.take_in(rect)
     }
 
     fn scale(&self) -> i32 {
@@ -543,7 +555,7 @@ impl UiResources {
         }
         let look = self.look_of(state, emphasis);
         let body = self.paint_box(d, &view, &look);
-        let clicked = live && d.gui_button(rect, "") && self.under_clip();
+        let clicked = live && (d.gui_button(rect, "") && self.under_clip() || self.tapped(&view));
         if focused {
             self.focused_at.set(Some(view));
             self.focus_ring(d, &body);
@@ -593,6 +605,9 @@ impl UiResources {
         self.paint_face(d, &body, label, None, look.text);
         if !inert {
             d.gui_toggle(rect, "", active);
+            if self.tapped(&view) {
+                *active = !before;
+            }
         }
         if focused {
             self.focus_ring(d, &body);

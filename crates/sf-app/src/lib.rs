@@ -14,6 +14,7 @@ pub mod bench_checks;
 #[cfg(not(target_os = "emscripten"))]
 pub mod bench_run;
 pub mod bindings;
+pub mod brief_tap;
 pub mod brush;
 mod building_fx;
 pub mod building_view;

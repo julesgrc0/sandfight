@@ -231,6 +231,7 @@ mod tutorial_page;
 use crate::level_scene::LevelRequest;
 #[cfg(any(debug_assertions, feature = "profile"))]
 use crate::showcase_scene::SceneRequest;
+use crate::touch_view::read_points;
 use battle::{
     announce_anchor, backdrop_color, chat_sender, local_human_turn, player_label,
     starts_second_action, terrain_palette, watching_now,
@@ -724,7 +725,9 @@ impl App {
         self.poll_pad();
         self.follow_access();
         self.detect_hardware();
-        self.touch.gather_taps(platform::take_touch_downs());
+        let downs = platform::take_touch_downs();
+        self.ui.observe_taps(&downs, &read_points(&self.rl));
+        self.touch.gather_taps(downs);
         self.touch
             .set_zoom_sensitivity(self.settings.zoom_sensitivity);
         if !matches!(
