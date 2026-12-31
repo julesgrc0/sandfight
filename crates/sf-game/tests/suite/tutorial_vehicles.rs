@@ -441,7 +441,10 @@ fn a_helicopter_landed_in_lava_is_a_defeat() {
     driver.cross_to(304);
     driver.land();
     driver.until(Buttons::empty(), |course| course.outcome().is_some());
-    assert_eq!(driver.course.outcome(), Some(Outcome::Lost(Defeat::Dead)));
+    assert_eq!(
+        driver.course.outcome(),
+        Some(Outcome::Lost(Defeat::Wrecked))
+    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ use crate::tuning::{
 };
 use crate::unit::Facing;
 use crate::vehicle::helicopter::approach;
-use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, afloat, bobs_up, hull_row};
+use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, afloat, bobs_up, hull_row, scalding};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
@@ -84,6 +84,7 @@ pub(crate) fn shore_spot(world: &World, hull: IRect) -> Option<IVec2> {
 fn dry_footing(world: &World, room: IRect) -> bool {
     let beneath = IRect::new(room.min_x, room.max_y + 1, room.max_x, room.max_y + 1);
     !world.rect_blocked(room)
+        && !scalding(world, room)
         && world.rect_blocked(beneath)
         && world.count_in_rect(room, |material| material.kind() == MaterialKind::Liquid) == 0
 }

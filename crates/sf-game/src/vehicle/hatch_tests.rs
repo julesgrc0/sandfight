@@ -134,3 +134,57 @@ fn a_blocked_hatch_says_so() {
     let events = steer(&mut game, Buttons::BACKFLIP, 1);
     assert!(events.contains(&blocked));
 }
+
+fn soaked(material: Material) -> Vec<GameEvent> {
+    let mut game = aboard();
+    let top = GROUND - TANK_HEIGHT;
+    for y in top - 16..GROUND {
+        for x in LEFT_EDGE - 14..LEFT_EDGE + TANK_WIDTH + 14 {
+            let hull = (LEFT_EDGE..LEFT_EDGE + TANK_WIDTH).contains(&x) && y >= top;
+            if !hull {
+                game.world.place(x, y, material);
+            }
+        }
+    }
+    let events = steer(&mut game, Buttons::BACKFLIP, 1);
+    assert_eq!(game.vehicles[0].driver, Some(0), "{material:?}");
+    events
+}
+
+#[test]
+fn nobody_steps_out_into_lava() {
+    assert!(soaked(Material::Lava).contains(&GameEvent::HatchBlocked {
+        vehicle: 0,
+        unit: 0
+    }));
+}
+
+#[test]
+fn nobody_steps_out_into_fire() {
+    assert!(soaked(Material::Fire).contains(&GameEvent::HatchBlocked {
+        vehicle: 0,
+        unit: 0
+    }));
+}
+
+#[test]
+fn nobody_steps_out_into_acid() {
+    assert!(soaked(Material::Acid).contains(&GameEvent::HatchBlocked {
+        vehicle: 0,
+        unit: 0
+    }));
+}
+
+#[test]
+fn a_dry_place_comes_before_water() {
+    let mut game = aboard();
+    let right = LEFT_EDGE + TANK_WIDTH;
+    for y in GROUND - 20..GROUND {
+        for x in LEFT_EDGE - 14..LEFT_EDGE {
+            game.world.place(x, y, Material::Water);
+        }
+    }
+    steer(&mut game, Buttons::BACKFLIP, 1);
+    assert_eq!(game.vehicles[0].driver, None);
+    assert!(pilot(&game).min_x >= right);
+}

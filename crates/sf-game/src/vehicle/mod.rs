@@ -212,6 +212,19 @@ fn half_filled(world: &World, rect: IRect, matter: fn(Material) -> bool) -> bool
     world.count_in_rect(rect, matter) * 2 >= (rect.width() * rect.height()) as u32
 }
 
+pub(super) fn scalding(world: &World, room: IRect) -> bool {
+    world.count_in_rect(room, |material| {
+        matches!(material, Material::Lava | Material::Fire | Material::Acid)
+    }) > 0
+}
+
+pub(super) fn fall_from(world: &World, room: IRect) -> IRect {
+    let landing = (room.max_y + 1..world.height())
+        .find(|&y| world.rect_blocked(IRect::new(room.min_x, y, room.max_x, y)))
+        .unwrap_or(world.height());
+    IRect::new(room.min_x, room.min_y, room.max_x, landing - 1)
+}
+
 fn in_liquid_cells(world: &World, rect: IRect) -> u32 {
     world.count_in_rect(rect, |material| material.kind() == MaterialKind::Liquid)
 }
@@ -485,7 +498,9 @@ impl Game {
             x: seat(vehicle).x,
             y: rect.min_y - UNIT_HEIGHT,
         };
-        let above = || Some(above).filter(|&spot| self.climbs_to(vehicle, spot));
+        let above = |dry: bool| {
+            Some(above).filter(|&spot| (!dry || self.dry(spot)) && self.climbs_to(vehicle, spot))
+        };
         let beside = |dry: bool| {
             [side, -side]
                 .into_iter()
@@ -493,11 +508,22 @@ impl Game {
         };
         if vehicle.kind == VehicleKind::Submarine {
             return submarine::shore_spot(&self.world, rect)
-                .or_else(above)
+                .or_else(|| above(true))
                 .or_else(|| beside(true))
+                .or_else(|| above(false))
                 .or_else(|| beside(false));
         }
-        beside(false).or_else(above)
+        beside(true)
+            .or_else(|| above(true))
+            .or_else(|| beside(false))
+            .or_else(|| above(false))
+    }
+
+    fn dry(&self, spot: IVec2) -> bool {
+        in_liquid_cells(
+            &self.world,
+            IRect::from_pos_size(spot.x, spot.y, UNIT_WIDTH, UNIT_HEIGHT),
+        ) == 0
     }
 
     fn spot_beside(&self, vehicle: &Vehicle, side: i32, dry: bool) -> Option<IVec2> {
@@ -517,10 +543,7 @@ impl Game {
                         y: floor - rise,
                     })
             })
-            .find(|&spot| {
-                let room = IRect::from_pos_size(spot.x, spot.y, UNIT_WIDTH, UNIT_HEIGHT);
-                (!dry || in_liquid_cells(&self.world, room) == 0) && self.climbs_to(vehicle, spot)
-            })
+            .find(|&spot| (!dry || self.dry(spot)) && self.climbs_to(vehicle, spot))
     }
 
     fn climbs_to(&self, vehicle: &Vehicle, spot: IVec2) -> bool {
@@ -534,6 +557,7 @@ impl Game {
             })
         };
         !self.world.rect_blocked(room(spot.x, spot.y))
+            && !scalding(&self.world, fall_from(&self.world, room(spot.x, spot.y)))
             && (from.y.min(spot.y)..=from.y.max(spot.y)).all(|y| clear(room(from.x, y)))
             && (from.x.min(spot.x)..=from.x.max(spot.x)).all(|x| clear(room(x, spot.y)))
     }
