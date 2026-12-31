@@ -27,6 +27,15 @@ pub struct ChatMenuView<'a> {
     pub cursor: Option<usize>,
 }
 
+pub(crate) fn draw_wind_bar(d: &mut impl RaylibDraw, gauge: &ViewRect, wind: f32, scale: i32) {
+    let colors = theme();
+    d.draw_rectangle(gauge.x, gauge.y, gauge.w, gauge.h, color(colors.button));
+    let fill = wind_bar(wind, gauge);
+    d.draw_rectangle(fill.x, fill.y, fill.w, fill.h, color(colors.accent));
+    let middle = gauge.x + gauge.w / 2;
+    d.draw_rectangle(middle, gauge.y, scale, gauge.h, color(colors.text));
+}
+
 impl BattleView {
     pub fn draw_hud(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame) {
         let colors = theme();
@@ -50,17 +59,7 @@ impl BattleView {
             scale,
             timer_tint,
         );
-        let wind = &layout.wind;
-        d.draw_rectangle(wind.x, wind.y, wind.w, wind.h, color(colors.button));
-        let fill = wind_bar(frame.anim.wind(), wind);
-        d.draw_rectangle(fill.x, fill.y, fill.w, fill.h, color(colors.accent));
-        d.draw_rectangle(
-            wind.x + wind.w / 2,
-            wind.y,
-            scale,
-            wind.h,
-            color(colors.text),
-        );
+        draw_wind_bar(d, &layout.wind, frame.anim.wind(), scale);
         if let Some(season) = game.season() {
             draw_indicator(d, ui, &layout.season, season, scale);
         }

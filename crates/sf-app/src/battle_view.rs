@@ -2,6 +2,7 @@ use crate::aim_guide::{
     GuideShape, PowerMarks, gauge_rects, gauge_tint, guide_dots, power_fraction, power_percent,
     preview_strips, ring_cells, shows_crosshair,
 };
+use crate::aim_readout::{Readout, gauge_notches};
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase, Shade, Tone, Warp};
@@ -70,6 +71,7 @@ mod flyovers;
 mod hud;
 mod idle_marks;
 mod labels;
+mod readout;
 mod rope;
 mod staging;
 mod units;
@@ -85,11 +87,12 @@ pub use flyovers::{
     flyover_team, parachute_open, plane_center_x, plane_mirrored, plane_spots, plane_sprite,
 };
 use hud::Overhead;
+pub(crate) use hud::draw_wind_bar;
 pub use hud::{ChatMenuView, HudFrame};
 pub(crate) use idle_marks::draw_exhaust;
 use idle_marks::{draw_blink, draw_glint, draw_sweat};
 use labels::{OutlineStyle, draw_outlined, hp_label_style};
-pub(crate) use labels::{Pending, Tag, marker_zone, place_text};
+pub(crate) use labels::{Pending, Tag, marker_zone, place_near, place_text};
 use labels::{floater_top, stack_labels};
 pub(crate) use labels::{hp_label_rect, outlined, world_text_scale};
 pub use rope::{
@@ -243,6 +246,7 @@ pub struct WorldFrame<'a> {
     pub chat_bubbles: &'a [BubbleSpec],
     pub animations: bool,
     pub ripples: &'a Ripples,
+    pub readout: Option<Readout>,
     pub scale: i32,
 }
 
@@ -602,6 +606,12 @@ impl BattleView {
                 ] {
                     d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(tint));
                 }
+                if frame.readout.is_some() {
+                    for notch in gauge_notches(&rects.track, zoom) {
+                        let tint = color(theme().background);
+                        d.draw_rectangle(notch.x, notch.y, notch.w, notch.h, tint);
+                    }
+                }
                 if let Some(mark) = &rects.mark {
                     d.draw_rectangle(mark.x, mark.y, mark.w, mark.h, color(theme().text));
                 }
@@ -706,6 +716,7 @@ impl BattleView {
             self.draw_lights(d, frame.effects, zoom, &to_screen);
         }
         self.draw_waves(d, frame.effects.staging(), zoom, &to_screen);
+        self.draw_readout(d, ui, frame, &mut scratch.labels, &to_screen);
         let above = (scratch.overheads.as_slice(), scratch.labels.as_slice());
         self.draw_bubbles(d, ui, frame, above, &to_screen);
         for floater in frame.effects.floaters() {

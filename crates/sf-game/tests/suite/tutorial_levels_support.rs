@@ -1,31 +1,27 @@
-use crate::tutorial_levels::{Pupil, fits_the_frame};
-use sf_core::IVec2;
-use sf_game::tutorial::{Defeat, Outcome};
-use sf_game::{Buttons, Command, Phase, WeaponCategory, WeaponKind};
-
-fn call(pupil: &mut Pupil, x: i32, y: i32) {
-    pupil.order(Command::SetTarget(IVec2 { x, y }));
-    pupil.fire();
-}
+use crate::pupil::{Pupil, steady};
+use crate::tutorial_levels::fits_the_frame;
+use sf_game::tutorial::{Defeat, Level, Outcome};
+use sf_game::{Buttons, Phase, WeaponCategory, WeaponKind};
 
 fn call_twice(pupil: &mut Pupil, first: i32, second: i32, y: i32) {
-    call(pupil, first, y);
+    pupil.point(first, y);
     pupil.next_turn();
-    call(pupil, second, y);
+    pupil.point(second, y);
 }
 
 fn release_and_blow_after(pupil: &mut Pupil, ticks: u32) {
     pupil.fire();
-    pupil.wait(ticks);
+    pupil.wait(pupil.timed(ticks));
     pupil.fire();
 }
 
-fn walk_jumping_to(pupil: &mut Pupil, x: i32) {
+pub(crate) fn walk_jumping_to(pupil: &mut Pupil, x: i32) {
+    let x = pupil.spot(x);
     for tick in 0..600 {
         if pupil.x() >= x {
             break;
         }
-        let jump = if tick % 45 == 0 {
+        let jump = if tick % 60 == 0 {
             Buttons::JUMP
         } else {
             Buttons::empty()
@@ -41,7 +37,7 @@ fn bubble_and_run(pupil: &mut Pupil, jump_every: u32) {
         if pupil.course.outcome().is_some() {
             break;
         }
-        let jump = if jump_every > 0 && tick % jump_every == 0 {
+        let jump = if jump_every > 0 && tick % jump_every == pupil.timed(jump_every) % jump_every {
             Buttons::JUMP
         } else {
             Buttons::empty()
@@ -60,7 +56,7 @@ fn face_and_swing(pupil: &mut Pupil, x: i32, degrees: i32) {
 fn dig_down_then(pupil: &mut Pupil, x: i32, depth: u32, side: Buttons) {
     pupil.walk_to(x);
     pupil.fire();
-    pupil.hold(Buttons::FIRE | Buttons::DOWN, depth);
+    pupil.hold(Buttons::FIRE | Buttons::DOWN, pupil.timed(depth));
     pupil.until(Buttons::FIRE | side, |course| course.outcome().is_some());
 }
 
@@ -92,80 +88,80 @@ fn every_tool_lesson_fits_the_frame() {
 
 #[test]
 fn two_strikes_clear_the_bowl() {
-    let mut pupil = Pupil::medium(WeaponKind::Airstrike);
-    call_twice(&mut pupil, 400, 424, 125);
-    pupil.wins();
+    steady(WeaponKind::Airstrike, Level::Medium, |pupil| {
+        call_twice(pupil, 390, 422, 125);
+    });
 }
 
 #[test]
 fn one_strike_allows_for_the_wind() {
-    let mut pupil = Pupil::hard(WeaponKind::Airstrike);
-    call(&mut pupil, 420, 125);
-    pupil.wins();
+    steady(WeaponKind::Airstrike, Level::Hard, |pupil| {
+        pupil.point(419, 125);
+    });
 }
 
 #[test]
 fn the_easy_strike_drifts_past() {
     let mut pupil = Pupil::hard(WeaponKind::Airstrike);
-    call(&mut pupil, 438, 125);
+    pupil.point(438, 125);
     pupil.is_not_won();
 }
 
 #[test]
 fn napalm_runs_over_the_slope() {
-    let mut pupil = Pupil::medium(WeaponKind::Napalm);
-    call_twice(&mut pupil, 360, 390, 105);
-    pupil.wins();
+    steady(WeaponKind::Napalm, Level::Medium, |pupil| {
+        call_twice(pupil, 340, 382, 105);
+    });
 }
 
 #[test]
 fn napalm_against_the_wind() {
-    let mut pupil = Pupil::hard(WeaponKind::Napalm);
-    call(&mut pupil, 372, 105);
-    pupil.wins();
+    steady(WeaponKind::Napalm, Level::Hard, |pupil| {
+        pupil.point(369, 105);
+    });
 }
 
 #[test]
 fn the_easy_napalm_misses_the_slope() {
     let mut pupil = Pupil::hard(WeaponKind::Napalm);
-    call(&mut pupil, 380, 128);
+    pupil.point(380, 128);
     pupil.is_not_won();
 }
 
 #[test]
 fn two_bombs_open_the_deep_fortress() {
-    let mut pupil = Pupil::medium(WeaponKind::AtomicBomb);
-    call_twice(&mut pupil, 432, 472, 100);
-    pupil.wins();
+    steady(WeaponKind::AtomicBomb, Level::Medium, |pupil| {
+        call_twice(pupil, 416, 440, 100);
+    });
 }
 
 #[test]
 fn the_bomb_is_called_before_taking_shelter() {
-    let mut pupil = Pupil::hard(WeaponKind::AtomicBomb);
-    call(&mut pupil, 441, 100);
-    pupil.retreat(Buttons::LEFT);
-    pupil.wins();
+    steady(WeaponKind::AtomicBomb, Level::Hard, |pupil| {
+        pupil.point(442, 100);
+        pupil.retreat(Buttons::LEFT);
+    });
 }
 
 #[test]
 fn the_easy_bomb_without_shelter_is_not_enough() {
     let mut pupil = Pupil::hard(WeaponKind::AtomicBomb);
-    call(&mut pupil, 442, 100);
+    pupil.point(442, 100);
     pupil.is_not_won();
 }
 
 #[test]
 fn the_sheep_hops_over_the_blocks() {
-    let mut pupil = Pupil::medium(WeaponKind::Sheep);
-    release_and_blow_after(&mut pupil, 500);
-    pupil.wins();
+    steady(WeaponKind::Sheep, Level::Medium, |pupil| {
+        release_and_blow_after(pupil, 500);
+    });
 }
 
 #[test]
 fn the_sheep_blows_up_between_the_two_targets() {
-    let mut pupil = Pupil::hard(WeaponKind::Sheep);
-    release_and_blow_after(&mut pupil, 490);
-    pupil.wins();
+    steady(WeaponKind::Sheep, Level::Hard, |pupil| {
+        release_and_blow_after(pupil, 490);
+    });
 }
 
 #[test]
@@ -185,46 +181,46 @@ fn the_easy_timing_is_too_early() {
 
 #[test]
 fn a_measured_clone_stops_at_the_target() {
-    let mut pupil = Pupil::medium(WeaponKind::Clone);
-    pupil.hold(Buttons::FIRE, 60);
-    pupil.wait(1);
-    pupil.wins();
+    steady(WeaponKind::Clone, Level::Medium, |pupil| {
+        pupil.hold(Buttons::FIRE, pupil.timed(60));
+        pupil.wait(1);
+    });
 }
 
 #[test]
 fn the_clone_takes_the_lower_way() {
-    let mut pupil = Pupil::hard(WeaponKind::Clone);
-    pupil.walk_to(286);
-    pupil.wait(60);
-    pupil.hold(Buttons::RIGHT, 2);
-    pupil.wait(5);
-    pupil.hold(Buttons::FIRE, 80);
-    pupil.wait(1);
-    pupil.wins();
+    steady(WeaponKind::Clone, Level::Hard, |pupil| {
+        pupil.walk_to(288);
+        pupil.wait(60);
+        pupil.hold(Buttons::RIGHT, 2);
+        pupil.wait(5);
+        pupil.hold(Buttons::FIRE, pupil.timed(80));
+        pupil.wait(1);
+    });
 }
 
 #[test]
 fn the_easy_clone_stays_on_top() {
     let mut pupil = Pupil::hard(WeaponKind::Clone);
-    pupil.hold(Buttons::FIRE, 80);
+    pupil.hold(Buttons::FIRE, pupil.timed(80));
     pupil.wait(1);
     pupil.is_not_won();
 }
 
 #[test]
 fn the_bubble_crosses_two_mines() {
-    let mut pupil = Pupil::medium(WeaponKind::Bubble);
-    pupil.walk_to(304);
-    bubble_and_run(&mut pupil, 0);
-    pupil.wins();
+    steady(WeaponKind::Bubble, Level::Medium, |pupil| {
+        pupil.walk_to(304);
+        bubble_and_run(pupil, 0);
+    });
 }
 
 #[test]
 fn the_bubble_jumps_to_the_ledge() {
-    let mut pupil = Pupil::hard(WeaponKind::Bubble);
-    pupil.walk_to(308);
-    bubble_and_run(&mut pupil, 60);
-    pupil.wins();
+    steady(WeaponKind::Bubble, Level::Hard, |pupil| {
+        pupil.walk_to(302);
+        bubble_and_run(pupil, 60);
+    });
 }
 
 #[test]
@@ -254,24 +250,25 @@ fn a_bubble_left_unused_ends_the_lesson() {
 
 #[test]
 fn a_punch_from_the_ledge() {
-    let mut pupil = Pupil::medium(WeaponKind::Fist);
-    walk_jumping_to(&mut pupil, 337);
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Fist, Level::Medium, |pupil| {
+        walk_jumping_to(pupil, 338);
+        pupil.fire();
+    });
 }
 
 #[test]
 fn a_punch_on_each_side() {
-    let mut pupil = Pupil::hard(WeaponKind::Fist);
-    pupil.walk_to(320);
-    pupil.wait(20);
-    pupil.fire();
-    pupil.next_turn();
-    pupil.walk_to(344);
-    pupil.wait(20);
-    pupil.fire();
-    pupil.wins();
-    assert_eq!(pupil.course.mission().seconds, 60);
+    steady(WeaponKind::Fist, Level::Hard, |pupil| {
+        pupil.walk_to(320);
+        pupil.wait(20);
+        pupil.fire();
+        pupil.next_turn();
+        pupil.walk_to(344);
+        pupil.wait(20);
+        pupil.fire();
+        pupil.wins();
+        assert_eq!(pupil.course.mission().seconds, 60);
+    });
 }
 
 #[test]
@@ -284,16 +281,16 @@ fn the_easy_punch_leaves_one_standing() {
 
 #[test]
 fn the_bat_lofts_over_the_wall() {
-    let mut pupil = Pupil::medium(WeaponKind::Bat);
-    face_and_swing(&mut pupil, 320, 45);
-    pupil.wins();
+    steady(WeaponKind::Bat, Level::Medium, |pupil| {
+        face_and_swing(pupil, 319, 55);
+    });
 }
 
 #[test]
 fn the_bat_drops_into_the_narrow_hole() {
-    let mut pupil = Pupil::hard(WeaponKind::Bat);
-    face_and_swing(&mut pupil, 320, 75);
-    pupil.wins();
+    steady(WeaponKind::Bat, Level::Hard, |pupil| {
+        face_and_swing(pupil, 320, 75);
+    });
 }
 
 #[test]
@@ -305,16 +302,16 @@ fn the_easy_swing_flies_past_the_hole() {
 
 #[test]
 fn the_gallery_bends_around_the_bedrock() {
-    let mut pupil = Pupil::medium(WeaponKind::Drill);
-    dig_down_then(&mut pupil, 302, 200, Buttons::RIGHT);
-    pupil.wins();
+    steady(WeaponKind::Drill, Level::Medium, |pupil| {
+        dig_down_then(pupil, 302, 200, Buttons::RIGHT);
+    });
 }
 
 #[test]
 fn the_gallery_passes_under_the_lava() {
-    let mut pupil = Pupil::hard(WeaponKind::Drill);
-    dig_down_then(&mut pupil, 314, 160, Buttons::RIGHT);
-    pupil.wins();
+    steady(WeaponKind::Drill, Level::Hard, |pupil| {
+        dig_down_then(pupil, 306, 170, Buttons::RIGHT);
+    });
 }
 
 #[test]
@@ -328,28 +325,28 @@ fn the_easy_shaft_does_not_reach_the_cave() {
 
 #[test]
 fn two_ropes_cross_the_wide_gap() {
-    let mut pupil = Pupil::medium(WeaponKind::Grapple);
-    pupil.walk_to(322);
-    pupil.shoot(50);
-    pupil.hold(Buttons::RIGHT, 83);
-    release_and_fly(&mut pupil);
-    pupil.hold(Buttons::RIGHT, 10);
-    pupil.shoot(61);
-    pupil.hold(Buttons::RIGHT, 22);
-    release_and_fly(&mut pupil);
-    pupil.hold(Buttons::RIGHT, 200);
-    pupil.wins();
+    steady(WeaponKind::Grapple, Level::Medium, |pupil| {
+        pupil.walk_to(322);
+        pupil.shoot(50);
+        pupil.hold(Buttons::RIGHT, pupil.timed(70));
+        release_and_fly(pupil);
+        pupil.hold(Buttons::RIGHT, 10);
+        pupil.shoot(60);
+        pupil.hold(Buttons::RIGHT, pupil.timed(40));
+        release_and_fly(pupil);
+        pupil.hold(Buttons::RIGHT, 200);
+    });
 }
 
 #[test]
 fn a_long_swing_under_the_high_ceiling() {
-    let mut pupil = Pupil::hard(WeaponKind::Grapple);
-    pupil.walk_to(320);
-    pupil.shoot(60);
-    pupil.hold(Buttons::RIGHT, 100);
-    release_and_fly(&mut pupil);
-    pupil.hold(Buttons::RIGHT, 200);
-    pupil.wins();
+    steady(WeaponKind::Grapple, Level::Hard, |pupil| {
+        pupil.walk_to(320);
+        pupil.shoot(60);
+        pupil.hold(Buttons::RIGHT, pupil.timed(100));
+        release_and_fly(pupil);
+        pupil.hold(Buttons::RIGHT, 200);
+    });
 }
 
 #[test]
@@ -365,41 +362,41 @@ fn the_easy_swing_falls_short_of_the_high_ceiling() {
 
 #[test]
 fn the_teleporter_fits_a_small_room() {
-    let mut pupil = Pupil::medium(WeaponKind::Teleporter);
-    call(&mut pupil, 410, 120);
-    pupil.wins();
+    steady(WeaponKind::Teleporter, Level::Medium, |pupil| {
+        pupil.point(410, 120);
+    });
 }
 
 #[test]
 fn the_teleporter_visits_two_rooms() {
-    let mut pupil = Pupil::hard(WeaponKind::Teleporter);
-    call(&mut pupil, 408, 120);
-    pupil.next_turn();
-    assert_eq!(pupil.course.step(), 1);
-    assert_eq!(pupil.course.game().phase(), Phase::Action);
-    call(&mut pupil, 341, 156);
-    pupil.wins();
+    steady(WeaponKind::Teleporter, Level::Hard, |pupil| {
+        pupil.point(408, 120);
+        pupil.next_turn();
+        assert_eq!(pupil.course.step(), 1);
+        assert_eq!(pupil.course.game().phase(), Phase::Action);
+        pupil.point(342, 154);
+    });
 }
 
 #[test]
 fn the_easy_jump_misses_the_small_room() {
     let mut pupil = Pupil::hard(WeaponKind::Teleporter);
-    call(&mut pupil, 405, 124);
+    pupil.point(405, 124);
     pupil.is_not_won();
 }
 
 #[test]
 fn the_better_future_clears_the_hill() {
-    let mut pupil = Pupil::medium(WeaponKind::TimePill);
-    two_futures(&mut pupil, 60, 65);
-    pupil.wins();
+    steady(WeaponKind::TimePill, Level::Medium, |pupil| {
+        two_futures(pupil, 30, 68);
+    });
 }
 
 #[test]
 fn one_rocket_per_future_against_the_wind() {
-    let mut pupil = Pupil::hard(WeaponKind::TimePill);
-    two_futures(&mut pupil, 45, 56);
-    pupil.wins();
+    steady(WeaponKind::TimePill, Level::Hard, |pupil| {
+        two_futures(pupil, 15, 90);
+    });
 }
 
 #[test]

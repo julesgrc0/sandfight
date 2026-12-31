@@ -94,6 +94,47 @@ pub(crate) fn place_text(placed: &mut Vec<ViewRect>, text: ViewRect, border: i32
     text.shifted(0, -lift)
 }
 
+fn freed(
+    placed: &[ViewRect],
+    solid: &[ViewRect],
+    mut rect: ViewRect,
+    past: impl Fn(&ViewRect, &ViewRect) -> i32,
+) -> ViewRect {
+    while let Some(blocker) = placed
+        .iter()
+        .find(|other| crowds(other, &rect))
+        .or_else(|| solid.iter().find(|other| other.intersects(&rect)))
+    {
+        rect.y = past(&rect, blocker);
+    }
+    rect
+}
+
+pub(crate) fn place_near(
+    placed: &mut Vec<ViewRect>,
+    solid: &[ViewRect],
+    text: ViewRect,
+    border: i32,
+    screen: &ViewRect,
+) -> ViewRect {
+    let mut wanted = outlined(text, border);
+    wanted.x = wanted.x.min(screen.x + screen.w - wanted.w).max(screen.x);
+    wanted.y = wanted.y.min(screen.y + screen.h - wanted.h).max(screen.y);
+    let up = freed(placed, solid, wanted, |rect, blocker| {
+        blocker.y - rect.h - 1
+    });
+    let down = freed(placed, solid, wanted, |_, blocker| {
+        blocker.y + blocker.h + 1
+    });
+    let spot = [up, down]
+        .into_iter()
+        .filter(|rect| rect.y >= screen.y && rect.y + rect.h <= screen.y + screen.h)
+        .min_by_key(|rect| (rect.y - wanted.y).abs())
+        .unwrap_or(wanted);
+    placed.push(spot);
+    outlined(spot, -border)
+}
+
 pub(crate) fn marker_zone(center_x: i32, bottom_y: i32, zoom: f32) -> ViewRect {
     let [_, right, left] = marker_points(center_x, bottom_y, zoom, MARKER_BOB_SECONDS / 2.0);
     ViewRect {

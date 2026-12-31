@@ -1,6 +1,3 @@
-Brûler les deux cabanes
-Burn both huts
-
 Difficile
 Hard
 
@@ -10,14 +7,8 @@ Easy
 Moyen
 Medium
 
-Percer le plafond à l'acide
-Melt through the ceiling with acid
-
 Plus de munitions
 Out of ammo
-
-Poser un mur pour monter
-Raise a wall to climb up
 
 {0} : {1}
 {0}: {1}
@@ -82,9 +73,6 @@ Your turn to draw
 Abandonner
 Forfeit
 
-Abattre les deux cibles
-Take down both targets
-
 Accrocher
 Hook
 
@@ -96,12 +84,6 @@ Steel
 
 Activez la localisation
 Turn on location
-
-Arroser les trois cibles
-Soak all three targets
-
-Balayer les trois cibles
-Sweep all three targets
 
 Banane explosive
 Banana bomb
@@ -118,23 +100,11 @@ Boom
 Choisir une cible
 Pick a target
 
-Contourner le mur avec le missile
-Steer the missile round the wall
-
 Coup de circuit
 Home run
 
-Cribler la cible
-Riddle the target
-
 Maintenir le tir pour cribler la cible
 Hold fire to riddle the target
-
-Envoyer la cible dans la lave
-Knock the target into the lava
-
-Exploser près de la cible
-Blow up near the target
 
 Faire exploser
 Detonate
@@ -171,9 +141,6 @@ Machine gun
 
 Mouton explosif
 Exploding sheep
-
-Poser une poutre au-dessus du vide
-Lay a girder over the gap
 
 Poutre
 Girder
@@ -295,6 +262,9 @@ Next!
 Au tour de {0}
 {0}'s turn
 
+Pas à pas
+Step by step
+
 Au-dessus de la lave
 Over the lava
 
@@ -318,9 +288,6 @@ Allow Bluetooth in your settings
 
 Avaler
 Swallow
-
-Avaler la pilule
-Swallow the pill
 
 Avec
 With
@@ -421,9 +388,6 @@ Brrr...
 Brûler la cabane
 Burn the hut
 
-Brûler la cabane et son occupant
-Burn the hut and whoever's in it
-
 Bulle de protection
 Shield bubble
 
@@ -513,9 +477,6 @@ Hot hot!
 
 Chaud devant !
 Hot stuff!
-
-Choisir le futur gagnant
-Pick the winning future
 
 Choisir un futur
 Pick a future
@@ -655,9 +616,6 @@ Digs a crater
 Maintenir pour creuser
 Hold to dig
 
-Creuser jusqu'à la grotte
-Dig down to the cave
-
 Croix
 Cross
 
@@ -730,9 +688,6 @@ missing local description
 Désert
 Desert
 
-Désigner les trois cibles
-Mark all three targets
-
 Désigner un point
 Pick a spot
 
@@ -762,9 +717,6 @@ Trace the horizon of your zone
 
 Mer
 Sea
-
-Détruire la cible sans se blesser
-Destroy the target without getting hurt
 
 Deuil
 Mourning
@@ -862,17 +814,11 @@ Vehicles
 Enseveli
 Buried
 
-Enterrer la cible dans le puits
-Bury the target in the pit
-
 Entrée
 Enter
 
 Entrez un code
 Enter a code
-
-Envoyer le clone au bout du tunnel
-Send the clone to the end of the tunnel
 
 Équilibré
 Balanced
@@ -1234,14 +1180,8 @@ Let go of the rope
 Lacs
 Lakes
 
-Laisser venir la cible
-Let the target come
-
 Lancer
 Start
-
-Lancer la grenade dans le trou
-Lob the grenade into the hole
 
 Lave
 Lava
@@ -1639,9 +1579,6 @@ Num Enter
 Percer la butte à l'explosif
 Blast through the mound
 
-Percer la dalle
-Break through the slab
-
 Personnalisé
 Custom
 
@@ -1669,23 +1606,11 @@ Drop and run
 Poser
 Place
 
-Poser la bulle et marcher sur la mine
-Raise the bubble and step on the mine
-
-Poser un mur au-dessus du vide
-Lay a wall across the gap
-
-Poser une mine sur son chemin
-Place a mine in its path
-
 Poudre
 Powder
 
 Poudre noire
 Gunpowder
-
-Pousser la cible dans la lave
-Knock the target into the lava
 
 Précis
 Aim
@@ -1722,9 +1647,6 @@ Leave lesson
 
 Quitter la mission
 Leave mission
-
-Raser la forteresse
-Flatten the fortress
 
 Raté !
 Missed!
@@ -1771,20 +1693,11 @@ Join
 Rejoindre l'autre bord
 Reach the other side
 
-Rejoindre l'instructeur
-Reach the instructor
-
-Rejoindre l'instructeur enfermé
-Reach the trapped instructor
-
 Rejoindre un autre salon ? Vous quitterez la partie en cours.
 Join another room? You'll leave the current game.
 
 Rejouer
 Replay
-
-Rejouer le même tour
-Replay the same turn
 
 Relief
 Relief
@@ -2032,9 +1945,6 @@ Hit
 Tirer
 Fire
 
-Tirer une première roquette
-Fire a first rocket
-
 Tirs
 Shots
 
@@ -2043,15 +1953,6 @@ Got 'em!
 
 Touche retirée de {0}
 Key removed from {0}
-
-Toucher les deux cibles
-Hit both targets
-
-Toucher les deux cibles cachées
-Hit both hidden targets
-
-Toucher les trois cibles
-Hit all three targets
 
 Toucher pour exploser
 Tap to blow up
@@ -2121,9 +2022,6 @@ Revenge
 
 Vent
 Wind
-
-Verser l'acide sur le pont
-Pour acid on the bridge
 
 Version différente
 Different version
@@ -2206,14 +2104,8 @@ Hit the three grouped targets
 Derrière la butte
 Behind the mound
 
-Arroser les cibles derrière la butte
-Shower the targets behind the mound
-
 Averse dispersée
 Scattered downpour
-
-Abattre les trois cibles dispersées
-Take down the three scattered targets
 
 Bâtiments
 Buildings
@@ -2230,15 +2122,6 @@ No room here
 La sentinelle
 The sentry
 
-Poser la tourelle à portée du marcheur
-Put the turret within reach of the walker
-
-Couvrir les deux marcheurs avec une tourelle
-Cover both walkers with one turret
-
-Détruire la tourelle ennemie sans tomber
-Destroy the enemy turret without falling
-
 Véhicules
 Vehicles
 
@@ -2247,24 +2130,6 @@ Next level
 
 Monter à bord
 Get in
-
-Détruire la cible
-Destroy the target
-
-Rouler jusqu'à la zone
-Drive to the zone
-
-Détruire les deux cibles
-Destroy both targets
-
-Voler jusqu'à la zone
-Fly to the zone
-
-Passer le défilé
-Fly through the gap
-
-Cribler les deux cibles
-Riddle both targets
 
 Se poser dans la zone
 Land in the zone
@@ -2293,32 +2158,8 @@ Stairs
 Fort
 Fort
 
-Poser un escalier de bois
-Lay a wooden staircase
-
 Monter sur la corniche
 Climb onto the ledge
-
-Poser un escalier au-dessus de la lave
-Lay a staircase over the lava
-
-Enchaîner deux escaliers
-Chain two staircases
-
-Dresser un fort face à la tourelle
-Raise a fort facing the turret
-
-Dresser le fort
-Raise the fort
-
-Atteindre la cible cachée depuis le haut
-Hit the hidden target from above
-
-Monter sur la butte et dresser le fort
-Climb the mound and raise the fort
-
-Rejoindre l'instructeur sur les hauteurs
-Join the instructor up high
 
 L'escalier
 The staircase
@@ -2332,29 +2173,11 @@ Defence missile
 La défense
 The defence
 
-Arrêter la roquette avec la défense
-Stop the rocket with the defence
-
-Arrêter la frappe aérienne
-Stop the airstrike
-
-Survivre à la roquette et à la frappe
-Survive the rocket and the strike
-
 Tesla
 Tesla tower
 
 La tesla
 The tesla
-
-Attirer le marcheur près de la tesla
-Lure the walker next to the tesla
-
-Électrocuter la cible par l'eau
-Electrocute the target through the water
-
-Sortir de l'eau
-Get out of the water
 
 Électrocuter la cible sans se mouiller
 Zap the target and stay dry
@@ -2370,9 +2193,6 @@ Hit the out-of-range target with the wind
 
 Franchir la fosse grâce au souffle
 Cross the pit with the wind
-
-Détourner la roquette
-Deflect the rocket
 
 Sous-marin
 Submarine
@@ -2426,16 +2246,1063 @@ Derrière la falaise
 Behind the cliff
 
 Passer le tunnel
-Go through the tunnel
-
-Détruire les trois cibles
-Destroy the three targets
-
-Sauve qui peut
-Every man for himself
+The tunnel
 
 Indice
 Hint
 
 Peindre un pont d'une rive à l'autre, au-dessus de la lave
 Paint a bridge from one bank to the other, above the lava
+
+Abattre la cible au fusil depuis le haut
+Kill the target with the rifle from above
+
+Abattre la cible au sol et celle du rocher
+Shoot the ground target and the one on the rock
+
+Toucher la cible cachée
+Hit the hidden target
+
+Abattre la cible proche et celle de la colline
+Hit the near target and the one on the hill
+
+Abattre les deux cibles perchées
+Kill both perched targets
+
+Abattre les trois, malgré le vent
+Kill all three despite wind
+
+Abattre les trois cibles
+Kill all three targets
+
+Activer la bulle près de la première mine, puis courir à droite en sautant
+Raise the bubble near the first mine, then run right while jumping
+
+Activer la bulle sur place, puis avancer vers la droite jusqu'à la mine
+Raise the bubble where you stand, then walk right to the mine
+
+Aller et retour
+Round trip
+
+Aller sur la petite butte, dresser le fort, puis continuer à droite jusqu'en haut
+Go to the small mound, raise the fort, then keep going right to the top
+
+Appeler entre les deux dernières cibles : le vent ramène le feu vers la gauche
+Call between the last two targets: the wind brings the fire back left
+
+Appeler entre les deux premières cibles : le vent pousse les bombes à droite
+Call between the first two targets: the wind pushes the bombs right
+
+Appeler la bombe, puis se mettre à l'abri
+Call the bomb, then take cover
+
+Appeler sur la cible de gauche, puis au tour suivant un peu avant celle de droite
+Call on the left target, then next turn just before the right one
+
+Appeler un peu avant la première cible, puis entre les deux cibles les plus hautes
+Call a bit before the first target, then between the two highest ones
+
+Arroser la pente en comptant le vent
+Sweep the slope, allowing for the wind
+
+Arroser les cibles de la pente en deux appels
+Sweep the targets on the slope with two calls
+
+Arroser les deux cibles derrière la butte
+Rain on both targets behind the mound
+
+Arroser les trois cibles de napalm
+Cover the three targets in napalm
+
+Arroser les trois cibles étagées sur les marches
+Rain on the three targets stacked on the steps
+
+Arrêter le clone contre la cible, au milieu
+Stop the clone against the target, in the middle
+
+Au bord, poser un mur à plat, puis un second à 30 degrés, et traverser en sautant
+At the edge, lay a flat wall, then one at 30 degrees, and jump across
+
+Au bout du couloir
+End of the corridor
+
+Au-delà du muret
+Past the low wall
+
+Aux abris
+Take cover
+
+Avaler la pilule des deux essais
+Swallow the two-tries pill
+
+Avancer au bord, tirer la corde à 55 degrés, se balancer et sauter en face
+Walk to the edge, fire the rope at 55 degrees, swing and jump across
+
+Avancer au bord, tirer à 60 degrés, prendre un long élan, puis sauter
+Walk to the edge, fire at 60 degrees, take a long swing, then jump
+
+Avancer au contact de la cible et frapper
+Walk up to the target and punch
+
+Avancer au contact face à la cible, viser à 55 degrés et frapper
+Walk up facing the target, aim at 55 degrees and swing
+
+Avancer au contact face à la cible, viser à 75 degrés et frapper
+Walk up facing the target, aim at 75 degrees and swing
+
+Avancer au contact, viser à 5 degrés et frapper
+Walk up, aim at 5 degrees and swing
+
+Aligner les deux cibles, tirer
+Line up both targets, fire
+
+Avancer presque au-dessus de la première salle, puis viser 40 degrés vers le bas
+Walk almost above the first room, then aim 40 degrees down
+
+Avancer près de la cible, poser, puis reculer vers la gauche avant l'explosion
+Walk near the target, plant, then back off left before the blast
+
+Avancer près de la première mine, activer la bulle, puis courir vers la droite
+Walk near the first mine, raise the bubble, then run right
+
+Avancer près du bord, viser à 10 degrés, poser le mur, puis traverser en sautant
+Walk near the edge, aim at 10 degrees, lay the wall, then jump across
+
+Avancer vers la droite en sautant jusqu'à la cible, puis frapper
+Jump your way right up to the target, then punch
+
+Avancer à l'aplomb de la grotte, puis creuser droit vers le bas
+Walk right above the cave, then dig straight down
+
+Balayage
+Sweep
+
+Balayer le sol puis la corniche
+Sweep the ground, then ledge
+
+Balayer les trois cibles d'un seul coup
+Clear all three targets in one go
+
+Bien aligné
+Well lined up
+
+Bien compté
+Well counted
+
+Brûler les deux cabanes
+Burn both huts
+
+Choisir le futur qui touche la cible
+Pick the future that hits the target
+
+Cibles perchées
+Perched targets
+
+Combler le fossé de lave avec du sable
+Fill the lava trench with sand
+
+Contourner la roche noire vers la grotte
+Go around the black rock to the cave
+
+Contre le vent
+Against the wind
+
+Courant dans l'eau
+Current in the water
+
+Couvrir le grand vide avec deux murs
+Cover the wide gap with two walls
+
+Creuser jusqu'à la grotte marquée
+Dig to the marked cave
+
+Creuser vers le bas pour broyer la cible
+Dig downwards to grind the target
+
+Cribler la cible au-delà du défilé
+Strafe the target beyond the pass
+
+Cribler la cible cachée derrière le muret
+Strafe the target hidden behind the low wall
+
+Cribler de chaque côté du pic
+Strafe both sides of the peak
+
+Cribler à gauche du pic, le survoler pour l'autre cible, puis se poser
+Strafe left of the peak, fly over it for the other one, then land
+
+Dans la cuvette
+In the bowl
+
+Dans le mille
+Bullseye
+
+Depuis la corniche
+From the ledge
+
+Depuis les créneaux
+From the battlements
+
+Dernière pilule
+Last pill
+
+Derrière la colline
+Behind the hill
+
+Derrière le mur
+Behind the wall
+
+Des deux côtés
+Both sides
+
+Descendre profond avant la lave, puis creuser vers la droite
+Go down deep before the lava, then dig right
+
+Descendre près de la cible, poser, puis fuir vers la gauche en sautant
+Go down near the target, plant, then flee left while jumping
+
+Descendre à gauche du socle, puis creuser vers la droite jusqu'à la grotte
+Go down left of the bedrock, then dig right to the cave
+
+Deux bassins
+Two basins
+
+Deux cabanes
+Two huts
+
+Deux cordes
+Two ropes
+
+Deux marcheurs
+Two walkers
+
+Deux mines
+Two mines
+
+Deux obus
+Two shells
+
+Deux sauts
+Two jumps
+
+Deux volées
+Two flights
+
+Deux étages
+Two floors
+
+Double attaque
+Double attack
+
+Double portée
+Double span
+
+Dresser le fort sur place, puis grimper dessus vers la droite
+Raise the fort where you stand, then climb it to the right
+
+Dresser le fort, avancer en haut, prendre le fusil et viser 20 degrés vers le bas
+Raise the fort, step up, take the rifle and aim 20 degrees down
+
+Dresser un fort pour se cacher de la tourelle
+Raise a fort to hide from the turret
+
+Dresser un fort face au muret
+Raise a fort by the low wall
+
+Désigner chaque cible derrière la falaise et tirer : les missiles passent au-dessus
+Mark each target behind the cliff and fire: missiles fly over it
+
+Désigner la cible de gauche : le souffle emporte toute la forteresse
+Mark the left target: the blast takes the whole fortress
+
+Désigner, puis plonger dans la grotte
+Mark, then dive into the cave
+
+Désigner la cible du milieu : le feu couvre les trois
+Mark the middle target: the fire covers all three
+
+Désigner la cible du milieu : une frappe couvre les trois
+Mark the middle target: one strike covers all three
+
+Désigner la cible et tirer à 70 degrés et 100 % : le missile se faufile
+Mark the target and fire at 70 degrees, at 100%: the missile slips through
+
+Désigner la cible, puis passer entre les deux murs
+Mark the target, then fly between the two walls
+
+Désigner la cible, puis tirer par-dessus le mur
+Mark the target, then fire over the wall
+
+Désigner la cible, puis tirer à 70 degrés et 100 %
+Mark the target, then fire at 70 degrees and 100%
+
+Désigner la cible, puis tirer à 85 degrés et 67 %
+Mark the target, then fire at 85 degrees and 67%
+
+Désigner la salle du haut, puis au tour suivant le sol de la salle basse
+Mark the upper room, then next turn the floor of the lower room
+
+Désigner le bord de la fosse de lave, puis monter les marches
+Mark the edge of the lava pit, then climb the steps
+
+Désigner le bord gauche du vide, un peu au-dessus du sol, puis sauter en face
+Mark the left edge of the gap, a bit above ground, then jump across
+
+Désigner le centre de la forteresse, puis courir à gauche sous l'abri
+Mark the middle of the fortress, then run left under the shelter
+
+Désigner le milieu de la petite salle, puis tirer
+Mark the middle of the small room, then fire
+
+Désigner le milieu du vide, juste sous le niveau du sol, puis traverser
+Mark the middle of the gap, just below ground level, then cross
+
+Désigner le mur de gauche, puis au tour suivant le milieu de la forteresse
+Mark the left wall, then next turn the middle of the fortress
+
+Désigner le sol de la salle, à gauche de l'instructeur, puis tirer
+Mark the room floor, left of the instructor, then fire
+
+Désigner le sol juste avant la corniche, puis monter en sautant
+Mark the ground just before the ledge, then jump up
+
+Désigner le sol sur la route du marcheur, puis passer son tour jusqu'à sa venue
+Mark the ground on the walker's path, then skip turns until it comes
+
+Désigner le sol tout au bord de l'eau : le courant atteint la cible au loin
+Mark the ground right at the water's edge: the current reaches the target
+
+Désigner le sol un peu à droite de soi, puis attendre la roquette
+Mark the ground a bit to your right, then wait for the rocket
+
+Désigner le sol un peu à droite de soi, puis laisser tomber les bombes
+Mark the ground a bit to your right, then let the bombs fall
+
+Désigner le sol à mi-chemin du marcheur : la tourelle tire toute seule
+Mark the ground halfway to the walker: the turret fires by itself
+
+Désigner les cibles au fond de la cuvette
+Mark the targets at the bottom of the bowl
+
+Désigner les trois cibles derrière la montagne
+Mark the three targets behind the mountain
+
+Frapper les trois cibles malgré le vent
+Hit all three despite the wind
+
+Détruire la cible au canon
+Destroy the target with the cannon
+
+Détruire la tourelle ennemie à la roquette
+Destroy the enemy turret with rockets
+
+Détruire les deux cibles au canon
+Destroy both targets with the cannon
+
+Frapper les cibles du bassin
+Hit all three from the pool
+
+Embarquer, puis désigner chaque cible et tirer
+Board, then mark each target and fire
+
+Enchaîner deux cordes au-dessus du grand vide
+Chain two ropes above the wide gap
+
+Ensevelir la cible au fond du puits
+Bury the target at the bottom of the shaft
+
+Ensevelir la cible perchée dans son puits
+Bury the perched target in its shaft
+
+Entre deux murs
+Between two walls
+
+Entre les deux
+Between the two
+
+Entrer dans le couloir, poser juste avant la cible, puis ressortir vers la gauche
+Enter the corridor, plant just before the target, then back out left
+
+Envoyer la cible dans la lave à la batte
+Bat the target into the lava
+
+Envoyer la cible dans le trou étroit
+Send the target into the narrow hole
+
+Envoyer le clone au bout du tunnel, sur la cible
+Send the clone to the end of the tunnel, onto the target
+
+Envoyer le clone par le passage du bas
+Send the clone through the lower way
+
+Face au vent
+Into the wind
+
+Exploser entre les deux cibles
+Blow up between the two
+
+Faire exploser le mouton près de la cible
+Blow up the sheep near the target
+
+Faire fondre le toit au-dessus de la cible
+Melt the roof above the target
+
+Faire passer la cible par-dessus le mur
+Send the target over the wall
+
+Faire sauter le mouton au-delà des deux blocs
+Make the sheep hop past both blocks
+
+Figer toute la largeur de la coulée
+Harden the whole width of the flow
+
+Forer en descendant jusque sous le mur, puis avancer tout droit sur la cible
+Drill down until below the wall, then go straight at the target
+
+Forer en descendant vers la droite, puis avancer à plat jusqu'à la cible
+Drill down to the right, then go level up to the target
+
+Forer la butte jusqu'à la zone
+Drill through the mound up to the zone
+
+Forteresse enterrée
+Buried fortress
+
+Frapper la cible de gauche en allant vers elle, puis au tour suivant celle de droite
+Punch the left target going towards it, then next turn the right one
+
+Frapper la cible pour la jeter dans la lave
+Punch the target into the lava
+
+Gagner la berge à gauche en sautant, puis poser la tesla tout au bord de l'eau
+Jump to the bank on the left, then set the tesla right by the water
+
+Gagner la corniche et frapper la cible
+Reach the ledge and punch the target
+
+Gagner la première salle, celle du haut
+Reach the first room, the upper one
+
+Gagner la seconde salle, en contrebas
+Reach the second room, down below
+
+Gagner les hauteurs par les créneaux
+Gain the heights from the battlements
+
+Glisser la grenade dans la fosse étroite
+Slip the grenade into the narrow pit
+
+Glisser la grenade sous l'abri
+Slip the grenade under the shelter
+
+Gonfler la bulle et marcher sur les mines
+Inflate the bubble and walk onto the mines
+
+Gonfler la bulle juste avant les mines
+Inflate the bubble just before the mines
+
+Grimper rejoindre l'instructeur
+Climb to join the instructor
+
+Haut plafond
+High ceiling
+
+Hors de la fosse
+Out of the pit
+
+Pousser une cible dans chaque fosse
+Push one target into each pit
+
+L'escalade
+The climb
+
+La crypte
+The crypt
+
+La pente
+The slope
+
+La poser un peu à droite de soi, entre les deux marcheurs
+Set it a bit to your right, between the two walkers
+
+La rampe
+The ramp
+
+Lancer la grenade dans la fosse, sur la cible
+Throw the grenade into the pit, onto the target
+
+Lancer par-dessus le mur sans se blesser
+Throw over the wall without getting hurt
+
+Lancer par-dessus le mur sur la cabane
+Throw over the wall onto the hut
+
+Lancer à 10 degrés et 67 %, puis 10 degrés vers le bas et 100 %, et traverser
+Throw at 10 degrees and 67%, then 10 degrees down and 100%, and cross
+
+Le bon choix
+The right choice
+
+Le défilé
+The gorge
+
+Le détour
+The detour
+
+Le grand bassin
+The big pool
+
+Le grand saut
+The big leap
+
+Le grand vide
+The wide gap
+
+Le plafond
+The ceiling
+
+Le pont épais
+The thick bridge
+
+Les marches
+The steps
+
+Les pieds au sec
+Keep your feet dry
+
+Lober la roquette par-dessus la butte sur la cible
+Lob the rocket over the mound onto the target
+
+Lâcher le mouton et le faire exploser entre les cibles, après environ 8 secondes
+Release the sheep and blow it up between targets after about 8 seconds
+
+Lâcher le mouton et le faire exploser près de la cible, après environ 8 secondes
+Release the sheep and blow it up near the target after about 8 seconds
+
+Lâcher le mouton, puis le faire exploser quand il arrive à hauteur de la cible
+Release the sheep, then blow it up when it draws level with the target
+
+Maintenir le tir jusqu'à 95 % de la jauge, puis relâcher
+Hold fire to 95% of the gauge, then release
+
+Mettre le feu à la cabane et à son occupant
+Set the hut and its occupant on fire
+
+Miner la zone, sur la route des marcheurs
+Mine the zone, on the walkers' path
+
+Miner le début de la zone, reculer, puis poser la seconde mine un peu plus loin
+Mine the start of the zone, back off, then lay the second a bit further
+
+Monter face au passage, le traverser, puis tirer au-dessus de la cible
+Climb to the opening, go through, then fire above the target
+
+Monter haut, puis voler droit vers la droite jusqu'à la zone
+Climb high, then fly straight right to the zone
+
+Monter rejoindre l'instructeur
+Climb to join the instructor
+
+Monter sur la corniche d'en face
+Climb onto the ledge across
+
+Monter sur la haute corniche
+Climb onto the high ledge
+
+Monter sur la petite butte et y dresser un fort
+Climb the small mound and raise a fort there
+
+Monter sur la rive d'en face
+Climb onto the far bank
+
+Monter à bord, baisser le canon de 5 degrés et tirer
+Board, lower the barrel by 5 degrees and fire
+
+Monter à bord, lancer le forage et garder le cap vers la droite
+Board, start drilling and keep heading right
+
+Mèche à 1 seconde, viser à 15 degrés et lâcher à 67 %
+Fuse 1 second, aim at 15 degrees, release at 67%
+
+Mèche à 1 seconde, viser à 10 degrés et lâcher à 67 %
+Fuse 1 second, aim at 10 degrees, release at 67%
+
+Mèche à 1 seconde, viser à 65 degrés et lâcher à 75 %
+Fuse 1 second, aim at 65 degrees, release at 75%
+
+Mèche à 3 secondes, viser à 65 degrés et lâcher à 75 %
+Fuse 3 seconds, aim at 65 degrees, release at 75%
+
+Mèche à 2 secondes, viser à 10 degrés et lâcher à 67 %
+Fuse 2 seconds, aim at 10 degrees, release at 67%
+
+Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher à 67 %
+Fuse 3 seconds, aim 5 degrees down, release at 67%
+
+Mèche à 3 secondes, viser à 15 degrés et lâcher à 67 %
+Fuse 3 seconds, aim at 15 degrees, release at 67%
+
+Mèche à 3 secondes, viser à 30 degrés et lâcher à 67 %
+Fuse 3 seconds, aim at 30 degrees, release at 67%
+
+Mèche à 3 secondes, viser à 35 degrés et lâcher à 50 %
+Fuse 3 seconds, aim at 35 degrees, release at 50%
+
+Mèche à 3 secondes, viser à 5 degrés et lâcher à 100 %
+Fuse 3 seconds, aim at 5 degrees, release at 100%
+
+Mèche à 3 secondes, viser à 50 degrés et lâcher à 50 %
+Fuse 3 seconds, aim at 50 degrees, release at 50%
+
+Ouvrir le sol à l'acide
+Melt the floor open
+
+Par la meurtrière
+Through the loophole
+
+Par le bas
+From below
+
+Par-dessus la butte
+Over the mound
+
+Par-dessus le mur
+Over the wall
+
+Passer entre les deux rochers
+Get between the two rocks
+
+Passer sous la lave sans se blesser
+Go under the lava without getting hurt
+
+Entrer par-dessous et broyer
+Go in from below and grind
+
+Passer sous le mur par le tunnel
+Go under the wall through the tunnel
+
+Peindre de la terre dans le fossé jusqu'à le remplir à ras bord
+Paint dirt into the trench until it is filled to the brim
+
+Peindre la poudre au pied du mur, en un tas bien épais
+Paint the powder at the foot of the wall, in a thick pile
+
+Peindre une ligne de bois d'un bord à l'autre du trou
+Paint a line of wood from one side of the hole to the other
+
+Petite chambre
+Small room
+
+Placer l'unique mine dans la zone
+Put your one mine in the zone
+
+Plonger sous le mur, remonter, frapper chaque cible, puis sortir et courir à droite
+Dive under the wall, surface, hit each target, then exit and run right
+
+Plonger, puis tirer sur les trois cibles
+Dive, then fire on the three targets
+
+Plongée en grotte
+Cave dive
+
+Pluie de bombes
+Bomb shower
+
+Miner le fond du couloir, puis ressortir
+Mine the far end, then get out
+
+Poser deux poutres bout à bout
+Lay two girders end to end
+
+Poser la dynamite dans la fosse, puis sauter dehors
+Plant the dynamite in the pit, then jump out
+
+Poser la dynamite près de la cible, puis fuir
+Plant the dynamite near the target, then flee
+
+Poser la défense : une frappe aérienne approche
+Set the defence: an airstrike is coming
+
+Poser la défense : une roquette arrive en fin de tour
+Set the defence: a rocket arrives at the end of the turn
+
+Poser la défense un peu à gauche de soi, puis laisser venir les deux attaques
+Set the defence a bit to your left, then let both attacks come
+
+Poser la mine au début de la zone pointillée, puis reculer vers la gauche
+Lay the mine at the start of the dotted zone, then back off left
+
+Poser la mine dans la zone, sur la route du marcheur
+Lay the mine in the zone, on the walker's path
+
+Poser la mine un peu après le début de la zone, puis reculer vers la gauche
+Lay the mine a bit past the start of the zone, then back off left
+
+Poser la seconde mine plus loin, puis reculer
+Lay the second mine further on, then back off
+
+Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
+Set the fan behind you, walk to the edge, then jump right
+
+Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
+Set the fan behind you, then fire at 30 degrees, at 67%
+
+Poser la tesla au bord de l'eau pour toucher la cible
+Set the tesla at the water's edge to hit the target
+
+Poser la tesla et y attirer le marcheur
+Set the tesla and lure the walker to it
+
+Poser la tourelle entre soi et le marcheur
+Set the turret between you and the walker
+
+Poser la tourelle à portée des deux marcheurs
+Set the turret in range of both walkers
+
+Poser un escalier de bois contre la corniche
+Build wooden stairs against the ledge
+
+Poser un escalier par-dessus la lave
+Build stairs over the lava
+
+Empiler deux escaliers
+Stack two stairs
+
+Poser un mur pour grimper la falaise
+Raise a wall to climb the cliff
+
+Poser un mur sur le vide, au-dessus de la lave
+Raise a wall over the gap, above the lava
+
+Défendre : deux attaques arrivent
+Set up defences: two attacks coming
+
+Poser une poutre en marche vers la rive haute
+Lay a girder as a step to the higher bank
+
+Poser une poutre près du bord gauche, la seconde à la suite, puis traverser
+Lay a girder near the left edge, the second after it, then cross
+
+Poser une poutre à plat sur le vide
+Lay a flat girder over the gap
+
+Premier obus
+First shell
+
+Premier vol
+First flight
+
+Franchir le vide d'un grand élan
+Cross the gap with a big swing
+
+Quitter le navire et courir à l'abri
+Abandon ship and run to safety
+
+Raser la forteresse d'une seule bombe
+Raze the fortress with a single bomb
+
+Raser les étages enterrés avec deux bombes
+Raze the buried floors with two bombs
+
+Faire rebondir la grenade sous le toit
+Bounce the grenade under the roof
+
+Reculer et attendre que le marcheur passe
+Back off and wait for the walker to pass
+
+Reculer et laisser venir le marcheur
+Back off and let the walker come
+
+Refroidir d'abord la coulée marquée
+Cool the marked flow first
+
+Refroidir la lave avec de l'eau
+Cool the lava with water
+
+Refroidir la seconde coulée
+Cool the second flow
+
+Rejoindre l'instructeur au bout
+Join the instructor at the end
+
+Rejoindre l'instructeur dans la salle close
+Join the instructor in the closed room
+
+Rejouer le tour avec un autre tir
+Replay the turn with another shot
+
+Relâcher à 67 % : le clone s'arrête contre la cible
+Release at 67%: the clone stops against the target
+
+Remplir de glace le cadre au-dessus de la pierre
+Fill the frame above the stone with ice
+
+Toucher les trois cibles de la crypte
+Hit all three targets in the crypt
+
+Renvoyer la roquette avec la soufflerie
+Send the rocket back with the fan
+
+Retour à l'envoyeur
+Return to sender
+
+Revenir au puits de gauche, se tourner à droite, puis relâcher à 90 %
+Go back to the left shaft, turn right, then release at 90%
+
+Ronger le sol épais sous la cible
+Eat through the thick floor under the target
+
+Rouler au pied de la colline, baisser le canon de 10 degrés et tirer
+Drive to the foot of the hill, lower the barrel by 10 degrees, fire
+
+Rouler dans la zone, puis tirer deux obus, canon baissé de 5 degrés
+Drive into the zone, then fire two shells, barrel 5 degrees down
+
+Rouler jusqu'à la zone en franchissant le muret
+Drive to the zone, climbing over the low wall
+
+S'accrocher au plafond pour franchir la lave
+Latch onto the ceiling to get over the lava
+
+S'approcher de la falaise, viser à 50 degrés, poser le mur, puis monter en sautant
+Walk to the cliff, aim at 50 degrees, lay the wall, then jump up
+
+Sable en hauteur
+Sand up high
+
+Sans bouger, viser 20 degrés vers le bas et tirer
+Without moving, aim 20 degrees down and fire
+
+Saut porté
+Carried jump
+
+Saute-mouton
+Leapsheep
+
+Sauter jusqu'à la corniche d'en face
+Jump to the ledge across
+
+Se protéger d'une bulle, puis marcher sur la mine
+Protect yourself with a bubble, then walk onto the mine
+
+Se tourner à gauche, poser la soufflerie de ce côté, puis attendre
+Turn left, set the fan on that side, then wait
+
+Sortir de l'eau par la berge de gauche
+Leave the water by the left bank
+
+Sous l'abri
+Under the shelter
+
+Sous la lave
+Under the lava
+
+Sous le toit
+Under the roof
+
+Sur la butte
+On the mound
+
+Tir croisé
+Crossfire
+
+Tirer deux roquettes à 40 degrés, lâchées à 67 %
+Fire two rockets at 40 degrees, released at 67%
+
+Tirer par-dessus la falaise depuis le bassin
+Fire over the cliff from the pool
+
+Tirer une première roquette d'essai
+Fire a first trial rocket
+
+Tirer à 10 degrés et 100 %, puis à 15 degrés et 100 % au tour suivant
+Fire at 10 degrees and 100%, then 15 degrees and 100% next turn
+
+Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
+Fire at 15 degrees at the first, then at 45 degrees at the highest
+
+Tirer à 15 degrés et 100 % à chaque essai, puis choisir le futur gagnant
+Fire at 15 degrees, at 100%, each try, then pick the winning future
+
+Tirer à 20 degrés et 75 %, puis choisir le futur qui touche
+Fire at 20 degrees, at 75%, then keep the future that hits
+
+Tirer à 25 degrés et 100 %, puis à 10 degrés et 67 %
+Fire at 25 degrees and 100%, then 10 degrees and 67%
+
+Tirer à 30 degrés et 75 % à chaque essai, puis choisir
+Fire at 30 degrees, at 75%, on each try, then pick
+
+Tirer à 40 degrés et 75 %, puis à 15 degrés et 100 %
+Fire at 40 degrees, at 75%, then 15 degrees and 100%
+
+Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
+Fire at 50 degrees, let go mid-air, fire again at 60 degrees, let go
+
+Tirer à plat une seconde, puis relever le canon jusqu'à 35 degrés sans lâcher
+Fire level for a second, then raise to 35 degrees without letting go
+
+Tirer à plat, puis relever le canon à 10 degrés pour la seconde balle
+Fire level, then raise the barrel to 10 degrees for the second bullet
+
+Tirer à plat, puis à 30 degrés ; au tour suivant, à 10 degrés par la meurtrière
+Fire level, then at 30 degrees; next turn, 10 degrees through the slit
+
+Toucher la butte à la base pour y poser des charges, jusqu'à la percer
+Touch the base of the mound to place charges until it is pierced
+
+Toucher les cibles au sol et celle de l'étage
+Hit the ground targets and the one upstairs
+
+Toucher les cibles des deux côtés du mur
+Hit the targets on both sides of the wall
+
+Toucher les deux cibles avec un seul régime
+Hit both targets with a single bunch
+
+Toucher les deux cibles malgré le vent
+Hit both targets despite the wind
+
+Toucher les trois cibles d'un seul éclatement
+Hit all three targets with one burst
+
+Tourelle ennemie
+Enemy turret
+
+Traverser jusqu'à l'instructeur
+Cross over to the instructor
+
+Traverser jusqu'à l'instructeur en face
+Cross over to the instructor opposite
+
+Traverser la grande coulée
+Cross the big flow
+
+Traverser la roche pour toucher les deux salles
+Pierce the rock to hit both rooms
+
+Traverser les trois salles avec un seul rayon
+Cross all three rooms with a single ray
+
+Traverser sur la croûte jusqu'à l'instructeur
+Walk the crust to the instructor
+
+Traverser sur la poutre
+Cross on the girder
+
+Traverser sur les deux poutres
+Cross on both girders
+
+Trois salles
+Three rooms
+
+Trou étroit
+Narrow hole
+
+Un de chaque côté
+One on each side
+
+Un escalier au pied, un second depuis son sommet contre la corniche, puis grimper
+One stair at the foot, a second from its top to the ledge, then climb
+
+Un seul passage
+A single pass
+
+Une seule mine
+A single mine
+
+Verser beaucoup d'acide dans la zone, entre les murets, pour percer la dalle
+Pour plenty of acid in the zone, between the walls, to pierce the slab
+
+Verser beaucoup de sable dans le bassin : il coule au fond et chasse l'eau
+Pour plenty of sand in the pool: it sinks and pushes the water out
+
+Verser de l'eau au-dessus de la lave pour la changer en obsidienne
+Pour water over the lava to turn it into obsidian
+
+Verser de l'huile sur l'eau, d'un bord à l'autre
+Pour oil on the water, from one side to the other
+
+Verser de la lave sur le bloc de glace jusqu'à le faire fondre
+Pour lava on the ice block until it melts
+
+Verser de la lave sur le toit de la cabane, puis attendre
+Pour lava on the roof of the hut, then wait
+
+Verser de la lave, puis de l'eau dessus, pour faire de l'obsidienne
+Pour lava, then water on top, to make obsidian
+
+Verser l'acide aux pieds de la cible
+Pour the acid at the target's feet
+
+Verser l'eau sur la plateforme de gauche : elle coule jusqu'au bassin
+Pour water on the left shelf: it flows down to the pool
+
+Verser la lave sur la passerelle et laisser le feu prendre
+Pour lava on the footbridge and let the fire take
+
+Verser le sable au-dessus de l'entonnoir : il coule seul dans le bac
+Pour sand above the funnel: it flows into the tank by itself
+
+Verser un peu de lave sur la nappe d'huile pour l'enflammer
+Pour a little lava on the oil slick to set it alight
+
+Verser un peu de lave sur la poudre, puis regarder le mur sauter
+Pour a little lava on the powder, then watch the wall blow up
+
+Viser 20 degrés vers le bas : un seul rayon traverse les deux salles
+Aim 20 degrees down: a single ray crosses both rooms
+
+Viser juste dans la petite salle close
+Aim right into the small closed room
+
+Viser à 10 degrés et lâcher à 67 %
+Aim at 10 degrees and release at 67%
+
+Viser à 10 degrés et lâcher à 100 %
+Aim at 10 degrees and release at 100%
+
+Viser à 15 degrés et lâcher à 75 % : le sol fond et la cible tombe
+Aim at 15 degrees, release at 75%: the floor melts
+
+Viser à 15 degrés et lâcher à 100 %
+Aim at 15 degrees and release at 100%
+
+Viser à 20 degrés et lâcher à 67 %
+Aim at 20 degrees and release at 67%
+
+Viser à 25 degrés et 67 %, puis à 10 degrés et 100 %
+Aim at 25 degrees, at 67%, then 10 degrees and 100%
+
+Viser à 30 degrés, lâcher à 67 %, puis courir en face
+Aim at 30 degrees, release at 67%, then run across
+
+Viser à 30 degrés, lâcher à 50 %, puis traverser en sautant
+Aim at 30 degrees, release at 50%, then jump across
+
+Viser à 35 degrés, lâcher à 67 % : le rocher partage l'eau, puis courir
+Aim at 35 degrees, at 67%: the rock splits the water, then run
+
+Viser à 45 degrés et lâcher à 67 %
+Aim at 45 degrees and release at 67%
+
+Viser à 45 degrés et lâcher à 75 %
+Aim at 45 degrees and release at 75%
+
+Viser à 55 degrés et lâcher à 75 %
+Aim at 55 degrees and release at 75%
+
+Viser à 60 degrés et lâcher à 67 %
+Aim at 60 degrees and release at 67%
+
+Viser à plat et garder le tir enfoncé jusqu'à la chute de la cible
+Aim level and keep firing until the target falls
+
+Viser à plat et tirer en continu environ trois secondes, sur deux tours
+Aim level and fire without pause about three seconds, over two turns
+
+Voler jusqu'à la zone, au-dessus de la lave
+Fly to the zone, above the lava
+
+À bonne distance
+At a safe distance

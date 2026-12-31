@@ -18,37 +18,31 @@ const fn walker(x: i32, hp: i32) -> Actor {
 
 const SENTRY: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Turret),
-    title: "La sentinelle",
     ..PLAIN
 };
 
 const STAIRS: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Stairs),
-    title: "L'escalier",
     ..PLAIN
 };
 
 const FORT: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Fort),
-    title: "Le fort",
     ..PLAIN
 };
 
 const DEFENCE: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Interceptor),
-    title: "La défense",
     ..PLAIN
 };
 
 const TESLA: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Tesla),
-    title: "La tesla",
     ..PLAIN
 };
 
 const FAN: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Fan),
-    title: "La soufflerie",
     ..PLAIN
 };
 
@@ -67,8 +61,10 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
         Subject::Weapon(WeaponKind::Turret),
         [
             Mission {
+                title: "La sentinelle",
+                hint: "Désigner le sol à mi-chemin du marcheur : la tourelle tire toute seule",
                 steps: &[step(
-                    "Poser la tourelle à portée du marcheur",
+                    "Poser la tourelle entre soi et le marcheur",
                     Goal::Destroy,
                     POINT,
                 )],
@@ -77,8 +73,10 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 ..SENTRY
             },
             Mission {
+                title: "Tir croisé",
+                hint: "La poser un peu à droite de soi, entre les deux marcheurs",
                 steps: &[step(
-                    "Couvrir les deux marcheurs avec une tourelle",
+                    "Poser la tourelle à portée des deux marcheurs",
                     Goal::Destroy,
                     POINT,
                 )],
@@ -88,16 +86,18 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 ..SENTRY
             },
             Mission {
+                title: "Tourelle ennemie",
+                hint: "Tirer deux roquettes à 40 degrés, lâchées à 67 %",
                 steps: &[step(
-                    "Détruire la tourelle ennemie sans tomber",
-                    Goal::See(Signal::BuildingWrecked, Some(area(372, 118, 382, 129))),
+                    "Détruire la tourelle ennemie à la roquette",
+                    Goal::See(Signal::BuildingWrecked, Some(area(388, 118, 398, 129))),
                     &[Tip::Aim, Tip::Fire],
                 )],
                 ammo: 2,
                 also: Some(WeaponKind::Rocket),
                 others: &[target(440, 0, 100)],
                 relief: &[(0, 130), (310, 130), (322, 104), (334, 104), (346, 130)],
-                buildings: &[(BuildingKind::Turret, spot(372, 0))],
+                buildings: &[(BuildingKind::Turret, spot(388, 0))],
                 par: shots(2),
                 ..SENTRY
             },
@@ -105,10 +105,12 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     ),
     levels(
         Mission {
+            title: "L'escalier",
+            hint: "Désigner le sol juste avant la corniche, puis monter en sautant",
             landmark: area(304, 90, 372, 129),
             steps: &[
                 step(
-                    "Poser un escalier de bois",
+                    "Poser un escalier de bois contre la corniche",
                     Goal::AtLeast(area(304, 104, 339, 129), Material::Wood, 150),
                     POINT,
                 ),
@@ -125,15 +127,17 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..STAIRS
         },
         Mission {
+            title: "Pas à pas",
+            hint: "Désigner le bord de la fosse de lave, puis monter les marches",
             landmark: area(304, 90, 372, 159),
             steps: &[
                 step(
-                    "Poser un escalier au-dessus de la lave",
+                    "Poser un escalier par-dessus la lave",
                     Goal::AtLeast(area(304, 104, 339, 129), Material::Wood, 150),
                     POINT,
                 ),
                 step(
-                    "Monter sur la corniche",
+                    "Monter sur la corniche d'en face",
                     Goal::Reach(area(346, 90, 372, 105)),
                     TRAVEL,
                 ),
@@ -150,15 +154,17 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..STAIRS
         },
         Mission {
+            title: "Deux volées",
+            hint: "Un escalier au pied, un second depuis son sommet contre la corniche, puis grimper",
             landmark: area(292, 66, 396, 129),
             steps: &[
                 step(
-                    "Enchaîner deux escaliers",
+                    "Empiler deux escaliers",
                     Goal::AtLeast(area(292, 80, 363, 129), Material::Wood, 320),
                     POINT,
                 ),
                 step(
-                    "Monter sur la corniche",
+                    "Monter sur la haute corniche",
                     Goal::Reach(area(370, 66, 396, 81)),
                     TRAVEL,
                 ),
@@ -173,15 +179,17 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     ),
     levels(
         Mission {
+            title: "Le fort",
+            hint: "Dresser le fort sur place, puis grimper dessus vers la droite",
             landmark: area(269, 92, 326, 129),
             steps: &[
                 step(
-                    "Dresser un fort face à la tourelle",
+                    "Dresser un fort pour se cacher de la tourelle",
                     Goal::Reach(area(270, 101, 296, 111)),
                     RAISE_FORT,
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Grimper rejoindre l'instructeur",
                     Goal::Reach(area(302, 92, 330, 107)),
                     TRAVEL,
                 ),
@@ -194,15 +202,17 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..FORT
         },
         Mission {
+            title: "Sur la butte",
+            hint: "Aller sur la petite butte, dresser le fort, puis continuer à droite jusqu'en haut",
             landmark: area(294, 80, 360, 129),
             steps: &[
                 step(
-                    "Monter sur la butte et dresser le fort",
+                    "Monter sur la petite butte et y dresser un fort",
                     Goal::Reach(area(298, 86, 326, 100)),
                     &[Tip::Move, Tip::Fire],
                 ),
                 step(
-                    "Rejoindre l'instructeur sur les hauteurs",
+                    "Gagner les hauteurs par les créneaux",
                     Goal::Reach(area(334, 80, 360, 95)),
                     TRAVEL,
                 ),
@@ -223,15 +233,17 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..FORT
         },
         Mission {
+            title: "Depuis les créneaux",
+            hint: "Dresser le fort, avancer en haut, prendre le fusil et viser 20 degrés vers le bas",
             landmark: area(269, 101, 370, 129),
             steps: &[
                 step(
-                    "Dresser le fort",
+                    "Dresser un fort face au muret",
                     Goal::Reach(area(268, 98, 298, 111)),
                     RAISE_FORT,
                 ),
                 step(
-                    "Atteindre la cible cachée depuis le haut",
+                    "Abattre la cible au fusil depuis le haut",
                     Goal::Destroy,
                     AIM_AND_FIRE,
                 ),
@@ -246,9 +258,11 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     ),
     levels(
         Mission {
+            title: "La défense",
+            hint: "Désigner le sol un peu à droite de soi, puis attendre la roquette",
             landmark: area(262, 100, 326, 129),
             steps: &[step(
-                "Arrêter la roquette avec la défense",
+                "Poser la défense : une roquette arrive en fin de tour",
                 Goal::Outlast,
                 POINT,
             )],
@@ -264,17 +278,25 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..DEFENCE
         },
         Mission {
+            title: "Pluie de bombes",
+            hint: "Désigner le sol un peu à droite de soi, puis laisser tomber les bombes",
             landmark: area(262, 100, 326, 129),
-            steps: &[step("Arrêter la frappe aérienne", Goal::Outlast, POINT)],
+            steps: &[step(
+                "Poser la défense : une frappe aérienne approche",
+                Goal::Outlast,
+                POINT,
+            )],
             unhurt: true,
             others: &[gunner(420, Salvo::Strike)],
             par: seconds(15),
             ..DEFENCE
         },
         Mission {
+            title: "Double attaque",
+            hint: "Poser la défense un peu à gauche de soi, puis laisser venir les deux attaques",
             landmark: area(262, 100, 326, 129),
             steps: &[step(
-                "Survivre à la roquette et à la frappe",
+                "Défendre : deux attaques arrivent",
                 Goal::Outlast,
                 POINT,
             )],
@@ -297,9 +319,11 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     ),
     levels(
         Mission {
+            title: "La tesla",
+            hint: "Désigner le sol sur la route du marcheur, puis passer son tour jusqu'à sa venue",
             landmark: area(286, 100, 396, 129),
             steps: &[step(
-                "Attirer le marcheur près de la tesla",
+                "Poser la tesla et y attirer le marcheur",
                 Goal::Destroy,
                 POINT,
             )],
@@ -311,9 +335,11 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..TESLA
         },
         Mission {
+            title: "Courant dans l'eau",
+            hint: "Désigner le sol tout au bord de l'eau : le courant atteint la cible au loin",
             landmark: area(286, 100, 420, 133),
             steps: &[step(
-                "Électrocuter la cible par l'eau",
+                "Poser la tesla au bord de l'eau pour toucher la cible",
                 Goal::Destroy,
                 POINT,
             )],
@@ -324,10 +350,12 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..TESLA
         },
         Mission {
+            title: "Les pieds au sec",
+            hint: "Gagner la berge à gauche en sautant, puis poser la tesla tout au bord de l'eau",
             landmark: area(225, 100, 420, 133),
             steps: &[
                 step(
-                    "Sortir de l'eau",
+                    "Sortir de l'eau par la berge de gauche",
                     Goal::Reach(area(225, 110, 250, 129)),
                     TRAVEL,
                 ),
@@ -348,7 +376,9 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     ),
     levels(
         Mission {
-            landmark: area(272, 104, 436, 129),
+            title: "La soufflerie",
+            hint: "Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %",
+            landmark: area(272, 90, 436, 129),
             steps: &[step(
                 "Toucher la cible hors de portée grâce au souffle",
                 Goal::Destroy,
@@ -356,17 +386,20 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             )],
             also: Some(WeaponKind::Rocket),
             start: spot(272, 0),
-            others: &[target(434, 0, 20)],
+            others: &[target(420, 0, 20)],
             relief: &[(0, 130), (283, 130), (284, 160), (347, 160), (348, 130)],
             blocks: &[
                 rock(284, 160, 347, 175),
                 lava(284, 150, 347, 159),
-                rock(286, 102, 414, 114),
+                rock(286, 90, 414, 102),
+                rock(428, 80, 434, 131),
             ],
             par: seconds(15),
             ..FAN
         },
         Mission {
+            title: "Saut porté",
+            hint: "Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite",
             landmark: area(250, 100, 400, 129),
             steps: &[step(
                 "Franchir la fosse grâce au souffle",
@@ -382,8 +415,14 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..FAN
         },
         Mission {
+            title: "Retour à l'envoyeur",
+            hint: "Se tourner à gauche, poser la soufflerie de ce côté, puis attendre",
             landmark: area(260, 100, 400, 129),
-            steps: &[step("Détourner la roquette", Goal::Outlast, POINT)],
+            steps: &[step(
+                "Renvoyer la roquette avec la soufflerie",
+                Goal::Outlast,
+                POINT,
+            )],
             unhurt: true,
             ammo: 1,
             start: spot(380, 0),

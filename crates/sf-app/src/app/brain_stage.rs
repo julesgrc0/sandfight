@@ -184,6 +184,7 @@ impl TrialStage {
                 chat_bubbles: &[],
                 animations,
                 ripples: &self.ripples,
+                readout: None,
                 scale,
             },
             scenery: None,

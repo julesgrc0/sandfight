@@ -72,6 +72,10 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
             chat_bubbles,
             animations: graphics.animations,
             ripples: &run.ripples,
+            readout: run
+                .mission
+                .as_ref()
+                .and_then(|mission| mission.readout(game.tick())),
             scale: inputs.plan.scale,
         },
         scenery: run.scenery.as_ref().map(|scenery| (scenery_view, scenery)),

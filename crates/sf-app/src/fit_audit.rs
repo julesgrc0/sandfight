@@ -774,6 +774,23 @@ fn the_draft_hint_fits_its_bubble_on_every_screen() {
                     audit.fail(format!("{what}: {:?} ({})", bubble.lines, bubble.text.w));
                 }
                 audit.check_lines(&what, tr(HINT_TITLE), bubble.title.w, 1);
+                let told = tr(mission.hint);
+                let spoken = {
+                    let measure = |text: &str| audit.width(text);
+                    let text = TextMetrics {
+                        scale,
+                        line,
+                        measure: &measure,
+                    };
+                    hint_bubble(&safe.area, &panel.frame, told, &text)
+                };
+                if !within(&spoken.frame, &safe.area)
+                    || spoken.frame.intersects(&panel.frame)
+                    || spoken.lines.len() > most_hint_lines(&safe.area)
+                    || spoken.lines.join(" ") != told
+                {
+                    audit.fail(format!("{what}: {:?}", spoken.lines));
+                }
                 let rows = |panel: &MissionPanel| (panel.objective.h / line).clamp(1, 2) as usize;
                 for step in mission.steps {
                     let text = tr(step.text);

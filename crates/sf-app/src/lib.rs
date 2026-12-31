@@ -1,5 +1,6 @@
 pub mod access;
 pub mod aim_guide;
+pub mod aim_readout;
 pub mod ambience;
 pub mod anim;
 pub mod app;
@@ -76,6 +77,7 @@ pub mod nav;
 pub mod nearby;
 pub mod net_backend;
 pub mod online;
+pub mod pad_clearance;
 pub mod pad_needs;
 pub mod page_scroll;
 pub mod parachute;

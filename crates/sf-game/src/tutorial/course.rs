@@ -20,6 +20,7 @@ const STAGE_SKY: i32 = 26;
 const STAGE_GROUND: i32 = 12;
 const EMPTY_QUIET_TICKS: u32 = 30;
 const EMPTY_SETTLE_TICKS: u32 = 600;
+const STRANDED_TICKS: u32 = 1500;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Defeat {
@@ -63,6 +64,9 @@ pub struct Course {
     ended_ticks: u32,
     heading: Buttons,
     quiet: u32,
+    stranded: u32,
+    stranded_step: usize,
+    closest: i32,
     acting: bool,
     turns_begun: u8,
     shots: u8,
@@ -173,6 +177,9 @@ impl Course {
             mission,
             level,
             quiet: 0,
+            stranded: 0,
+            stranded_step: 0,
+            closest: i32::MAX,
             stage: stage_of(mission, &game),
             game,
             step: 0,
@@ -465,6 +472,31 @@ impl Course {
         (self.mission.ammo >= 0).then(|| self.game.ammo(PUPIL, self.striker()).max(0) as u8)
     }
 
+    fn count_stranded(&mut self, empty: bool) {
+        if !empty || self.stranded_step != self.step {
+            self.stranded = 0;
+            self.stranded_step = self.step;
+            self.closest = i32::MAX;
+        }
+        if !empty {
+            return;
+        }
+        let gap = self.gap_to_goal();
+        if let Some(gap) = gap.filter(|&gap| gap < self.closest) {
+            self.closest = gap;
+            self.stranded = 0;
+        }
+        self.stranded += 1;
+    }
+
+    fn gap_to_goal(&self) -> Option<i32> {
+        let area = self.current()?.goal.area()?;
+        let at = self.pupil().center();
+        let across = (area.min_x - at.x).max(at.x - area.max_x).max(0);
+        let down = (area.min_y - at.y).max(at.y - area.max_y).max(0);
+        Some(across + down)
+    }
+
     fn spent(&mut self) -> bool {
         let needs_a_shot = self
             .current()
@@ -472,18 +504,21 @@ impl Course {
         let striker = self.striker();
         let trap_armed = striker == WeaponKind::Mine && !self.game.mines().is_empty();
         let guarded = striker == WeaponKind::Bubble && self.pupil().shielded;
-        let idle = needs_a_shot
+        let empty = self.game.ammo(PUPIL, striker) == 0
+            && self.game.time_split().is_none()
+            && !self.game.salvo_under_way()
+            && !self.under_threat();
+        let idle = empty
+            && needs_a_shot
             && !trap_armed
             && !guarded
-            && self.game.ammo(PUPIL, striker) == 0
-            && self.game.time_split().is_none()
             && !self.game.in_motion()
-            && !self.game.salvo_under_way()
-            && !self.sentry_on_watch()
-            && !self.under_threat();
+            && !self.sentry_on_watch();
         self.quiet = if idle { self.quiet + 1 } else { 0 };
+        self.count_stranded(empty);
         let settled = self.game.world().is_settled() || self.quiet >= EMPTY_SETTLE_TICKS;
-        self.quiet >= EMPTY_QUIET_TICKS && settled
+        let given_up = self.stranded >= STRANDED_TICKS && !self.game.in_motion();
+        given_up || self.quiet >= EMPTY_QUIET_TICKS && settled
     }
 
     fn sentry_on_watch(&self) -> bool {

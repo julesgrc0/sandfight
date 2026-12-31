@@ -14,54 +14,57 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::SandBomb),
             title: "Enseveli",
+            hint: "Viser à 10 degrés et lâcher à 67 %",
             steps: &[step(
-                "Enterrer la cible dans le puits",
+                "Ensevelir la cible au fond du puits",
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
-            others: &[target(375, 0, 8)],
+            others: &[target(345, 0, 4)],
             relief: &[
-                (358, 130),
-                (372, 144),
-                (373, 162),
-                (381, 162),
-                (382, 144),
-                (396, 130),
+                (327, 130),
+                (341, 144),
+                (342, 162),
+                (348, 162),
+                (349, 144),
+                (363, 130),
             ],
             par: seconds(15),
             ..PLAIN
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::SandBomb),
-            title: "Enseveli",
-            landmark: area(364, 96, 390, 129),
+            title: "Sable en hauteur",
+            hint: "Viser à 60 degrés et lâcher à 67 %",
+            landmark: area(354, 108, 380, 129),
             steps: &[step(
-                "Enterrer la cible dans le puits",
+                "Ensevelir la cible perchée dans son puits",
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
             ammo: 3,
-            others: &[target(375, 0, 8)],
+            others: &[target(365, 0, 4)],
             blocks: &[
-                rock(364, 108, 390, 129),
-                rock(364, 96, 367, 107),
-                rock(387, 96, 390, 107),
+                rock(354, 116, 380, 129),
+                rock(354, 108, 357, 115),
+                rock(377, 108, 380, 115),
             ],
             par: seconds(15),
             ..PLAIN
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::SandBomb),
-            title: "Enseveli",
+            title: "Combler le fossé",
+            hint: "Lancer à 10 degrés et 67 %, puis 10 degrés vers le bas et 100 %, et traverser",
             landmark: area(316, 130, 355, 145),
             steps: &[
                 step(
-                    "Combler le fossé",
+                    "Combler le fossé de lave avec du sable",
                     Goal::AtLeast(area(316, 130, 355, 135), Material::Sand, 160),
                     AIM_AND_FIRE,
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Traverser jusqu'à l'instructeur",
                     Goal::Reach(area(372, 112, 396, 131)),
                     TRAVEL,
                 ),
@@ -79,14 +82,15 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::WaterBomb),
             title: "Sang-froid",
+            hint: "Viser à 30 degrés, lâcher à 67 %, puis courir en face",
             steps: &[
                 step(
-                    "Refroidir la lave",
+                    "Refroidir la lave avec de l'eau",
                     Goal::AtLeast(area(330, 112, 374, 124), Material::Obsidian, 30),
                     AIM_AND_FIRE,
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Traverser sur la croûte jusqu'à l'instructeur",
                     Goal::Reach(area(402, 112, 426, 131)),
                     TRAVEL,
                 ),
@@ -103,15 +107,16 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::WaterBomb),
-            title: "Sang-froid",
+            title: "Le grand bassin",
+            hint: "Viser à 30 degrés, lâcher à 50 %, puis traverser en sautant",
             steps: &[
                 step(
-                    "Refroidir la lave",
+                    "Figer toute la largeur de la coulée",
                     Goal::AtLeast(area(325, 112, 379, 124), Material::Obsidian, 45),
                     AIM_AND_FIRE,
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Traverser la grande coulée",
                     Goal::Reach(area(407, 112, 431, 131)),
                     TRAVEL,
                 ),
@@ -129,20 +134,21 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::WaterBomb),
-            title: "Sang-froid",
+            title: "Deux bassins",
+            hint: "Viser à 35 degrés, lâcher à 67 % : le rocher partage l'eau, puis courir",
             steps: &[
                 step(
-                    "Refroidir la lave",
+                    "Refroidir d'abord la coulée marquée",
                     Goal::AtLeast(area(322, 112, 348, 124), Material::Obsidian, 22),
                     AIM_AND_FIRE,
                 ),
                 step(
-                    "Refroidir la lave",
+                    "Refroidir la seconde coulée",
                     Goal::AtLeast(area(392, 112, 418, 124), Material::Obsidian, 22),
                     AIM_AND_FIRE,
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Rejoindre l'instructeur au bout",
                     Goal::Reach(area(436, 112, 460, 131)),
                     TRAVEL,
                 ),
@@ -168,8 +174,9 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             subject: Subject::Weapon(WeaponKind::LavaCocktail),
             landmark: area(368, 109, 400, 129),
             title: "Au feu",
+            hint: "Viser à 10 degrés et lâcher à 100 %",
             steps: &[step(
-                "Brûler la cabane et son occupant",
+                "Mettre le feu à la cabane et à son occupant",
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
@@ -184,10 +191,11 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::LavaCocktail),
-            title: "Au feu",
+            title: "Derrière le mur",
+            hint: "Viser à 55 degrés et lâcher à 75 %",
             landmark: area(360, 84, 400, 129),
             steps: &[step(
-                "Brûler la cabane et son occupant",
+                "Lancer par-dessus le mur sur la cabane",
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
@@ -204,7 +212,8 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::LavaCocktail),
-            title: "Au feu",
+            title: "Deux cabanes",
+            hint: "Viser à 25 degrés et 67 %, puis à 10 degrés et 100 %",
             landmark: area(326, 109, 414, 129),
             steps: &[step("Brûler les deux cabanes", Goal::Destroy, AIM_AND_FIRE)],
             ammo: 2,
@@ -227,11 +236,13 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             subject: Subject::Weapon(WeaponKind::AcidFlask),
             landmark: area(364, 130, 388, 167),
             title: "Bain d'acide",
+            hint: "Viser à 15 degrés et lâcher à 75 % : le sol fond et la cible tombe",
             steps: &[step(
-                "Verser l'acide sur le pont",
+                "Verser l'acide aux pieds de la cible",
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
+            start: spot(296, 0),
             others: &[target(376, 118, 6)],
             relief: &[(366, 130), (367, 170), (385, 170), (386, 130)],
             blocks: &[
@@ -244,14 +255,16 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::AcidFlask),
-            title: "Bain d'acide",
+            title: "Le pont épais",
+            hint: "Viser à 15 degrés et lâcher à 100 %",
             landmark: area(388, 130, 412, 167),
             steps: &[step(
-                "Verser l'acide sur le pont",
+                "Ronger le sol épais sous la cible",
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
             ammo: 3,
+            start: spot(277, 0),
             others: &[target(400, 118, 6)],
             relief: &[(390, 130), (391, 170), (409, 170), (410, 130)],
             blocks: &[
@@ -264,10 +277,11 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::AcidFlask),
-            title: "Bain d'acide",
+            title: "Le plafond",
+            hint: "Viser à 45 degrés et lâcher à 67 %",
             landmark: area(362, 104, 390, 129),
             steps: &[step(
-                "Percer le plafond à l'acide",
+                "Faire fondre le toit au-dessus de la cible",
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
@@ -287,14 +301,15 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             subject: Subject::Weapon(WeaponKind::RockWall),
             landmark: area(322, 130, 347, 165),
             title: "Le pont",
+            hint: "Avancer près du bord, viser à 10 degrés, poser le mur, puis traverser en sautant",
             steps: &[
                 step(
-                    "Poser un mur au-dessus du vide",
+                    "Poser un mur sur le vide, au-dessus de la lave",
                     Goal::AtLeast(area(322, 118, 347, 129), Material::Rock, 24),
                     &[Tip::Move, Tip::Aim, Tip::Fire],
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Traverser jusqu'à l'instructeur",
                     Goal::Reach(area(362, 112, 386, 131)),
                     TRAVEL,
                 ),
@@ -308,49 +323,51 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::RockWall),
-            title: "Le pont",
-            landmark: area(322, 130, 363, 165),
+            title: "Le grand vide",
+            hint: "Au bord, poser un mur à plat, puis un second à 30 degrés, et traverser en sautant",
+            landmark: area(322, 130, 355, 165),
             steps: &[
                 step(
-                    "Poser un mur au-dessus du vide",
-                    Goal::AtLeast(area(322, 110, 363, 129), Material::Rock, 70),
+                    "Couvrir le grand vide avec deux murs",
+                    Goal::AtLeast(area(322, 110, 355, 129), Material::Rock, 70),
                     &[Tip::Move, Tip::Aim, Tip::Fire],
                 ),
                 step(
-                    "Rejoindre l'instructeur",
-                    Goal::Reach(area(378, 112, 402, 131)),
+                    "Traverser jusqu'à l'instructeur en face",
+                    Goal::Reach(area(370, 112, 394, 131)),
                     TRAVEL,
                 ),
             ],
             ammo: 3,
             start: spot(290, 0),
-            others: &[guide(388, 0)],
-            relief: &[(321, 130), (322, 166), (363, 166), (364, 130)],
-            blocks: &[rock(322, 166, 363, 180), lava(322, 160, 363, 165)],
+            others: &[guide(380, 0)],
+            relief: &[(321, 130), (322, 166), (355, 166), (356, 130)],
+            blocks: &[rock(322, 166, 355, 180), lava(322, 160, 355, 165)],
             par: seconds(15),
             ..PLAIN
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::RockWall),
-            title: "Le pont",
-            landmark: area(300, 86, 372, 129),
+            title: "L'escalade",
+            hint: "S'approcher de la falaise, viser à 50 degrés, poser le mur, puis monter en sautant",
+            landmark: area(300, 92, 372, 129),
             steps: &[
                 step(
-                    "Poser un mur pour monter",
+                    "Poser un mur pour grimper la falaise",
                     Goal::AtLeast(area(300, 86, 339, 129), Material::Rock, 30),
                     &[Tip::Move, Tip::Aim, Tip::Fire],
                 ),
                 step(
-                    "Rejoindre l'instructeur",
-                    Goal::Reach(area(346, 66, 372, 87)),
+                    "Monter rejoindre l'instructeur",
+                    Goal::Reach(area(346, 72, 372, 93)),
                     TRAVEL,
                 ),
             ],
             ammo: 2,
             start: spot(290, 0),
             others: &[guide(360, 0)],
-            relief: &[(339, 130), (340, 86)],
-            blocks: &[rock(340, 86, 344, 129)],
+            relief: &[(339, 130), (340, 92)],
+            blocks: &[rock(340, 92, 344, 129)],
             par: seconds(15),
             ..PLAIN
         },
@@ -360,14 +377,15 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             subject: Subject::Weapon(WeaponKind::Girder),
             landmark: area(322, 130, 347, 165),
             title: "La poutre",
+            hint: "Désigner le milieu du vide, juste sous le niveau du sol, puis traverser",
             steps: &[
                 step(
-                    "Poser une poutre au-dessus du vide",
+                    "Poser une poutre à plat sur le vide",
                     Goal::AtLeast(area(322, 128, 347, 135), Material::Rock, 60),
                     &[Tip::Point, Tip::Aim, Tip::Fire],
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Traverser sur la poutre",
                     Goal::Reach(area(362, 112, 386, 131)),
                     TRAVEL,
                 ),
@@ -381,16 +399,17 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::Girder),
-            title: "La poutre",
+            title: "La rampe",
+            hint: "Désigner le bord gauche du vide, un peu au-dessus du sol, puis sauter en face",
             landmark: area(322, 112, 347, 165),
             steps: &[
                 step(
-                    "Poser une poutre au-dessus du vide",
+                    "Poser une poutre en marche vers la rive haute",
                     Goal::AtLeast(area(322, 108, 347, 135), Material::Rock, 60),
                     &[Tip::Point, Tip::Aim, Tip::Fire],
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Monter sur la rive d'en face",
                     Goal::Reach(area(362, 94, 386, 115)),
                     TRAVEL,
                 ),
@@ -405,16 +424,17 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::Girder),
-            title: "La poutre",
+            title: "Double portée",
+            hint: "Poser une poutre près du bord gauche, la seconde à la suite, puis traverser",
             landmark: area(322, 130, 371, 165),
             steps: &[
                 step(
-                    "Poser une poutre au-dessus du vide",
+                    "Poser deux poutres bout à bout",
                     Goal::AtLeast(area(322, 128, 371, 135), Material::Rock, 180),
                     &[Tip::Point, Tip::Aim, Tip::Fire],
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Traverser sur les deux poutres",
                     Goal::Reach(area(386, 112, 410, 131)),
                     TRAVEL,
                 ),
