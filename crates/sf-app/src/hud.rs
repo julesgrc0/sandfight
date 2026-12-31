@@ -196,6 +196,10 @@ pub fn team_bars(teams: &Rect, players: usize, scale: i32) -> Vec<Rect> {
         .collect()
 }
 
+pub fn wind_size(scale: i32) -> (i32, i32) {
+    (ROW * scale * 8, ROW * scale)
+}
+
 pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
     hud_layout_for(screen, scale, BARS_PER_ROW)
 }
@@ -210,11 +214,12 @@ pub fn hud_layout_for(screen: (i32, i32), scale: i32, players: usize) -> HudLayo
         w: screen.0,
         h: teams_height + 2 * pad,
     };
+    let (wind_width, wind_height) = wind_size(scale);
     let wind = Rect {
-        x: screen.0 - pad - row * 8,
+        x: screen.0 - pad - wind_width,
         y: pad,
-        w: row * 8,
-        h: row,
+        w: wind_width,
+        h: wind_height,
     };
     let season = Rect {
         x: wind.x - pad - row * 6,

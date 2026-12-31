@@ -1,4 +1,5 @@
 use super::*;
+use crate::aim_readout::{AimReadout, Readout};
 use crate::follow::{followed_projectile, is_loaded_attacker};
 use crate::hint_bulb::{HintBubble, Hinting, covered_by, hint_cap, hint_toggled};
 use crate::hints::{Cap, Controls, Device, Hint, HintFade, touch_parts};
@@ -7,7 +8,9 @@ use crate::input::Key;
 use crate::mission_framing::{
     chip_size, current_step, mission_framing, mission_layout, wrapped_size,
 };
-use crate::mission_layout::{ChipSize, EndCard, HintChip, MissionPanel, hint_chips};
+use crate::mission_layout::{
+    ChipSize, EndCard, HintChip, MissionPanel, WindBox, hint_chips, union,
+};
 use crate::pad_clearance::HeldShift;
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
@@ -40,9 +43,14 @@ pub(super) struct MissionRun {
     lit: u8,
     hint_open: bool,
     held: Option<HeldShift>,
+    pub(super) aim: AimReadout,
 }
 
 impl MissionRun {
+    pub(super) fn readout(&self, tick: u64) -> Option<Readout> {
+        self.aim.shown(tick)
+    }
+
     fn new(gamepad: bool) -> MissionRun {
         MissionRun {
             camera: StageCamera::default(),
@@ -61,6 +69,7 @@ impl MissionRun {
             ending: 0.0,
             lit: 0,
             hint_open: false,
+            aim: AimReadout::default(),
             held: None,
         }
     }
@@ -68,6 +77,7 @@ impl MissionRun {
 
 pub(super) struct MissionScene {
     pub panel: MissionPanel,
+    wind: Option<WindBox>,
     pub safe: SafeScreen,
     pub hud: HudLayout,
     pub view: StageView,
@@ -98,6 +108,7 @@ pub(super) struct MissionFrame {
     panel: MissionPanel,
     bubble: Option<HintBubble>,
     hint_cap: Option<Cap>,
+    wind: Option<(WindBox, f32)>,
     pub covered: ViewRect,
     pub marks: Vec<Mark>,
     hints: Vec<Hint>,
@@ -213,6 +224,7 @@ impl App {
         hud.weapon_menu = empty;
         Some(MissionScene {
             panel: framing.panel,
+            wind: framing.wind,
             safe: framing.safe,
             hud,
             view: framing.view,
@@ -423,7 +435,11 @@ impl App {
             panel: scene.panel.clone(),
             bubble: scene.bubble.clone(),
             hint_cap: scene.hint_cap.clone(),
-            covered: covered_by(scene.panel.frame, scene.bubble.as_ref()),
+            wind: scene.wind.map(|wind| (wind, course.game().wind() as f32)),
+            covered: scene.wind.iter().fold(
+                covered_by(scene.panel.frame, scene.bubble.as_ref()),
+                |covered, wind| union(&covered, &wind.frame),
+            ),
             marks: if ending { Vec::new() } else { course.marks() },
             chips: hint_chips(&scene.zone, scale, &sizes),
             hints,
@@ -486,6 +502,9 @@ impl MissionFrame {
             hint_cap: self.hint_cap.as_ref(),
         };
         let pressed = ui.draw_mission_panel(d, &self.panel, &view, battle, scale);
+        if let Some((wind, strength)) = &self.wind {
+            ui.draw_mission_wind(d, wind, *strength, scale);
+        }
         ui.draw_hints(d, &self.hints, &self.chips, self.alpha, scale);
         if let Some(bubble) = &self.bubble {
             ui.draw_hint_bubble(d, bubble, scale);
