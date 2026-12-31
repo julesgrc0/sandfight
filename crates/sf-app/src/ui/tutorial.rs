@@ -181,7 +181,7 @@ impl UiResources {
             self.draw_label(d, view.title, title, scale, colors.accent);
         }
         if let Some(status) = &panel.status {
-            self.draw_status(d, view, status, panel.short, scale);
+            self.draw_status(d, view, (status, panel), scale);
         }
         if let Some(rect) = &panel.stars {
             self.draw_stars(d, (rect.x + rect.w / 2, rect.y), view.stars, scale);
@@ -231,16 +231,11 @@ impl UiResources {
         &self,
         d: &mut impl RaylibDraw,
         view: &PanelView,
-        rect: &ViewRect,
-        short: bool,
+        (rect, panel): (&ViewRect, &MissionPanel),
         scale: i32,
     ) {
-        let text = if short { view.short } else { view.status };
-        let lead = if short && view.starred_short {
-            SHORT_STAR * scale
-        } else {
-            0
-        };
+        let (text, star) = panel.status_shown(view.status, view.short, view.starred_short);
+        let lead = if star { SHORT_STAR * scale } else { 0 };
         let width = self.text_width(text, scale).min(rect.w - lead);
         let room = ViewRect {
             x: rect.x + rect.w - width,

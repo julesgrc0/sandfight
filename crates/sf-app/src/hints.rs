@@ -357,6 +357,13 @@ fn touch_caps(tip: Tip) -> Vec<Cap> {
     with_dpad(sides, others)
 }
 
+pub fn hints_in_view(game: &Game, hints: Vec<Hint>) -> Vec<Hint> {
+    if game.charging() && game.selected_weapon().spec().aiming.charges() {
+        return Vec::new();
+    }
+    hints
+}
+
 pub fn told_hints(hints: Vec<Hint>, shown: Option<PadParts>) -> Vec<Hint> {
     let Some(shown) = shown else {
         return hints;

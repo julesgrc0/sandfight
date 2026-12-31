@@ -1,7 +1,7 @@
 use crate::bindings::Bindings;
 use crate::gamepad::PadBindings;
 use crate::hint_bulb::Hinting;
-use crate::hints::{Cap, Controls, Device, Hint, told_hints};
+use crate::hints::{Cap, Controls, Device, Hint, hints_in_view, told_hints};
 use crate::key_names::KeyNames;
 use crate::layout::{Insets, Rect, mission_scale, ui_scale};
 use crate::mission_framing::{
@@ -16,7 +16,8 @@ use crate::touch_view::beacon_parts;
 use crate::tutorial::subjects;
 use crate::widget_style::card_shadow;
 use sf_assets::Font;
-use sf_game::tutorial::{Course, Level, Tip};
+use sf_game::tutorial::{Course, Level, Subject, Tip};
+use sf_game::{Buttons, Phase, TickInput, WeaponKind};
 use sf_lang::tr;
 
 struct Told {
@@ -224,4 +225,35 @@ fn hints_keep_their_distance_from_the_edge() {
         close.len(),
         &close[..close.len().min(6)]
     );
+}
+
+#[test]
+fn the_hints_step_aside_while_a_shot_charges() {
+    let mut course = Course::new(Subject::Weapon(WeaponKind::Rocket), Level::Easy);
+    for _ in 0..1200 {
+        if course.game().phase() == Phase::Action {
+            break;
+        }
+        course.tick(TickInput::default());
+    }
+    let hint = Hint {
+        caps: Vec::new(),
+        label: "Maintenir puis lâcher",
+    };
+    let seen = |course: &Course| hints_in_view(course.game(), vec![hint.clone()]);
+    let play = |course: &mut Course, buttons: Buttons| {
+        course.tick(TickInput {
+            buttons,
+            commands: Vec::new(),
+        });
+    };
+    assert_eq!(seen(&course), std::slice::from_ref(&hint));
+    for _ in 0..20 {
+        play(&mut course, Buttons::FIRE);
+    }
+    assert!(course.game().charging());
+    assert_eq!(seen(&course), []);
+    play(&mut course, Buttons::empty());
+    assert!(!course.game().charging());
+    assert_eq!(seen(&course), std::slice::from_ref(&hint));
 }

@@ -3,7 +3,7 @@ use crate::aim_readout::{AimReadout, Readout};
 use crate::fine_aim::hide_unaimed_fine_aim;
 use crate::follow::{followed_projectile, is_loaded_attacker};
 use crate::hint_bulb::{HintBubble, Hinting, hint_cap, hint_toggled};
-use crate::hints::{Cap, Controls, Device, Hint, HintFade, told_hints, touch_parts};
+use crate::hints::{Cap, Controls, Device, Hint, HintFade, hints_in_view, told_hints, touch_parts};
 use crate::hud::HudLayout;
 use crate::input::Key;
 use crate::mission_framing::{
@@ -117,7 +117,7 @@ pub(super) struct MissionFrame {
     pub targets: Vec<IRect>,
     pub works: Vec<IRect>,
     hints: Vec<Hint>,
-    chips: Vec<HintChip>,
+    pub chips: Vec<HintChip>,
     alpha: f32,
     end: Option<(EndCard, EndContent)>,
     pub beacons: PadParts,
@@ -376,7 +376,7 @@ impl App {
             INSTANT_SECONDS
         };
         let (shown, alpha) = mission.fade.update(wanted, fade_dt);
-        let hints = shown.to_vec();
+        let hints = hints_in_view(course.game(), shown.to_vec());
         let measure = |line: &str| self.ui.text_width(line, scale);
         let text = self.ui.text_metrics(scale, &measure);
         let sizes = hint_sizes(&hints, scene.zone.w, scene.one_row, &text);
