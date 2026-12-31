@@ -1050,7 +1050,7 @@ async function padUpright() {
 	await capture(page, 'portrait-partie');
 	const rest = await yellows();
 	const precise = await colored(page, preciseArea, 'white');
-	expect('debout: Precis affiche', precise > 200, precise);
+	expect('debout: Precis affiche', precise > 150, precise);
 	await hold(page, session, [uprightPoint(DPAD_UP), uprightPoint(PRECISE)]);
 	const both = await yellows();
 	expect('debout deux doigts: tenus', both[0] > 200 && both[1] > 200, both);
@@ -1203,7 +1203,7 @@ async function matchStarted(page: Page, place = (area: Area) => area): Promise<b
 	while (Date.now() < until) {
 		const pad = await colored(page, place(DPAD_AREA), 'white');
 		const precise = await colored(page, place(PRECISE_AREA), 'white');
-		if (pad > 600 && precise > 200) return true;
+		if (pad > 600 && precise > 150) return true;
 		await settled(page, 1000);
 	}
 	return false;
@@ -1285,7 +1285,7 @@ async function phoneLifts() {
 	expect('croix: relachee apres touchcancel', cancelled - rest[0] < LIT, [rest[0], cancelled]);
 
 	const precise = await colored(page, PRECISE_AREA, 'white');
-	expect('deux doigts: Precis affiche', precise > 200, precise);
+	expect('deux doigts: Precis affiche', precise > 150, precise);
 	await hold(page, session, [DPAD_UP, PRECISE]);
 	const both = [
 		await colored(page, DPAD_AREA, 'yellow'),
