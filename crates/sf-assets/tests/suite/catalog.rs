@@ -573,7 +573,7 @@ const EXPECTED: [ExpectedSprite; 227] = [
     (
         SpriteId::BuildingTurretBarrel,
         "building_turret_barrel",
-        (8, 6),
+        (12, 6),
         1,
         false,
     ),

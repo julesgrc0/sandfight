@@ -296,6 +296,19 @@ fn reticle_corners(center: Point, half: f32) -> impl Iterator<Item = (Point, Poi
         })
 }
 
+fn aim_dashes(
+    pivot: Point,
+    tip: Point,
+    target: Point,
+    shift: f32,
+) -> impl Iterator<Item = (Point, Point)> {
+    let beyond = span(pivot, target) > span(pivot, tip);
+    beyond
+        .then(|| dashes(tip, target, shift))
+        .into_iter()
+        .flatten()
+}
+
 fn shot_progress(shot: Shot, alpha: f32) -> f32 {
     let flown = shot.flight.saturating_sub(shot.ticks) as f32 + alpha;
     (flown / shot.flight.max(1) as f32).clamp(0.0, 1.0)
@@ -725,14 +738,14 @@ fn draw_turret_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
         let target = cell_middle(aim.x, aim.y);
         let charge = charge_share(turret, alpha);
         let angle = barrel_angle(frame, turret);
-        let tip = barrel_line(turret, angle).1;
+        let (pivot, tip) = barrel_line(turret, angle);
         let shift = if frame.animations {
             (frame.game.tick() as f32 + alpha) * DASH_CELLS_PER_TICK
         } else {
             0.0
         };
         let tint = color(faded(theme().danger, laser_alpha(charge)));
-        for (from, to) in dashes(tip, target, shift) {
+        for (from, to) in aim_dashes(pivot, tip, target, shift) {
             canvas.line(from, to, DASH_THICKNESS, tint);
         }
         canvas.reticle(target, reticle_half(charge), color(theme().danger));
@@ -1002,6 +1015,20 @@ mod tests {
         assert_eq!(water_striker(&events, &[IVec2 { x: 1, y: 0 }]), Some(1));
         assert_eq!(water_striker(&events, &[IVec2 { x: 2, y: 0 }]), Some(2));
         assert_eq!(water_striker(&events[3..], &[IVec2 { x: 2, y: 0 }]), None);
+    }
+
+    #[test]
+    fn a_target_closer_than_the_muzzle_draws_no_backward_dash() {
+        let (pivot, tip) = ((10.0, 10.0), (21.0, 10.0));
+        for target in [(14.0, 10.0), (21.0, 10.0), (10.0, 10.0), (10.0, 18.0)] {
+            assert_eq!(aim_dashes(pivot, tip, target, 0.0).count(), 0, "{target:?}");
+        }
+        let far: Vec<_> = aim_dashes(pivot, tip, (60.0, 10.0), 0.0).collect();
+        assert!(!far.is_empty());
+        assert!(
+            far.iter()
+                .all(|(from, to)| from.0 >= tip.0 && to.0 > from.0)
+        );
     }
 
     #[test]
