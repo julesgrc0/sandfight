@@ -123,6 +123,7 @@ use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overl
 use crate::timestep::Timestep;
 use crate::touch::{PadControl, PadPart, pad_parts};
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons, draw_pad};
+use crate::tutorial::DefeatStreak;
 use crate::tutorial_layout::Entry;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
@@ -253,6 +254,7 @@ pub struct App {
     tutorial_scroll: PageScroll,
     tutorial_notice_row: i32,
     tutorial_target: Option<Entry>,
+    defeats: DefeatStreak,
     tutorial_focus: usize,
     lesson: Option<Box<lesson::LessonRun>>,
     stats: FrameStats,
@@ -394,6 +396,7 @@ impl App {
             tutorial_scroll: PageScroll::default(),
             tutorial_notice_row: 0,
             tutorial_target: None,
+            defeats: DefeatStreak::default(),
             tutorial_focus: 0,
             lesson: None,
             stats: FrameStats::new(),

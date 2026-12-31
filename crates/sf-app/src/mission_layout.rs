@@ -783,6 +783,7 @@ pub struct EndCard {
     pub portrait: Rect,
     pub name: Rect,
     pub note: Rect,
+    pub hint: Option<Rect>,
     pub primary: Rect,
     pub others: [Rect; 2],
 }
@@ -794,6 +795,9 @@ pub fn iconed_room(rect: &Rect, metrics: &MenuMetrics) -> i32 {
 
 impl EndCard {
     pub fn span_single_other(&mut self) {
+        if self.others[0].y == self.primary.y {
+            return;
+        }
         self.others[0] = Rect {
             x: self.primary.x,
             w: self.primary.w,
@@ -828,14 +832,33 @@ pub fn title_scale(double_width: i32, room: i32, scale: i32) -> i32 {
     }
 }
 
-pub fn end_card(area: &Rect, metrics: &MenuMetrics, note_lines: usize, starred: bool) -> EndCard {
+pub fn end_card(
+    area: &Rect,
+    metrics: &MenuMetrics,
+    note_lines: usize,
+    starred: bool,
+    hint_lines: usize,
+) -> EndCard {
     let scale = metrics.scale;
     let pad = metrics.pad() + 2;
     let gap = metrics.gap() + 1;
     let button = metrics.button();
     let width = CARD_WIDTH.min(area.w / scale - 2 * MARGIN);
+    let hinted = if hint_lines > 0 {
+        hint_lines as i32 * LINE + gap
+    } else {
+        0
+    };
+    let stacked = pad + CARD_TITLE + gap + CARD_PORTRAIT + gap + hinted + 2 * button + gap + pad;
+    let paired = hinted > 0 && stacked > area.h / scale;
+    let unstarred = if paired {
+        stacked - button - gap
+    } else {
+        stacked
+    };
+    let starred = starred && (hinted == 0 || unstarred + STAR_ROW + gap <= area.h / scale);
     let starry = if starred { STAR_ROW + gap } else { 0 };
-    let height = pad + CARD_TITLE + gap + starry + CARD_PORTRAIT + gap + 2 * button + gap + pad;
+    let height = unstarred + starry;
     let frame = Rect {
         x: area.x / scale + (area.w / scale - width) / 2,
         y: area.y / scale + ((area.h / scale - height) / 2).max(0),
@@ -861,7 +884,8 @@ pub fn end_card(area: &Rect, metrics: &MenuMetrics, note_lines: usize, starred: 
     } else {
         beside.h
     };
-    let primary = row(middle.y + middle.h + gap, button);
+    let below_middle = middle.y + middle.h + gap;
+    let primary = row(below_middle + hinted, button);
     let second = row(primary.y + primary.h + gap, button);
     let half = (second.w - gap) / 2;
     let other = |x: i32| Rect {
@@ -872,6 +896,19 @@ pub fn end_card(area: &Rect, metrics: &MenuMetrics, note_lines: usize, starred: 
     let name = Rect {
         h: CARD_PORTRAIT - note_height,
         ..beside
+    };
+    let (primary, others) = if paired {
+        let right = other(second.x + second.w - half);
+        let row = Rect {
+            y: primary.y,
+            ..right
+        };
+        (Rect { w: half, ..primary }, [row, row])
+    } else {
+        (
+            primary,
+            [other(second.x), other(second.x + second.w - half)],
+        )
     };
     EndCard {
         frame: frame.scaled(scale),
@@ -889,8 +926,9 @@ pub fn end_card(area: &Rect, metrics: &MenuMetrics, note_lines: usize, starred: 
             ..beside
         }
         .scaled(scale),
+        hint: (hinted > 0).then(|| row(below_middle, hinted - gap).scaled(scale)),
         primary: primary.scaled(scale),
-        others: [other(second.x), other(second.x + second.w - half)].map(|rect| rect.scaled(scale)),
+        others: others.map(|rect| rect.scaled(scale)),
     }
 }
 
@@ -1134,7 +1172,7 @@ mod tests {
                 coarse,
             };
             for lines in [1, 2] {
-                let card = end_card(&safe.area, &metrics, lines, true);
+                let card = end_card(&safe.area, &metrics, lines, true, 0);
                 assert!(within(&card.frame, &safe.area), "{safe:?} {card:?}");
                 let parts = [
                     card.title,
@@ -1167,7 +1205,7 @@ mod tests {
             w: 360,
             h: 800,
         };
-        let plain = end_card(&area, &metrics, 1, true);
+        let plain = end_card(&area, &metrics, 1, true, 0);
         let mut card = plain;
         card.share_others([100, 100]);
         assert_eq!(card.others, plain.others);

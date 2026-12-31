@@ -1,7 +1,7 @@
 use super::*;
 use crate::battle_view::{BattleView, category_icon};
 use crate::camera::Camera;
-use crate::hint_bulb::{HINT_TITLE, HintBubble};
+use crate::hint_bulb::{HINT_TITLE, HintBubble, hint_lines, most_hint_lines};
 use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
 use crate::mission_framing::TextMetrics;
@@ -493,10 +493,17 @@ impl UiResources {
     ) -> EndCard {
         let scale = metrics.scale;
         let starred = content.stars.is_some();
-        let mut card = end_card(area, metrics, 1, starred);
-        if self.text_width(&content.note, scale) > card.note.w {
-            card = end_card(area, metrics, 2, starred);
-        }
+        let mut card = end_card(area, metrics, 1, starred, 0);
+        let note_lines = if self.text_width(&content.note, scale) > card.note.w {
+            2
+        } else {
+            1
+        };
+        let hint_rows = content.hint.map_or(0, |hint| {
+            let measure = |line: &str| self.text_width(line, scale);
+            hint_lines(hint, card.title.w, most_hint_lines(area), &measure).len()
+        });
+        card = end_card(area, metrics, note_lines, starred, hint_rows);
         let margin = 2 * metrics.text_pad() * scale;
         match content.others[..] {
             [first, second] => card.share_others(
@@ -588,6 +595,19 @@ impl UiResources {
             scale,
             colors.text_dim,
         );
+        if let Some((rect, hint)) = card.hint.zip(content.hint) {
+            let rect = lifted(&rect);
+            let lines = {
+                let measure = |line: &str| self.text_width(line, scale);
+                let most = (rect.h / self.text_size(scale)).max(1) as usize;
+                hint_lines(hint, rect.w, most, &measure)
+            };
+            let row = rect.h / lines.len().max(1) as i32;
+            for (index, line) in lines.iter().enumerate() {
+                let y = rect.y + index as i32 * row;
+                self.draw_text(d, line, (rect.x, y), scale, colors.accent);
+            }
+        }
         let others = card.others.iter().zip(content.others.iter().copied());
         let metrics = self.metrics(scale);
         let iconed = |(rect, button): (&ViewRect, EndButton)| {

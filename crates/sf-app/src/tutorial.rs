@@ -316,6 +316,33 @@ pub struct EndContent {
     pub primary: EndButton,
     pub others: Vec<EndButton>,
     pub stars: Option<u8>,
+    pub hint: Option<&'static str>,
+}
+
+const DEFEATS_BEFORE_HINT: u32 = 2;
+
+#[derive(Debug, Default)]
+pub struct DefeatStreak {
+    level: Option<(Subject, Level)>,
+    count: u32,
+}
+
+impl DefeatStreak {
+    pub fn enter(&mut self, subject: Subject, level: Level) {
+        if self.level != Some((subject, level)) {
+            self.level = Some((subject, level));
+            self.count = 0;
+        }
+    }
+
+    pub fn judge(&mut self, subject: Subject, level: Level, won: bool) {
+        self.enter(subject, level);
+        self.count = if won { 0 } else { self.count.saturating_add(1) };
+    }
+
+    pub fn offers_hint(&self) -> bool {
+        self.count >= DEFEATS_BEFORE_HINT
+    }
 }
 
 const fn button(action: EndAction, label: &'static str, icon: Icon) -> EndButton {
@@ -353,6 +380,7 @@ pub fn lesson_end_content(done: usize, element: Material) -> EndContent {
             primary: button(EndAction::Next, tr("Leçon suivante"), Icon::ChevronRight),
             others: vec![translated(EXPERIMENT), translated(LESSON_LIST)],
             stars: None,
+            hint: None,
         }
     } else {
         EndContent {
@@ -363,6 +391,7 @@ pub fn lesson_end_content(done: usize, element: Material) -> EndContent {
             primary: translated(EXPERIMENT),
             others: vec![translated(SKIP), translated(LESSON_LIST)],
             stars: None,
+            hint: None,
         }
     }
 }
@@ -409,6 +438,7 @@ pub fn end_content(
         primary,
         others,
         stars: Some(stars),
+        hint: None,
     };
     let listed = vec![translated(REPLAY), translated(MISSION_LIST)];
     match outcome {
@@ -439,6 +469,7 @@ pub fn end_content(
             primary: button(EndAction::Replay, tr("Réessayer"), Icon::Refresh),
             others: vec![translated(MISSION_LIST)],
             stars: Some(0),
+            hint: None,
         },
     }
 }
@@ -446,6 +477,27 @@ pub fn end_content(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_level_offers_its_hint_from_the_second_defeat_in_a_row() {
+        let rocket = Subject::Weapon(sf_game::WeaponKind::Rocket);
+        let grenade = Subject::Weapon(sf_game::WeaponKind::Grenade);
+        let mut streak = DefeatStreak::default();
+        streak.judge(rocket, Level::Easy, false);
+        assert!(!streak.offers_hint());
+        streak.enter(rocket, Level::Easy);
+        streak.judge(rocket, Level::Easy, false);
+        assert!(streak.offers_hint());
+        streak.judge(rocket, Level::Easy, true);
+        streak.judge(rocket, Level::Easy, false);
+        assert!(!streak.offers_hint());
+        streak.enter(grenade, Level::Easy);
+        streak.enter(rocket, Level::Easy);
+        streak.judge(rocket, Level::Easy, false);
+        assert!(!streak.offers_hint());
+        streak.judge(rocket, Level::Medium, false);
+        assert!(!streak.offers_hint());
+    }
 
     #[test]
     fn lessons_are_counted_suggested_and_chained() {

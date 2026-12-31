@@ -124,6 +124,7 @@ fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {
 impl App {
     pub(super) fn start_mission(&mut self, subject: Subject, level: Level) {
         self.key_names = read_layout(&self.rl);
+        self.defeats.enter(subject, level);
         let course = Box::new(Course::new(subject, level));
         let actors = 1..course.game().units().len() as u8;
         let seats = std::iter::once(Seat::Human)
@@ -302,6 +303,8 @@ impl App {
         {
             mission.judged = true;
             let won = outcome == Outcome::Won;
+            self.defeats
+                .judge(course.mission().subject, course.level(), won);
             if let Some(audio) = &self.audio {
                 audio.play(if won { Sfx::Victory } else { Sfx::Defeat });
             }
@@ -383,6 +386,9 @@ impl App {
                 course.mission().par,
             );
             content.stars = Some(lit);
+            let hint = course.mission().hint;
+            content.hint =
+                (!content.won && self.defeats.offers_hint() && !hint.is_empty()).then(|| tr(hint));
             (
                 self.ui
                     .fitted_end_card(&scene.safe.area, &metrics, &content),

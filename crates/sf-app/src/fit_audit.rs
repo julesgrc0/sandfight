@@ -9,7 +9,9 @@ use crate::fit::fit_text;
 use crate::gamepad::PadBindings;
 use crate::general_settings::{GENERAL_OPTIONS, fitted_language_value, value_room};
 use crate::graphics::{PRESETS, options};
-use crate::hint_bulb::{HINT_TITLE, Hinting, hint_bubble, hint_cap_width, most_hint_lines};
+use crate::hint_bulb::{
+    HINT_TITLE, Hinting, hint_bubble, hint_cap_width, hint_lines, most_hint_lines,
+};
 use crate::hints::{Cap, Controls, Device, Hatch};
 use crate::hud::{hud_layout, weapon_card_line, weapon_card_text};
 use crate::key_names::KeyNames;
@@ -450,7 +452,7 @@ fn every_end_card_label_fits() {
                 w: screen.0,
                 h: screen.1,
             };
-            let card = end_card(&area, &metrics, 1, true);
+            let card = end_card(&area, &metrics, 1, true, 0);
             let plain = 2 * metrics.text_pad() * scale;
             for weapon in WeaponKind::ALL {
                 let name = Mission::of(Subject::Weapon(weapon), Level::Easy).title;
@@ -485,7 +487,7 @@ fn every_end_card_label_fits() {
                     2
                 };
                 let starred = content.stars.is_some();
-                let mut card = end_card(&area, &metrics, lines, starred);
+                let mut card = end_card(&area, &metrics, lines, starred, 0);
                 match content.others[..] {
                     [first, second] => card.share_others(
                         [first, second].map(|button| audit.width(button.label) + plain),
@@ -854,6 +856,68 @@ fn the_bulb_never_shortens_a_lesson_text() {
                     && audit.fits(tr(lesson.title), before.w, 1)
                 {
                     audit.check_lines(&what, tr(lesson.title), after.w, 1);
+                }
+            }
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn the_draft_hint_fits_the_lost_card_on_every_screen() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let metrics = MenuMetrics { scale, coarse };
+            for insets in NOTCHES {
+                let area = SafeScreen::new(screen, insets, scale).area;
+                for note_lines in [1, 2] {
+                    let width = end_card(&area, &metrics, note_lines, true, 0).title.w;
+                    let lines = {
+                        let measure = |text: &str| audit.width(text);
+                        hint_lines(DRAFT_HINT, width, most_hint_lines(&area), &measure)
+                    };
+                    let card = end_card(&area, &metrics, note_lines, true, lines.len());
+                    let what = format!("{screen:?} {insets:?} lost card");
+                    let squeezed = area.h > area.w && insets.left + insets.right > 0;
+                    if !squeezed && lines.join(" ") != DRAFT_HINT {
+                        audit.fail(format!("{what}: {lines:?}"));
+                    }
+                    let hint = card.hint.expect("hint");
+                    let parts = [
+                        card.title,
+                        card.portrait,
+                        card.name,
+                        card.note,
+                        card.primary,
+                        card.others[0],
+                    ];
+                    if card.primary.intersects(&card.others[0]) {
+                        audit.fail(format!("{what}: buttons overlap"));
+                    }
+                    for (label, button) in [
+                        (tr("Réessayer"), card.primary),
+                        (tr("Missions"), card.others[0]),
+                    ] {
+                        audit.check_lines(&what, label, button.w - 4 * scale, 1);
+                    }
+                    if !within(&card.frame, &area) || !within(&hint, &card.frame) {
+                        audit.fail(format!("{what}: leaves {:?} {area:?}", card.frame));
+                    }
+                    if parts
+                        .iter()
+                        .chain(card.stars.iter())
+                        .any(|part| part.intersects(&hint))
+                    {
+                        audit.fail(format!("{what}: overlapped {hint:?}"));
+                    }
+                    let below = |part: Rect| part.y + part.h <= hint.y;
+                    if !below(card.note) || card.primary.y < hint.y + hint.h {
+                        audit.fail(format!("{what}: misplaced {hint:?}"));
+                    }
                 }
             }
         }
