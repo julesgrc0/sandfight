@@ -9,7 +9,7 @@ Toutes les commandes se lancent depuis la racine du workspace.
 
 - emsdk doit se trouver dans `~/emsdk` ou dans le dossier indiqué par `EMSDK`.
 - `cargo xtask web --release` construit sandfight.js et sandfight.wasm dans `target/web-dist` et échoue si le gzip dépasse de plus de 1 % `web_gzip_bytes` (`docs/perf-budgets.json`).
-- Release : std recompilée en compact (`rust-src` requis), raylib en `-Oz`, sha2 compact ; changer les options C refait raylib (témoin `c-flags`), pas un cargo à la main.
+- Release : std recompilée en compact (`rust-src` requis), raylib en `-Oz`, sha2 compact ; changer les options C refait raylib (témoin `c-flags`), pas un cargo à la main ; `wasm_order.rs` range ensuite les fonctions.
 - Plantage : la release n'affiche aucun message de panique ; la page montre "Le jeu s'est arrêté" sur `WebAssembly.RuntimeError` (`web/src/lib/play/crash.ts`).
 - `cargo xtask site --release` copie ce dossier dans `web/static/game/` et construit le site.
 - `cargo xtask web --watch` sert la page de jeu (http://localhost:5173/play) et reconstruit le wasm à chaque modification de `crates/`.

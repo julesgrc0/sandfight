@@ -15,7 +15,7 @@ description: Voir Sand Fight sans fenêtre (filmer une arme, un véhicule, un é
 | le tutoriel, un niveau | `tutoriel` (la page), `lecon` (mission Roquette Facile et leçon Terre) |
 
 - Sans nom, toutes les scènes de vitrine sont filmées ; un nom inconnu liste les noms valides.
-- Autre niveau : ajouter son clic à `lecon` dans `web/scripts/game-scenes.ts` ; aucun nom ne le vise directement.
+- Un niveau : `niveau:<sujet>-<facile|moyen|difficile>` ou `niveau:lecon-<matière>` ; `--niveaux` les filme tous dans `<out>/niveaux/`.
 - Lire la planche : 4 colonnes, numéro d'image en haut à gauche ; la confier à un agent `explorateur` avec des questions précises.
 
 ## Régler
