@@ -2524,7 +2524,7 @@ Marcar el blanco central: el fuego cubre los tres
 Désigner la cible du milieu : une frappe couvre les trois
 Marcar el blanco central: un ataque cubre los tres
 
-Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile
+Désigner la cible et tirer à 70 degrés et 100 % : le missile se faufile
 Marcar y disparar a 70 grados, al 100%: el misil se cuela
 
 Désigner la cible, puis passer entre les deux murs
@@ -2533,11 +2533,11 @@ Marcar el blanco y pasar entre los dos muros
 Désigner la cible, puis tirer par-dessus le mur
 Marcar el blanco y disparar por encima del muro
 
-Désigner la cible, puis tirer à 70 degrés à 100 %
-Marcar el blanco y disparar a 70 grados al 100%
+Désigner la cible, puis tirer à 70 degrés et 100 %
+Marcar el blanco y disparar a 70 grados y 100%
 
-Désigner la cible, puis tirer à 85 degrés à 67 %
-Marcar el blanco y disparar a 85 grados al 67%
+Désigner la cible, puis tirer à 85 degrés et 67 %
+Marcar el blanco y disparar a 85 grados y 67%
 
 Désigner la salle du haut, puis au tour suivant le sol de la salle basse
 Marcar la sala alta y, al turno siguiente, el suelo de la baja
@@ -2737,8 +2737,8 @@ Lanzar sobre el muro sin herirse
 Lancer par-dessus le mur sur la cabane
 Lanzar sobre el muro a la cabaña
 
-Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser
-Lanzar a 10 grados al 67%, luego 10 abajo al 100%, y cruzar
+Lancer à 10 degrés et 67 %, puis 10 degrés vers le bas et 100 %, et traverser
+Lanzar a 10 grados y 67%, luego 10 abajo y 100%, y cruzar
 
 Le bon choix
 La buena elección
@@ -2944,7 +2944,7 @@ Poner la segunda mina más lejos y retroceder
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Poner el ventilador detrás, ir al borde y saltar a la derecha
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %
+Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
 Poner el ventilador detrás y disparar a 30 grados, al 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
@@ -3115,26 +3115,26 @@ Disparar sobre el acantilado desde el estanque
 Tirer une première roquette d'essai
 Disparar un primer cohete de prueba
 
-Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant
-Disparar a 10 grados al 100% y luego a 15 grados al 100%
+Tirer à 10 degrés et 100 %, puis à 15 degrés et 100 % au tour suivant
+Disparar a 10 grados y 100% y luego a 15 grados y 100%
 
 Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
 Disparar a 15 grados al primero y a 45 grados al más alto
 
-Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant
-Disparar a 15 grados al 100% cada vez y elegir el futuro ganador
+Tirer à 15 degrés et 100 % à chaque essai, puis choisir le futur gagnant
+Disparar a 15 grados y 100% cada vez y elegir el futuro ganador
 
-Tirer à 20 degrés à 75 %, puis choisir le futur qui touche
+Tirer à 20 degrés et 75 %, puis choisir le futur qui touche
 Disparar a 20 grados, al 75%, y quedarse con el futuro que acierta
 
-Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %
-Disparar a 25 grados al 100% y luego a 10 grados al 67%
+Tirer à 25 degrés et 100 %, puis à 10 degrés et 67 %
+Disparar a 25 grados y 100% y luego a 10 grados y 67%
 
-Tirer à 30 degrés à 75 % à chaque essai, puis choisir
+Tirer à 30 degrés et 75 % à chaque essai, puis choisir
 Disparar a 30 grados, al 75%, cada vez y elegir
 
-Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %
-Disparar a 40 grados, al 75%, y a 15 grados al 100%
+Tirer à 40 degrés et 75 %, puis à 15 degrés et 100 %
+Disparar a 40 grados, al 75%, y a 15 grados y 100%
 
 Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
 Disparar a 50 grados, soltar en vuelo, repetir a 60 grados y soltar
@@ -3271,8 +3271,8 @@ Apuntar a 15 grados y soltar al 100%
 Viser à 20 degrés et lâcher à 67 %
 Apuntar a 20 grados y soltar al 67%
 
-Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %
-Apuntar a 25 grados, al 67%, y luego a 10 grados al 100%
+Viser à 25 degrés et 67 %, puis à 10 degrés et 100 %
+Apuntar a 25 grados, al 67%, y luego a 10 grados y 100%
 
 Viser à 30 degrés, lâcher à 67 %, puis courir en face
 Apuntar a 30 grados, soltar al 67% y cruzar corriendo

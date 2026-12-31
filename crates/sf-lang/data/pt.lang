@@ -2524,7 +2524,7 @@ Marcar o alvo do meio: o fogo cobre os três
 Désigner la cible du milieu : une frappe couvre les trois
 Marcar o alvo do meio: um ataque cobre os três
 
-Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile
+Désigner la cible et tirer à 70 degrés et 100 % : le missile se faufile
 Marcar e atirar a 70 graus, em 100%: o míssil se esgueira
 
 Désigner la cible, puis passer entre les deux murs
@@ -2533,11 +2533,11 @@ Marcar o alvo e passar entre os dois muros
 Désigner la cible, puis tirer par-dessus le mur
 Marcar o alvo e atirar por cima do muro
 
-Désigner la cible, puis tirer à 70 degrés à 100 %
-Marcar o alvo e atirar a 70 graus em 100%
+Désigner la cible, puis tirer à 70 degrés et 100 %
+Marcar o alvo e atirar a 70 graus e 100%
 
-Désigner la cible, puis tirer à 85 degrés à 67 %
-Marcar o alvo e atirar a 85 graus em 67%
+Désigner la cible, puis tirer à 85 degrés et 67 %
+Marcar o alvo e atirar a 85 graus e 67%
 
 Désigner la salle du haut, puis au tour suivant le sol de la salle basse
 Marcar a sala alta e, no turno seguinte, o chão da baixa
@@ -2737,8 +2737,8 @@ Lançar por cima do muro sem se ferir
 Lancer par-dessus le mur sur la cabane
 Lançar por cima do muro na cabana
 
-Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser
-Lançar a 10 graus em 67%, depois 10 abaixo em 100%, e atravessar
+Lancer à 10 degrés et 67 %, puis 10 degrés vers le bas et 100 %, et traverser
+Lançar a 10 graus e 67%, depois 10 abaixo e 100%, e atravessar
 
 Le bon choix
 A boa escolha
@@ -2944,7 +2944,7 @@ Pôr a segunda mina mais longe e recuar
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Pôr o ventilador atrás, ir à borda e saltar à direita
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %
+Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
 Pôr o ventilador atrás e atirar a 30 graus, em 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
@@ -3115,26 +3115,26 @@ Atirar sobre a falésia a partir da bacia
 Tirer une première roquette d'essai
 Atirar um primeiro foguete de teste
 
-Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant
-Atirar a 10 graus em 100% e depois a 15 graus em 100%
+Tirer à 10 degrés et 100 %, puis à 15 degrés et 100 % au tour suivant
+Atirar a 10 graus e 100% e depois a 15 graus e 100%
 
 Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
 Atirar a 15 graus no primeiro e a 45 graus no mais alto
 
-Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant
-Atirar a 15 graus em 100% cada vez e escolher o futuro vencedor
+Tirer à 15 degrés et 100 % à chaque essai, puis choisir le futur gagnant
+Atirar a 15 graus e 100% cada vez e escolher o futuro vencedor
 
-Tirer à 20 degrés à 75 %, puis choisir le futur qui touche
+Tirer à 20 degrés et 75 %, puis choisir le futur qui touche
 Atirar a 20 graus, em 75%, e ficar com o futuro que acerta
 
-Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %
-Atirar a 25 graus em 100% e depois a 10 graus em 67%
+Tirer à 25 degrés et 100 %, puis à 10 degrés et 67 %
+Atirar a 25 graus e 100% e depois a 10 graus e 67%
 
-Tirer à 30 degrés à 75 % à chaque essai, puis choisir
+Tirer à 30 degrés et 75 % à chaque essai, puis choisir
 Atirar a 30 graus, em 75%, cada vez e escolher
 
-Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %
-Atirar a 40 graus, em 75%, depois a 15 graus em 100%
+Tirer à 40 degrés et 75 %, puis à 15 degrés et 100 %
+Atirar a 40 graus, em 75%, depois a 15 graus e 100%
 
 Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
 Atirar a 50 graus, soltar no ar, repetir a 60 graus e soltar
@@ -3271,8 +3271,8 @@ Mirar a 15 graus e soltar em 100%
 Viser à 20 degrés et lâcher à 67 %
 Mirar a 20 graus e soltar em 67%
 
-Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %
-Mirar a 25 graus, em 67%, depois a 10 graus em 100%
+Viser à 25 degrés et 67 %, puis à 10 degrés et 100 %
+Mirar a 25 graus, em 67%, depois a 10 graus e 100%
 
 Viser à 30 degrés, lâcher à 67 %, puis courir en face
 Mirar a 30 graus, soltar em 67% e correr para o outro lado

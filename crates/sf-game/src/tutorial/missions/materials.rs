@@ -55,7 +55,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::SandBomb),
             title: "Combler le fossé",
-            hint: "Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser",
+            hint: "Lancer à 10 degrés et 67 %, puis 10 degrés vers le bas et 100 %, et traverser",
             landmark: area(316, 130, 355, 145),
             steps: &[
                 step(
@@ -213,7 +213,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::LavaCocktail),
             title: "Deux cabanes",
-            hint: "Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %",
+            hint: "Viser à 25 degrés et 67 %, puis à 10 degrés et 100 %",
             landmark: area(326, 109, 414, 129),
             steps: &[step("Brûler les deux cabanes", Goal::Destroy, AIM_AND_FIRE)],
             ammo: 2,

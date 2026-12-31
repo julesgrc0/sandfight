@@ -2524,7 +2524,7 @@ Mark the middle target: the fire covers all three
 Désigner la cible du milieu : une frappe couvre les trois
 Mark the middle target: one strike covers all three
 
-Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile
+Désigner la cible et tirer à 70 degrés et 100 % : le missile se faufile
 Mark the target and fire at 70 degrees, at 100%: the missile slips through
 
 Désigner la cible, puis passer entre les deux murs
@@ -2533,11 +2533,11 @@ Mark the target, then fly between the two walls
 Désigner la cible, puis tirer par-dessus le mur
 Mark the target, then fire over the wall
 
-Désigner la cible, puis tirer à 70 degrés à 100 %
-Mark the target, then fire at 70 degrees at 100%
+Désigner la cible, puis tirer à 70 degrés et 100 %
+Mark the target, then fire at 70 degrees and 100%
 
-Désigner la cible, puis tirer à 85 degrés à 67 %
-Mark the target, then fire at 85 degrees at 67%
+Désigner la cible, puis tirer à 85 degrés et 67 %
+Mark the target, then fire at 85 degrees and 67%
 
 Désigner la salle du haut, puis au tour suivant le sol de la salle basse
 Mark the upper room, then next turn the floor of the lower room
@@ -2737,8 +2737,8 @@ Throw over the wall without getting hurt
 Lancer par-dessus le mur sur la cabane
 Throw over the wall onto the hut
 
-Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser
-Throw at 10 degrees at 67%, then 10 degrees down at 100%, and cross
+Lancer à 10 degrés et 67 %, puis 10 degrés vers le bas et 100 %, et traverser
+Throw at 10 degrees and 67%, then 10 degrees down and 100%, and cross
 
 Le bon choix
 The right choice
@@ -2944,7 +2944,7 @@ Lay the second mine further on, then back off
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Set the fan behind you, walk to the edge, then jump right
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %
+Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
 Set the fan behind you, then fire at 30 degrees, at 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
@@ -3115,26 +3115,26 @@ Fire over the cliff from the pool
 Tirer une première roquette d'essai
 Fire a first trial rocket
 
-Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant
-Fire at 10 degrees at 100%, then 15 degrees at 100% next turn
+Tirer à 10 degrés et 100 %, puis à 15 degrés et 100 % au tour suivant
+Fire at 10 degrees and 100%, then 15 degrees and 100% next turn
 
 Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
 Fire at 15 degrees at the first, then at 45 degrees at the highest
 
-Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant
+Tirer à 15 degrés et 100 % à chaque essai, puis choisir le futur gagnant
 Fire at 15 degrees, at 100%, each try, then pick the winning future
 
-Tirer à 20 degrés à 75 %, puis choisir le futur qui touche
+Tirer à 20 degrés et 75 %, puis choisir le futur qui touche
 Fire at 20 degrees, at 75%, then keep the future that hits
 
-Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %
-Fire at 25 degrees at 100%, then 10 degrees at 67%
+Tirer à 25 degrés et 100 %, puis à 10 degrés et 67 %
+Fire at 25 degrees and 100%, then 10 degrees and 67%
 
-Tirer à 30 degrés à 75 % à chaque essai, puis choisir
+Tirer à 30 degrés et 75 % à chaque essai, puis choisir
 Fire at 30 degrees, at 75%, on each try, then pick
 
-Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %
-Fire at 40 degrees, at 75%, then 15 degrees at 100%
+Tirer à 40 degrés et 75 %, puis à 15 degrés et 100 %
+Fire at 40 degrees, at 75%, then 15 degrees and 100%
 
 Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
 Fire at 50 degrees, let go mid-air, fire again at 60 degrees, let go
@@ -3271,8 +3271,8 @@ Aim at 15 degrees and release at 100%
 Viser à 20 degrés et lâcher à 67 %
 Aim at 20 degrees and release at 67%
 
-Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %
-Aim at 25 degrees, at 67%, then 10 degrees at 100%
+Viser à 25 degrés et 67 %, puis à 10 degrés et 100 %
+Aim at 25 degrees, at 67%, then 10 degrees and 100%
 
 Viser à 30 degrés, lâcher à 67 %, puis courir en face
 Aim at 30 degrees, release at 67%, then run across

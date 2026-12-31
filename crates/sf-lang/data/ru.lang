@@ -2524,8 +2524,8 @@ Désigner la cible du milieu : le feu couvre les trois
 Désigner la cible du milieu : une frappe couvre les trois
 Отметить среднюю цель: один удар накроет три
 
-Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile
-Отметить цель и стрелять под 70 градусов на 100%: ракета пролезет
+Désigner la cible et tirer à 70 degrés et 100 % : le missile se faufile
+Отметить цель и стрелять под 70 градусов и 100%: ракета пролезет
 
 Désigner la cible, puis passer entre les deux murs
 Отметить цель и пройти между двумя стенами
@@ -2533,11 +2533,11 @@ Désigner la cible, puis passer entre les deux murs
 Désigner la cible, puis tirer par-dessus le mur
 Отметить цель и стрелять поверх стены
 
-Désigner la cible, puis tirer à 70 degrés à 100 %
-Отметить цель, 70 градусов на 100%
+Désigner la cible, puis tirer à 70 degrés et 100 %
+Отметить цель, 70 градусов и 100%
 
-Désigner la cible, puis tirer à 85 degrés à 67 %
-Отметить цель, 85 градусов на 67%
+Désigner la cible, puis tirer à 85 degrés et 67 %
+Отметить цель, 85 градусов и 67%
 
 Désigner la salle du haut, puis au tour suivant le sol de la salle basse
 Отметить верхнюю комнату, затем пол нижней
@@ -2737,8 +2737,8 @@ Lancer par-dessus le mur sans se blesser
 Lancer par-dessus le mur sur la cabane
 Бросить через стену в хижину
 
-Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser
-Бросок 10 градусов на 67%, потом 10 вниз на 100%, и идти
+Lancer à 10 degrés et 67 %, puis 10 degrés vers le bas et 100 %, et traverser
+Бросок 10 градусов и 67%, потом 10 вниз и 100%, и идти
 
 Le bon choix
 Верный выбор
@@ -2944,8 +2944,8 @@ Poser la seconde mine plus loin, puis reculer
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Вентилятор позади, к краю и прыгнуть вправо
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %
-Вентилятор позади, выстрел 30 градусов на 67%
+Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
+Вентилятор позади, выстрел 30 градусов и 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
 Поставить теслу у кромки воды, чтобы достать цель
@@ -3115,26 +3115,26 @@ Tirer par-dessus la falaise depuis le bassin
 Tirer une première roquette d'essai
 Выпустить первую пробную ракету
 
-Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant
-10 градусов на 100%, затем 15 градусов на 100%
+Tirer à 10 degrés et 100 %, puis à 15 degrés et 100 % au tour suivant
+10 градусов и 100%, затем 15 градусов и 100%
 
 Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
 15 градусов по первой цели, 45 по самой высокой
 
-Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant
-Каждый раз 15 градусов на 100%, затем выбрать лучшее будущее
+Tirer à 15 degrés et 100 % à chaque essai, puis choisir le futur gagnant
+Каждый раз 15 градусов и 100%, затем выбрать лучшее будущее
 
-Tirer à 20 degrés à 75 %, puis choisir le futur qui touche
+Tirer à 20 degrés et 75 %, puis choisir le futur qui touche
 20 градусов, на 75%, затем выбрать будущее с попаданием
 
-Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %
-25 градусов на 100%, затем 10 градусов на 67%
+Tirer à 25 degrés et 100 %, puis à 10 degrés et 67 %
+25 градусов и 100%, затем 10 градусов и 67%
 
-Tirer à 30 degrés à 75 % à chaque essai, puis choisir
+Tirer à 30 degrés et 75 % à chaque essai, puis choisir
 30 градусов, на 75%, каждый раз, затем выбрать
 
-Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %
-40 градусов на 75%, затем 15 на 100%
+Tirer à 40 degrés et 75 %, puis à 15 degrés et 100 %
+40 градусов и 75%, затем 15 и 100%
 
 Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
 50 градусов, отцепиться в полёте, снова 60 и отцепиться
@@ -3271,8 +3271,8 @@ Viser à 15 degrés et lâcher à 100 %
 Viser à 20 degrés et lâcher à 67 %
 Угол 20 градусов, отпустить на 67%
 
-Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %
-Угол 25 градусов на 67%, затем 10 на 100%
+Viser à 25 degrés et 67 %, puis à 10 degrés et 100 %
+Угол 25 градусов и 67%, затем 10 и 100%
 
 Viser à 30 degrés, lâcher à 67 %, puis courir en face
 Угол 30 градусов, на 67%, затем бегом на ту сторону

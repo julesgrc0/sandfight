@@ -8,7 +8,7 @@ const GUIDED: &[Tip] = &[Tip::Point, Tip::Aim, Tip::Fire];
 const ROCKET: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Rocket),
     title: "Tir en cloche",
-    hint: "Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %",
+    hint: "Tirer à 25 degrés et 100 %, puis à 10 degrés et 67 %",
     steps: &[step(
         "Abattre la cible proche et celle de la colline",
         Goal::Destroy,
@@ -57,7 +57,7 @@ const SALVO: Mission = Mission {
 const HOMING: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::HomingMissile),
     title: "Tête chercheuse",
-    hint: "Désigner la cible, puis tirer à 70 degrés à 100 %",
+    hint: "Désigner la cible, puis tirer à 70 degrés et 100 %",
     steps: &[step(
         "Désigner la cible, puis tirer par-dessus le mur",
         Goal::Destroy,
@@ -105,7 +105,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Contre le vent",
-            hint: "Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant",
+            hint: "Tirer à 10 degrés et 100 %, puis à 15 degrés et 100 % au tour suivant",
             wind: 6,
             ammo: 3,
             others: &[target(370, 0, 20), target(420, 0, 20)],
@@ -217,7 +217,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
             },
             Mission {
                 title: "Averse dispersée",
-                hint: "Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %",
+                hint: "Tirer à 40 degrés et 75 %, puis à 15 degrés et 100 %",
                 steps: &[step(
                     "Abattre les trois, malgré le vent",
                     Goal::Destroy,
@@ -235,7 +235,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
         HOMING,
         Mission {
             title: "Entre deux murs",
-            hint: "Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile",
+            hint: "Désigner la cible et tirer à 70 degrés et 100 % : le missile se faufile",
             landmark: area(330, 52, 392, 130),
             others: &[target(420, 0, 30)],
             blocks: &[rock(330, 92, 340, 131), rock(380, 52, 392, 108)],
@@ -249,7 +249,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Plongée en grotte",
-            hint: "Désigner la cible, puis tirer à 85 degrés à 67 %",
+            hint: "Désigner la cible, puis tirer à 85 degrés et 67 %",
             ammo: 2,
             landmark: area(366, 110, 436, 166),
             others: &[target(420, 150, 30)],

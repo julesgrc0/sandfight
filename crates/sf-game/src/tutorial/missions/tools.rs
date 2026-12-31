@@ -113,7 +113,7 @@ const TELEPORTER: Mission = Mission {
 const TIME_PILL: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::TimePill),
     title: "Deux futurs",
-    hint: "Tirer à 20 degrés à 75 %, puis choisir le futur qui touche",
+    hint: "Tirer à 20 degrés et 75 %, puis choisir le futur qui touche",
     steps: &[
         step(
             "Avaler la pilule des deux essais",
@@ -357,7 +357,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
         TIME_PILL,
         Mission {
             title: "Le bon choix",
-            hint: "Tirer à 30 degrés à 75 % à chaque essai, puis choisir",
+            hint: "Tirer à 30 degrés et 75 % à chaque essai, puis choisir",
             landmark: area(330, 112, 370, 130),
             others: &[target(412, 0, 8)],
             relief: &[(322, 130), (340, 112), (352, 112), (370, 130)],
@@ -388,7 +388,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Dernière pilule",
-            hint: "Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant",
+            hint: "Tirer à 15 degrés et 100 % à chaque essai, puis choisir le futur gagnant",
             ammo: 1,
             wind: 5,
             others: &[target(400, 0, 25)],

@@ -377,7 +377,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     levels(
         Mission {
             title: "La soufflerie",
-            hint: "Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %",
+            hint: "Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %",
             landmark: area(272, 90, 436, 129),
             steps: &[step(
                 "Toucher la cible hors de portée grâce au souffle",
