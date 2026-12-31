@@ -633,10 +633,10 @@ fn assert_preview_is_built(mut game: Game) -> usize {
     game.drain_events();
     game.step(&held(Buttons::FIRE));
     let count = preview.len() as u32;
-    assert!(
-        game.drain_events()
-            .contains(&GameEvent::WallBuilt { cells: count })
-    );
+    assert!(game.drain_events().iter().any(|event| matches!(
+        event,
+        GameEvent::WallBuilt { cells, .. } if *cells == count
+    )));
     let bounds = before.bounds();
     let mut built: Vec<IVec2> = (bounds.min_y..=bounds.max_y)
         .flat_map(|y| (bounds.min_x..=bounds.max_x).map(move |x| IVec2 { x, y }))

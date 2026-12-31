@@ -1,6 +1,7 @@
 use crate::anim::ease_out_cubic;
 use crate::building_fx::Barrels;
 use crate::head_turn::HeadTurns;
+use crate::staging::Staging;
 use crate::vehicle_rest::{Rest, VehicleRests};
 use crate::vehicle_view::resting_target;
 use sf_core::IVec2;
@@ -298,6 +299,7 @@ pub enum Tone {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Floater<'a> {
+    pub struck: Option<Struck>,
     pub x: i32,
     pub y: f32,
     pub text: &'a str,
@@ -313,8 +315,8 @@ pub struct Discharge {
     age: f32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Struck {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
     Unit(u8),
     Vehicle(u8),
     Building(u8),
@@ -356,6 +358,7 @@ pub struct Effects {
     discharges: Vec<Discharge>,
     live_water: Vec<(Vec<IVec2>, f32)>,
     rests: VehicleRests,
+    staging: Staging,
     heads: HeadTurns,
 }
 
@@ -384,6 +387,7 @@ impl Effects {
             discharges: Vec::new(),
             live_water: Vec::new(),
             rests: VehicleRests::default(),
+            staging: Staging::default(),
             heads: HeadTurns::default(),
         }
     }
@@ -602,6 +606,7 @@ impl Effects {
             let fading =
                 ((progress - FLOATER_FADE_START) / (1.0 - FLOATER_FADE_START)).clamp(0.0, 1.0);
             Floater {
+                struck: announcement.damage.map(|damage| damage.target),
                 x: announcement.x,
                 y: announcement.y as f32 - FLOATER_RISE_CELLS * ease_out_cubic(progress),
                 text: &announcement.text,
@@ -729,6 +734,15 @@ impl Effects {
             *age += dt;
         }
         self.live_water.retain(|&(_, age)| age < LIVE_WATER_SECONDS);
+        self.staging.advance(dt);
+    }
+
+    pub fn staging(&self) -> &Staging {
+        &self.staging
+    }
+
+    pub fn staging_mut(&mut self) -> &mut Staging {
+        &mut self.staging
     }
 
     pub fn rings(&self) -> Vec<Ring> {

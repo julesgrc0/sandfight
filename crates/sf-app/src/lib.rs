@@ -109,6 +109,7 @@ pub mod sprite_atlas;
 pub mod sprites;
 pub mod stack_text;
 pub mod stage_camera;
+pub mod staging;
 pub mod stats;
 #[cfg(test)]
 mod suite;

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const siteDir = resolve(import.meta.dirname, '..');
@@ -20,6 +20,14 @@ function generatedAssetImports(): string[] {
 		pattern.test(readFileSync(path, 'utf8'))
 	);
 }
+
+function recoverFromInterruptedRun() {
+	if (!existsSync(hiddenDir)) return;
+	if (existsSync(generatedDir)) rmSync(hiddenDir, { recursive: true });
+	else renameSync(hiddenDir, generatedDir);
+}
+
+recoverFromInterruptedRun();
 
 const hidden = existsSync(generatedDir);
 let restored = !hidden;

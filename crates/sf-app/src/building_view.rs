@@ -1,13 +1,16 @@
 use crate::battle_view::{
-    BattleView, Placement, WorldFrame, draw_range_ring, hp_label_rect, outlined,
+    BattleView, Pending, Placement, Tag, WorldFrame, draw_range_ring, hp_label_rect,
 };
 use crate::building_fx::barrel_angle;
+use crate::effects::Struck;
 use crate::gfx::{color, draw_segment, faded};
 use crate::layout::Rect as ViewRect;
 use crate::sprites::building_sprite;
+use crate::staging::unfold_height;
 use crate::theme::theme;
 use crate::ui::UiResources;
 use raylib::prelude::*;
+use sf_assets::Rgba;
 use sf_core::{IRect, IVec2, hash32};
 use sf_game::{Building, BuildingKind, Facing};
 
@@ -62,7 +65,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         ui: &UiResources,
         frame: &WorldFrame,
-        labels: &mut Vec<ViewRect>,
+        pending: &mut Vec<Pending>,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let game = frame.game;
@@ -95,6 +98,10 @@ impl BattleView {
                 zoom,
                 mirrored: building.facing == Facing::Left,
             };
+            if let Some(progress) = frame.effects.staging().unfolding(building.id) {
+                self.draw_rising(d, id, &placement, unfold_height(progress));
+                continue;
+            }
             self.draw_sprite(d, id, &placement);
             if building.kind == BuildingKind::Turret {
                 let angle = barrel_angle(frame, building);
@@ -140,7 +147,7 @@ impl BattleView {
             let stocked = building.kind == BuildingKind::Interceptor;
             if stocked {
                 draw_range_ring(d, (building.center(), building.radius()), zoom, to_screen);
-                roof = draw_stock(d, building, (origin.0, top), width, zoom);
+                roof = stock_top(building, top, width, zoom);
             }
             let count = if building.kind.lifetime() > 0 {
                 u16::from(building.turns_left)
@@ -148,31 +155,54 @@ impl BattleView {
                 building.charges
             };
             let counter = (!stocked).then(|| (count.to_string(), theme().text));
-            for (text, tint) in
-                std::iter::once((building.hp.to_string(), self.team_color(player))).chain(counter)
-            {
+            let tag = |text: String, roof: i32, air: i32, tint: Rgba| {
                 let size = (ui.text_width(&text, scale), ui.text_size(scale));
-                let label = hp_label_rect((origin.0, roof), width, None, size, gap);
-                labels.push(outlined(label, scale));
-                self.draw_tag(d, ui, &text, (label.x, label.y), tint, scale);
-                roof = label.y;
-            }
+                let rect = hp_label_rect((origin.0, roof), width, None, size, air);
+                Tag { text, rect, tint }
+            };
+            let number = tag(building.hp.to_string(), roof, gap, self.team_color(player));
+            let above = counter.map(|(text, tint)| {
+                let air = gap.max(2 * scale);
+                tag(text, number.rect.y, air, tint)
+            });
+            pending.push(Pending {
+                target: Struck::Building(building.id),
+                number,
+                above,
+                marker: None,
+                stock: stocked.then_some(ViewRect {
+                    x: origin.0,
+                    y: roof,
+                    w: width,
+                    h: top - roof,
+                }),
+            });
         }
     }
 }
 
-fn draw_stock(
+fn stock_slot(building: &Building, width: i32, zoom: f32) -> (i32, i32, i32) {
+    let slots = i32::from(building.kind.max_charges()).max(1);
+    let gap = (STOCK_GAP_CELLS * zoom).round().max(1.0) as i32;
+    let slot = ((width - gap * (slots - 1)) / slots).max(2);
+    (slots, gap, slot)
+}
+
+fn stock_top(building: &Building, top: i32, width: i32, zoom: f32) -> i32 {
+    let (_, gap, slot) = stock_slot(building, width, zoom);
+    top - (2 * slot).max(4) - gap
+}
+
+pub(crate) fn draw_stock(
     d: &mut impl RaylibDraw,
     building: &Building,
     (left, top): (i32, i32),
     width: i32,
     zoom: f32,
-) -> i32 {
-    let slots = i32::from(building.kind.max_charges()).max(1);
-    let gap = (STOCK_GAP_CELLS * zoom).round().max(1.0) as i32;
-    let slot = ((width - gap * (slots - 1)) / slots).max(2);
+) {
+    let (slots, gap, slot) = stock_slot(building, width, zoom);
     let tall = (2 * slot).max(4);
-    let y = top - tall - gap;
+    let y = stock_top(building, top, width, zoom);
     for index in 0..slots {
         let x = left + index * (slot + gap);
         let tint = if index < i32::from(building.charges) {
@@ -183,7 +213,6 @@ fn draw_stock(
         d.draw_rectangle(x, y + slot / 2, slot, tall - slot / 2, color(tint));
         d.draw_rectangle(x + slot / 4, y, (slot / 2).max(1), slot / 2, color(tint));
     }
-    y
 }
 
 #[cfg(test)]

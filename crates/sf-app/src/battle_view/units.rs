@@ -1,4 +1,5 @@
 use super::*;
+use crate::staging::split_slide;
 
 pub fn burn_tint(burning: bool) -> Color {
     if burning {
@@ -64,6 +65,26 @@ fn is_vehicle_sprite(id: SpriteId) -> bool {
 impl BattleView {
     pub(crate) fn draw_sprite(&self, d: &mut impl RaylibDraw, id: SpriteId, placement: &Placement) {
         self.draw_tinted(d, id, placement, Color::WHITE);
+    }
+
+    pub(crate) fn draw_rising(
+        &self,
+        d: &mut impl RaylibDraw,
+        id: SpriteId,
+        placement: &Placement,
+        share: f32,
+    ) {
+        let frames = self.frames(id, placement.team);
+        let sprite = &frames[placement.frame % frames.len()];
+        let zoom = placement.zoom / id.density() as f32;
+        let (width, height) = (sprite.width() as f32 * zoom, sprite.height() as f32 * zoom);
+        let target = Rectangle::new(
+            placement.at.0 as f32,
+            placement.at.1 as f32 + height * (1.0 - share),
+            width,
+            height * share,
+        );
+        sprite.draw(d, target, placement.mirrored, Color::WHITE);
     }
 
     pub(super) fn draw_turned(
@@ -222,7 +243,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         ui: &UiResources,
         frame: &WorldFrame,
-        rows: &mut Vec<(i32, crate::liquids::Liquid)>,
+        (rows, labels): (&mut Vec<(i32, crate::liquids::Liquid)>, &mut Vec<ViewRect>),
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let game = frame.game;
@@ -269,8 +290,29 @@ impl BattleView {
             match walker.kind {
                 WalkerKind::Sheep => self.draw_sprite(d, id, &placement),
                 WalkerKind::Clone => {
+                    let newest = game.walkers().iter().rposition(|other| {
+                        other.kind == WalkerKind::Clone && other.owner == walker.owner
+                    }) == Some(index);
+                    let splitting = frame
+                        .effects
+                        .staging()
+                        .splitting(walker.owner)
+                        .filter(|_| newest)
+                        .zip(game.units().get(usize::from(walker.owner)));
+                    let mut placement = placement;
+                    let mut tint = CLONE_TINT;
+                    if let Some((progress, caster)) = splitting {
+                        let (share, alpha) = split_slide(progress);
+                        let rect = caster.rect();
+                        let caster_x = (rect.min_x + rect.max_x + 1) / 2;
+                        let from = to_screen((caster_x - width / 2, rect.max_y + 1 - height));
+                        let slid =
+                            |from: i32, to: i32| from + ((to - from) as f32 * share).round() as i32;
+                        placement.at = (slid(from.0, origin.0), slid(from.1, origin.1));
+                        tint = faded(tint, alpha);
+                    }
                     let look = UnitLook {
-                        tint: color(CLONE_TINT),
+                        tint: color(tint),
                         veil: &[],
                     };
                     self.draw_unit(d, id, body.player, &placement, &look);
@@ -286,11 +328,19 @@ impl BattleView {
                     - ui.text_width(label, label_scale) / 2,
                 origin.1 - 2 * (ui.text_size(label_scale) + gap),
             );
+            let size = (ui.text_width(label, label_scale), ui.text_size(label_scale));
+            let wanted = ViewRect {
+                x: position.0,
+                y: position.1,
+                w: size.0,
+                h: size.1,
+            };
+            let placed = place_text(labels, wanted, label_scale);
             draw_outlined(
                 d,
                 ui,
                 label,
-                position,
+                (placed.x, placed.y),
                 OutlineStyle {
                     scale: label_scale,
                     gap: label_scale,

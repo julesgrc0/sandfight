@@ -10,7 +10,7 @@ use crate::theme::theme;
 use raylib::prelude::*;
 use sf_assets::palette_color;
 use sf_core::{IRect, hash32};
-use sf_game::tuning::{INTERCEPT_TICKS, TESLA_INTERVAL_TICKS, TICKS_PER_SECOND};
+use sf_game::tuning::{INTERCEPT_TICKS, TESLA_INTERVAL_TICKS, TESLA_RADIUS, TICKS_PER_SECOND};
 use sf_game::{Building, BuildingKind, Facing, Game, Hunt, Prey, Shot};
 use sf_sim::World;
 use std::f32::consts::{PI, TAU};
@@ -24,6 +24,8 @@ const DASH_PERIOD: f32 = 2.0 * DASH_CELLS;
 const DASH_CELLS_PER_TICK: f32 = 0.25;
 const DASH_THICKNESS: f32 = 0.6;
 const LASER_ALPHA: (f32, f32) = (0.25, 0.8);
+const REACH_ALPHA: (f32, f32) = (0.2, 0.6);
+const ELECTRIC_BLUE: char = 'v';
 const RETICLE_HALF: (f32, f32) = (13.0, 7.0);
 const HUNT_RETICLE_HALF: f32 = 5.0;
 const RETICLE_ARM: f32 = 3.0;
@@ -221,6 +223,22 @@ fn dashes(from: Point, to: Point, shift: f32) -> impl Iterator<Item = (Point, Po
 
 fn laser_alpha(charge: f32) -> f32 {
     LASER_ALPHA.0 + (LASER_ALPHA.1 - LASER_ALPHA.0) * charge
+}
+
+fn reach_alpha(charge: f32) -> f32 {
+    REACH_ALPHA.0 + (REACH_ALPHA.1 - REACH_ALPHA.0) * charge
+}
+
+fn dashed_circle(center: Point, radius: f32) -> impl Iterator<Item = (Point, Point)> {
+    let count = (TAU * radius / DASH_PERIOD).floor().max(1.0) as u32;
+    let at = move |turn: f32| {
+        let (sin, cos) = (TAU * turn).sin_cos();
+        (center.0 + radius * cos, center.1 + radius * sin)
+    };
+    (0..count).map(move |index| {
+        let start = index as f32 / count as f32;
+        (at(start), at(start + 0.5 / count as f32))
+    })
 }
 
 fn reticle_half(charge: f32) -> f32 {
@@ -722,8 +740,17 @@ fn draw_tesla_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
         let to = (ball.0 + radius * angle.cos(), ball.1 + radius * angle.sin());
         canvas.arc(&crackle(ball, to, draw), ARC_HALO, ARC_CORE);
     }
-    let tip = charge_tip(ball, cell_middle(aim.x, aim.y), charge);
+    let target = cell_middle(aim.x, aim.y);
+    let tip = charge_tip(ball, target, charge);
     canvas.arc(&arc_points(ball, tip, seed), ARC_CORE, ARC_CORE / 2.0);
+    let Some(blue) = palette_color(ELECTRIC_BLUE) else {
+        return;
+    };
+    canvas.reticle(target, reticle_half(charge), color(blue));
+    let tint = color(faded(blue, reach_alpha(charge)));
+    for (from, to) in dashed_circle(ball, TESLA_RADIUS as f32) {
+        canvas.line(from, to, DASH_THICKNESS, tint);
+    }
 }
 
 fn draw_discharge<D: RaylibDraw, F: Fn(Point) -> Vector2>(
@@ -938,6 +965,21 @@ mod tests {
         assert_eq!(start, (muzzle, muzzle));
         let end = bullet_segment(muzzle, prey, shot_progress(shot(1), 1.0));
         assert_eq!(end, ((35.0, 0.0), prey));
+    }
+
+    #[test]
+    fn the_reach_of_a_charging_tower_shows_stronger_as_it_charges() {
+        assert_eq!(reach_alpha(0.0), 0.2);
+        assert!((reach_alpha(0.5) - 0.4).abs() < 1e-5);
+        assert!((reach_alpha(1.0) - 0.6).abs() < 1e-5);
+        let dashes: Vec<_> = dashed_circle((10.0, 20.0), 45.0).collect();
+        assert_eq!(dashes.len(), 47);
+        for (from, to) in dashes {
+            for point in [from, to] {
+                assert!((span((10.0, 20.0), point) - 45.0).abs() < 1e-3);
+            }
+            assert!(span(from, to) > 2.0 && span(from, to) < DASH_CELLS + 0.2);
+        }
     }
 
     #[test]

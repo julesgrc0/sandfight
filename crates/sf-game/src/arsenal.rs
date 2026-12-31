@@ -1,4 +1,5 @@
 use crate::building::Building;
+use crate::event::GameEvent;
 use crate::game::{Game, Phase, aim_direction};
 use crate::path::line_walk;
 use crate::projectile::{GirderLean, Surroundings};
@@ -287,13 +288,23 @@ pub(crate) fn unfolding_cells(game: &Game, girder: &UnfoldingGirder) -> Vec<IVec
         .collect()
 }
 
-pub(crate) fn girder_rock_cells(world: &World, lean: GirderLean, center: IVec2) -> u32 {
+pub(crate) fn girder_rock_cells(world: &World, lean: GirderLean, center: IVec2) -> Vec<IVec2> {
     girder_bar(lean, center)
         .into_iter()
         .filter(|cell| {
             world.in_bounds(cell.x, cell.y) && world.material(cell.x, cell.y) == Material::Rock
         })
-        .count() as u32
+        .collect()
+}
+
+pub(crate) fn wall_built(cells: &[IVec2]) -> GameEvent {
+    let columns = cells.iter().map(|cell| cell.x);
+    GameEvent::WallBuilt {
+        cells: cells.len() as u32,
+        left: columns.clone().min().unwrap_or(0),
+        right: columns.max().unwrap_or(0),
+        bottom: cells.iter().map(|cell| cell.y).max().unwrap_or(0),
+    }
 }
 
 pub(crate) fn girder_lean(builder: &Unit) -> GirderLean {
