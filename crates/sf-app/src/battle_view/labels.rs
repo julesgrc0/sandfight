@@ -1,4 +1,5 @@
 use super::*;
+use crate::building_view::draw_stock;
 
 pub(super) struct OutlineStyle {
     pub(super) scale: i32,
@@ -69,20 +70,86 @@ pub(crate) fn outlined(rect: ViewRect, by: i32) -> ViewRect {
     }
 }
 
-pub(crate) fn stack_labels(labels: &mut [(u8, ViewRect)], active: Option<u8>) {
+fn crowds(placed: &ViewRect, rect: &ViewRect) -> bool {
+    let level = rect.y < placed.y + placed.h && placed.y < rect.y + rect.h;
+    let apart = (rect.x - (placed.x + placed.w)).max(placed.x - (rect.x + rect.w));
+    level && apart < rect.h / 2
+}
+
+pub(crate) fn place_block(placed: &mut Vec<ViewRect>, block: &[ViewRect]) -> i32 {
+    let mut lift = 0;
+    while let Some(up) = block.iter().find_map(|rect| {
+        let rect = rect.shifted(0, -lift);
+        let blocker = placed.iter().find(|other| crowds(other, &rect))?;
+        Some(rect.y - (blocker.y - rect.h - 1))
+    }) {
+        lift += up;
+    }
+    placed.extend(block.iter().map(|rect| rect.shifted(0, -lift)));
+    lift
+}
+
+pub(crate) fn place_text(placed: &mut Vec<ViewRect>, text: ViewRect, border: i32) -> ViewRect {
+    let lift = place_block(placed, &[outlined(text, border)]);
+    text.shifted(0, -lift)
+}
+
+pub(crate) fn marker_zone(center_x: i32, bottom_y: i32, zoom: f32) -> ViewRect {
+    let [_, right, left] = marker_points(center_x, bottom_y, zoom, MARKER_BOB_SECONDS / 2.0);
+    ViewRect {
+        x: left.0,
+        y: right.1,
+        w: right.0 - left.0,
+        h: bottom_y - right.1,
+    }
+}
+
+pub(crate) struct Tag {
+    pub(crate) text: String,
+    pub(crate) rect: ViewRect,
+    pub(crate) tint: Rgba,
+}
+
+pub(crate) struct Pending {
+    pub(crate) target: Struck,
+    pub(crate) number: Tag,
+    pub(crate) above: Option<Tag>,
+    pub(crate) marker: Option<i32>,
+    pub(crate) stock: Option<ViewRect>,
+}
+
+impl Pending {
+    fn block(&self, zoom: f32, border: i32) -> Vec<ViewRect> {
+        let gap = zoom.round() as i32;
+        let number = outlined(self.number.rect, border);
+        let above = self.above.as_ref().map(|tag| outlined(tag.rect, border));
+        let marker = self
+            .marker
+            .map(|center| marker_zone(center, self.number.rect.y - gap, zoom));
+        [Some(number), above, marker, self.stock]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+}
+
+pub(crate) fn stack_labels(
+    labels: &mut [(u8, ViewRect, Option<ViewRect>)],
+    active: Option<u8>,
+    placed: &mut Vec<ViewRect>,
+) {
     let mut order: Vec<usize> = (0..labels.len()).collect();
     sf_core::sort_by_rank(&mut order, |&index| {
         let id = labels[index].0;
         [i64::from(active != Some(id)), i64::from(id), 0, 0]
     });
-    let mut placed: Vec<ViewRect> = Vec::with_capacity(labels.len());
     for index in order {
-        let mut rect = labels[index].1;
-        while placed.iter().any(|other| other.intersects(&rect)) {
-            rect.y -= rect.h + 1;
-        }
-        placed.push(rect);
-        labels[index].1 = rect;
+        let (_, rect, marker) = labels[index];
+        let lift = match marker {
+            Some(marker) => place_block(placed, &[rect, marker]),
+            None => place_block(placed, &[rect]),
+        };
+        labels[index].1 = rect.shifted(0, -lift);
     }
 }
 
@@ -93,6 +160,56 @@ pub(crate) fn floater_top(wanted: i32, height: i32, label: Option<(ViewRect, i32
 }
 
 impl BattleView {
+    pub(super) fn draw_marker(
+        &self,
+        d: &mut impl RaylibDraw,
+        (center_x, bottom_y): (i32, i32),
+        (zoom, seconds): (f32, f32),
+        tint: Rgba,
+    ) {
+        let [tip, right, left] = marker_points(center_x, bottom_y, zoom, seconds);
+        d.draw_triangle(
+            Vector2::new(tip.0 as f32, tip.1 as f32),
+            Vector2::new(right.0 as f32, right.1 as f32),
+            Vector2::new(left.0 as f32, left.1 as f32),
+            color(tint),
+        );
+    }
+
+    pub(super) fn draw_pending(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &WorldFrame,
+        pending: &mut Vec<Pending>,
+        (labels, anchors): (&mut Vec<ViewRect>, &mut Anchors),
+    ) {
+        let zoom = frame.camera.zoom;
+        let gap = zoom.round() as i32;
+        let scale = world_text_scale(frame.scale);
+        for item in pending.drain(..) {
+            let lift = place_block(labels, &item.block(zoom, scale));
+            if let (Some(stock), Struck::Building(id)) = (item.stock, item.target)
+                && let Some(building) = frame.game.buildings().iter().find(|other| other.id == id)
+            {
+                let at = (stock.x, stock.y + stock.h - lift);
+                draw_stock(d, building, at, stock.w, zoom);
+            }
+            let number = item.number.rect.shifted(0, -lift);
+            anchors.push((item.target, number, lift));
+            let tint = item.number.tint;
+            self.draw_tag(d, ui, &item.number.text, (number.x, number.y), tint, scale);
+            if let Some(center_x) = item.marker {
+                let at = (center_x, number.y - gap);
+                self.draw_marker(d, at, (zoom, frame.seconds), tint);
+            }
+            if let Some(above) = item.above {
+                let rect = above.rect.shifted(0, -lift);
+                self.draw_tag(d, ui, &above.text, (rect.x, rect.y), above.tint, scale);
+            }
+        }
+    }
+
     pub(crate) fn draw_tag(
         &self,
         d: &mut impl RaylibDraw,
@@ -125,10 +242,10 @@ mod tests {
 
     #[test]
     fn eight_labels_at_the_same_spot_never_overlap() {
-        let mut labels: Vec<(u8, ViewRect)> = (0..8).map(|id| (id, label(50))).collect();
-        stack_labels(&mut labels, Some(5));
-        for (index, (_, rect)) in labels.iter().enumerate() {
-            for (_, other) in &labels[index + 1..] {
+        let mut labels: Vec<_> = (0..8).map(|id| (id, label(50), None)).collect();
+        stack_labels(&mut labels, Some(5), &mut Vec::new());
+        for (index, (_, rect, _)) in labels.iter().enumerate() {
+            for (_, other, _) in &labels[index + 1..] {
                 assert!(!rect.intersects(other), "{rect:?} {other:?}");
             }
         }
@@ -136,6 +253,145 @@ mod tests {
         assert_eq!(labels[0].1.y, 100 - 14);
         assert_eq!(labels[1].1.y, 100 - 28);
         assert_eq!(labels[7].1.y, 100 - 7 * 14);
+    }
+
+    #[test]
+    fn a_crowded_number_settles_right_above_what_blocks_it() {
+        let mut placed = vec![label(0)];
+        let low = ViewRect { y: 108, ..label(0) };
+        assert_eq!(place_text(&mut placed, low, 0).y, 100 - 14);
+    }
+
+    #[test]
+    fn numbers_on_one_line_keep_half_a_line_apart() {
+        let mut placed = vec![label(0)];
+        assert_eq!(place_text(&mut placed, label(29), 0).y, 100 - 14);
+        assert_eq!(place_text(&mut placed, label(-30), 0), label(-30));
+    }
+
+    const ZOOM: f32 = 4.0;
+
+    fn number(x: i32, width: i32, y: i32) -> Tag {
+        Tag {
+            text: String::new(),
+            rect: ViewRect {
+                x: x - width / 2,
+                y,
+                w: width,
+                h: 16,
+            },
+            tint: theme().text,
+        }
+    }
+
+    fn turret(x: i32) -> Pending {
+        Pending {
+            target: Struck::Building(0),
+            number: number(x, 24, 300),
+            above: Some(number(x, 12, 280)),
+            marker: None,
+            stock: None,
+        }
+    }
+
+    fn soldier(x: i32) -> (u8, ViewRect, Option<ViewRect>) {
+        let rect = number(x, 36, 300).rect;
+        (0, outlined(rect, 2), None)
+    }
+
+    fn assert_readable(placed: &[ViewRect]) {
+        for (index, rect) in placed.iter().enumerate() {
+            for other in &placed[index + 1..] {
+                assert!(!crowds(rect, other), "{rect:?} {other:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_soldier_keeps_its_place_and_the_turret_beside_it_climbs() {
+        let mut units = [soldier(200)];
+        let mut placed = Vec::new();
+        stack_labels(&mut units, None, &mut placed);
+        assert_eq!(units[0].1, soldier(200).1);
+        let turret = turret(230);
+        let lift = place_block(&mut placed, &turret.block(ZOOM, 2));
+        assert_eq!(lift, outlined(turret.number.rect, 2).h + 1);
+        assert_eq!(placed[0], soldier(200).1);
+        assert_eq!(placed[1].y, placed[0].y - placed[1].h - 1);
+        assert!(placed[2].y + placed[2].h <= placed[1].y);
+        assert_readable(&placed[..2]);
+    }
+
+    #[test]
+    fn no_number_covers_the_marker_of_the_active_soldier() {
+        let (id, rect, _) = soldier(200);
+        let marker = marker_zone(200, rect.y - 4, ZOOM);
+        let mut units = [(id, rect, Some(marker))];
+        let mut placed = Vec::new();
+        stack_labels(&mut units, Some(id), &mut placed);
+        assert_eq!(units[0].1, rect);
+        place_block(&mut placed, &turret(200).block(ZOOM, 2));
+        assert_eq!(placed[1], marker);
+        for other in &placed[2..] {
+            assert!(!other.intersects(&marker), "{other:?} {marker:?}");
+        }
+    }
+
+    #[test]
+    fn a_driven_vehicle_climbs_until_its_marker_is_free_too() {
+        let mut placed = vec![outlined(number(200, 36, 270).rect, 2)];
+        let vehicle = Pending {
+            target: Struck::Vehicle(0),
+            number: number(200, 36, 300),
+            above: None,
+            marker: Some(200),
+            stock: None,
+        };
+        place_block(&mut placed, &vehicle.block(ZOOM, 2));
+        assert_readable(&placed[..2]);
+        assert!(!placed[2].intersects(&placed[0]));
+    }
+
+    #[test]
+    fn neighbouring_turrets_keep_their_numbers_apart() {
+        let mut placed = Vec::new();
+        for x in [200, 220] {
+            place_block(&mut placed, &turret(x).block(ZOOM, 2));
+        }
+        assert_eq!(placed.len(), 4);
+        assert_readable(&placed);
+    }
+
+    #[test]
+    fn every_kind_of_number_at_one_spot_stays_readable() {
+        for scale in [1, 2, 3] {
+            let tag = |width: i32, y: i32| Tag {
+                text: String::new(),
+                rect: ViewRect {
+                    x: 200 - width * scale / 2,
+                    y,
+                    w: width * scale,
+                    h: 11 * scale,
+                },
+                tint: theme().text,
+            };
+            let mut units = [(0, outlined(tag(18, 300).rect, scale), None)];
+            let mut placed = Vec::new();
+            stack_labels(&mut units, Some(0), &mut placed);
+            place_text(&mut placed, tag(6, 300).rect, scale);
+            for target in [Struck::Vehicle(0), Struck::Building(0)] {
+                let pending = Pending {
+                    target,
+                    number: tag(12, 300),
+                    above: Some(tag(6, 300 - 14 * scale)),
+                    marker: None,
+                    stock: None,
+                };
+                place_block(&mut placed, &pending.block(ZOOM, scale));
+            }
+            assert_eq!(placed.len(), 6);
+            assert_readable(&placed);
+        }
     }
 
     #[test]
@@ -147,9 +403,9 @@ mod tests {
 
     #[test]
     fn labels_apart_keep_their_place() {
-        let mut labels = [(1, label(0)), (0, label(40))];
-        stack_labels(&mut labels, None);
-        assert_eq!(labels, [(1, label(0)), (0, label(40))]);
+        let mut labels = [(1, label(0), None), (0, label(40), None)];
+        stack_labels(&mut labels, None, &mut Vec::new());
+        assert_eq!(labels, [(1, label(0), None), (0, label(40), None)]);
     }
 
     #[test]

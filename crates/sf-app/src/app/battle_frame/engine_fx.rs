@@ -36,7 +36,16 @@ pub(super) fn after_tick(
         let Some(before) = motion.previous_vehicle(vehicle.id) else {
             continue;
         };
-        if before.motion == VehicleMotion::Parachute && vehicle.motion == VehicleMotion::Grounded {
+        let dropped =
+            before.motion == VehicleMotion::Parachute && vehicle.motion != VehicleMotion::Parachute;
+        let mode = RippleMode {
+            animated: graphics.animations,
+            level,
+        };
+        let splashed = dropped
+            && vehicle.kind == VehicleKind::Submarine
+            && splash_down(particles, ripples, game.world(), vehicle, mode);
+        if dropped && !splashed && vehicle.motion == VehicleMotion::Grounded {
             touch_down(particles, game.world(), vehicle, level);
             if graphics.animations {
                 effects.staging_mut().cue(Cue::Spring {
@@ -96,6 +105,38 @@ fn touch_down(particles: &mut Particles, world: &World, vehicle: &Vehicle, level
         };
         fling(particles, (column as f32, floor), half, &tints, skid, level);
     }
+}
+
+fn splash_down(
+    particles: &mut Particles,
+    ripples: &mut Ripples,
+    world: &World,
+    vehicle: &Vehicle,
+    mode: RippleMode,
+) -> bool {
+    let rect = vehicle.rect();
+    let columns = rect.min_x..=rect.max_x;
+    let Some(surface) = (rect.min_y..=rect.max_y + 1).find(|&row| {
+        columns
+            .clone()
+            .any(|column| world.material(column, row) == Material::Water)
+    }) else {
+        return false;
+    };
+    for column in [rect.min_x, vehicle.center().x, rect.max_x] {
+        ripples.splash(column as f32, surface as f32, mode);
+    }
+    for column in columns {
+        fling(
+            particles,
+            point(column, surface - 1),
+            1,
+            &WATER,
+            DROPS,
+            mode.level,
+        );
+    }
+    true
 }
 
 fn roll(
@@ -291,6 +332,33 @@ mod tests {
         assert_eq!(blown(floor(Material::Water), 35, level), (2, 1));
         assert_eq!(blown(floor(Material::Rock), 2, level), (0, 0));
         assert_eq!(blown(floor(Material::Rock), 35, ParticleLevel::None).0, 0);
+    }
+
+    #[test]
+    fn a_parachuted_submarine_splashes_the_surface_across_its_hull() {
+        let splashed = |material, level| {
+            let (mut particles, mut ripples) = (Particles::default(), Ripples::new());
+            let mut boat = vehicle(VehicleKind::Submarine, IVec2 { x: 40, y: 10 });
+            boat.pos.y = sf_core::Fx::from_int(63 - boat.rect().height());
+            let mode = RippleMode {
+                animated: true,
+                level,
+            };
+            let wet = splash_down(&mut particles, &mut ripples, &floor(material), &boat, mode);
+            (wet, particles, ripples.waves().len(), boat.rect())
+        };
+        let (wet, particles, waves, hull) = splashed(Material::Water, ParticleLevel::Normal);
+        assert!(wet);
+        assert_eq!(waves, 3);
+        assert_eq!(particles.len(), hull.width() as usize);
+        let grains = particles.grains();
+        assert!(grains.iter().all(|grain| grain.y == 59.5 && grain.vy < 0.0));
+        for column in [hull.min_x, hull.max_x] {
+            assert!(grains.iter().any(|grain| grain.x == column as f32 + 0.5));
+        }
+        assert!(splashed(Material::Water, ParticleLevel::None).1.is_empty());
+        let (wet, particles, waves, _) = splashed(Material::Rock, ParticleLevel::Normal);
+        assert!(!wet && particles.is_empty() && waves == 0);
     }
 
     #[test]
