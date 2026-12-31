@@ -313,10 +313,15 @@ stateDiagram-v2
     Ferme --> Ouvert : niveau précédent réussi
     Ouvert --> Reussi : mission gagnée, 1 à 3 étoiles
     Reussi --> Reussi : meilleur score gardé
+    Ouvert --> Ratee : soldat perdu, ou plus de munitions (au calme, ou 25 s sans progrès, STRANDED_TICKS)
+    Ratee --> Ouvert : Réessayer
 ```
 - Une étoile ouvre le niveau suivant (seuils : `Par`, `stars.rs`) ; les anciennes sauvegardes en valent une.
 - Indice (ampoule, H, Triangle) : ni pause ni étoile perdue ; offert dès 2 défaites de suite sur "Mission ratée".
-- `tests/suite/pupil.rs` rejoue chaque niveau juste, puis avec une seule erreur, dans les deux sens.
+- En mission : angle au viseur, puissance en % sur la jauge, vent sous le panneau ; les indices les citent.
+
+### Élève de test
+`tests/suite/pupil.rs` rejoue chaque niveau juste, puis avec une seule erreur, dans les deux sens.
 
 | Erreur tolérée | Facile | Moyen | Difficile |
 | --- | --- | --- | --- |

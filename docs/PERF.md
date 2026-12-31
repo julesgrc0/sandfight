@@ -23,18 +23,17 @@ Budgets natifs sur M4 (les budgets web sont le double) ; dernière mesure du 202
 | bots | aucun appel > 5 ms, réflexion <= 90 ticks | 3,4 ms, 63 ticks |
 
 ## Paquet web
-Gzip de `sandfight.js` et `sandfight.wasm` sur M4 ; sommes de contrôle identiques à chaque étape.
+Gzip de `sandfight.js` et `sandfight.wasm` sur M4.
 
 | Étape | gzip |
 | --- | --- |
 | départ (main 597f74f) | 977 225 |
 | std compacte, `panic=immediate-abort` | 914 287 |
 | `sf-game` pour la taille, puis bots en binaire et passes binaryen | 812 769 |
-| raylib en `-Oz`, sha2 compact (budget 824 172) | 820 071 |
-| fonctions rangées par ressemblance, même code (`wasm_order.rs`) | 813 342 |
+| tout le lot et son contenu (2 engins, forme de carte, 120 niveaux), raylib `-Oz`, sha2 compact, `wasm_order.rs` | 828 054 |
 
-- Écartés : `sf-game` en `s` (carte Immense 634 -> 902 ms), seuil d'inlining (ticks +9 à +17 %).
-- Écartés aussi : serde en `s` (+0,2 %) et emmalloc (gain de 0,1 %).
+- Budget : 832 194 ; ranger les fonctions retire 27 Ko à lui seul, sans changer une instruction.
+- Écartés : `sf-game` en `s` (Immense 634 -> 902 ms), inlining (+9 à +17 %), serde en `s`, emmalloc.
 - À remesurer au repos : la carte Immense, x1,10 à x1,22 plus lente qu'avec la std complète.
 
 ## Boucles de développement
