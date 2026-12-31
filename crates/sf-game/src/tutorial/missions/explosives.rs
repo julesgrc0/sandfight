@@ -125,11 +125,11 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Sous le toit",
-            hint: "Mèche à 1 seconde, viser à 70 degrés et lâcher aux trois quarts de la jauge",
+            hint: "Mèche à 3 secondes, viser à 65 degrés et lâcher aux trois quarts de la jauge",
             ammo: 2,
             relief: &[(0, 130)],
             landmark: area(350, 60, 398, 130),
-            others: &[target(366, 0, 20)],
+            others: &[target(378, 112, 20)],
             blocks: &[rock(350, 104, 380, 108), rock(392, 60, 398, 131)],
             par: shots(1),
             steps: &[step("Rebondir sous le toit", Goal::Destroy, THROW)],
@@ -154,10 +154,15 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Sous l'abri",
-            hint: "Mèche à 1 seconde, viser à 60 degrés et lâcher aux deux tiers de la jauge",
+            hint: "Mèche à 1 seconde, viser à 10 degrés et lâcher aux deux tiers de la jauge",
             ammo: 1,
-            landmark: area(340, 100, 410, 130),
-            blocks: &[rock(340, 106, 410, 110)],
+            landmark: area(350, 98, 400, 130),
+            others: &[
+                target(356, 112, 8),
+                target(375, 112, 8),
+                target(394, 112, 8),
+            ],
+            blocks: &[rock(350, 104, 400, 108)],
             par: seconds(15),
             steps: &[step("Glisser la grenade sous l'abri", Goal::Destroy, THROW)],
             ..FRAG
@@ -263,7 +268,8 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
             hint: "Entrer dans le couloir, poser juste avant la cible, puis ressortir vers la gauche",
             ammo: 1,
             landmark: area(262, 104, 362, 130),
-            others: &[target(346, 0, 40)],
+            others: &[target(346, 112, 40)],
+            start: spot(280, 112),
             blocks: &[rock(262, 104, 362, 108), rock(356, 108, 362, 131)],
             par: seconds(15),
             steps: &[step(

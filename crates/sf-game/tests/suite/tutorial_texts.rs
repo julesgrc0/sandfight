@@ -1,6 +1,8 @@
 use crate::pupil::Pupil;
-use sf_game::tutorial::{LESSONS, Level, Mission, Subject};
+use sf_core::IRect;
+use sf_game::tutorial::{Course, LESSONS, Level, Mission, Subject};
 use sf_game::{Buttons, Command, VehicleKind, WeaponKind};
+use sf_sim::Material;
 use std::collections::HashSet;
 
 const TITLE_LENGTH: usize = 24;
@@ -106,4 +108,25 @@ fn the_figures_rounded_in_the_hints_still_win() {
         pupil.hold(Buttons::FIRE, 90);
         pupil.wait(1);
     });
+}
+
+#[test]
+fn no_target_stands_on_the_roof_it_should_hide_under() {
+    let sheltered = [
+        WeaponKind::Grenade,
+        WeaponKind::FragGrenade,
+        WeaponKind::Dynamite,
+    ];
+    for weapon in sheltered {
+        let course = Course::new(Subject::Weapon(weapon), Level::Hard);
+        let game = course.game();
+        for unit in &game.units()[1..] {
+            let body = unit.rect();
+            let above = IRect::new(body.min_x, 0, body.max_x, body.min_y - 1);
+            let roof = game
+                .world()
+                .count_in_rect(above, |material| material == Material::Rock);
+            assert!(roof > 0, "{weapon:?} {body:?}");
+        }
+    }
 }

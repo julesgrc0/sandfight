@@ -176,28 +176,28 @@ fn a_timed_grenade_fits_the_narrow_hole() {
 #[test]
 fn a_grenade_bounces_back_under_the_roof() {
     steady(WeaponKind::Grenade, Level::Hard, |pupil| {
-        pupil.fused(1, 70, 68);
+        pupil.fused(3, 65, 68);
     });
 }
 
 #[test]
-fn the_roof_grenade_rolls_past_the_target() {
+fn the_grenade_comes_back_off_the_far_wall() {
     let mut pupil = Pupil::hard(WeaponKind::Grenade);
-    pupil.fused(1, 70, 68);
+    pupil.fused(3, 65, 68);
     let mut furthest = 0;
     for _ in 0..900 {
         let grenade = pupil.course.game().projectiles().first();
         furthest = furthest.max(grenade.map_or(0, |one| one.pos.x.floor()));
         pupil.wait(1);
     }
-    assert!(furthest >= 366, "{furthest}");
+    assert!(furthest >= 384, "{furthest}");
     pupil.wins();
 }
 
 #[test]
-fn the_easy_grenade_stays_on_the_roof() {
+fn the_easy_grenade_does_not_get_under() {
     let mut pupil = Pupil::hard(WeaponKind::Grenade);
-    pupil.throw(40, 49);
+    pupil.fused(3, 50, 45);
     pupil.is_not_won();
 }
 
@@ -211,14 +211,14 @@ fn frags_reach_both_floors() {
 #[test]
 fn frags_slip_under_the_roof() {
     steady(WeaponKind::FragGrenade, Level::Hard, |pupil| {
-        pupil.fused(1, 60, 60);
+        pupil.fused(1, 10, 60);
     });
 }
 
 #[test]
 fn the_easy_frag_grenade_does_not_get_under() {
     let mut pupil = Pupil::hard(WeaponKind::FragGrenade);
-    pupil.throw(26, 50);
+    pupil.fused(1, 15, 60);
     pupil.is_not_won();
 }
 
@@ -286,7 +286,7 @@ fn walking_does_not_leave_the_pit() {
 #[test]
 fn dynamite_at_the_end_of_the_corridor() {
     steady(WeaponKind::Dynamite, Level::Hard, |pupil| {
-        pupil.walk_to(336);
+        pupil.walk_to(338);
         pupil.fire();
         pupil.retreat(Buttons::LEFT);
     });
