@@ -1,6 +1,7 @@
-use crate::mapgen::generate_scene;
+use crate::mapgen::{generate_scene, generate_shaped};
 use crate::settings::{GameSettings, MapSize, TerrainMode};
-use crate::zones::{assemble_world, bot_zone_data};
+use crate::skyline::Skyline;
+use crate::zones::{ZoneData, assemble_world, bot_zone_data};
 use crate::{Bot, BotLevel, Brains, Game, GameEvent, Phase, TickInput};
 use serde::Serialize;
 use std::sync::Arc;
@@ -146,6 +147,12 @@ impl Watch {
     }
 }
 
+fn bot_zones(settings: &GameSettings, seed: u64) -> Vec<ZoneData> {
+    (0..PLAYERS)
+        .map(|index| bot_zone_data(settings, PLAYERS, index, seed ^ index as u64))
+        .collect()
+}
+
 fn opening(config: DuelConfig, seed: u64, terrain: TerrainMode) -> Game {
     let settings = GameSettings {
         map_size: config.size,
@@ -157,10 +164,12 @@ fn opening(config: DuelConfig, seed: u64, terrain: TerrainMode) -> Game {
     let (world, buried) = match terrain {
         TerrainMode::Generated => generate_scene(&settings, PLAYERS, seed),
         TerrainMode::Drawn => {
-            let zones: Vec<_> = (0..PLAYERS)
-                .map(|index| bot_zone_data(&settings, PLAYERS, index, seed ^ index as u64))
-                .collect();
+            let zones = bot_zones(&settings, seed);
             (assemble_world(&settings, PLAYERS, &zones, seed), Vec::new())
+        }
+        TerrainMode::Shaped => {
+            let skyline = Skyline::of_zones(&settings, PLAYERS, &bot_zones(&settings, seed));
+            generate_shaped(&settings, PLAYERS, &skyline, seed)
         }
     };
     Game::new(settings, PLAYERS, &world, seed).with_buried_crates(buried)

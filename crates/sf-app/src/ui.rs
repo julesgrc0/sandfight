@@ -44,6 +44,7 @@ mod lesson;
 mod nearby;
 mod setup;
 mod skins;
+mod skyline;
 mod tutorial;
 
 const BAR_HEIGHT: i32 = 24;
@@ -56,6 +57,7 @@ pub use nearby::{NearbyListAction, NearbyListView};
 pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
+pub use skyline::SkylineGuides;
 pub use tutorial::{MarkView, PanelView, TutorialAction, TutorialDrawn, TutorialView};
 
 const SLIDER_GAP: i32 = 2;
@@ -1297,6 +1299,8 @@ pub enum BuildAction {
     Select(Material),
     Paint,
     Erase,
+    Reshape,
+    Level,
     SetBrush(i32),
     Pause,
     Done,
@@ -1310,6 +1314,7 @@ pub struct BuildPanelState {
     pub player: u8,
     pub seconds_left: u32,
     pub budget: Option<u32>,
+    pub skyline: bool,
 }
 
 pub struct ResultCard<'a> {
@@ -1360,26 +1365,16 @@ impl UiResources {
         clicked
     }
 
-    pub fn draw_build_panel(
+    fn draw_brush_tools(
         &mut self,
         d: &mut impl RaylibDraw,
         layout: &Layout,
         state: &BuildPanelState,
         materials: &[Material],
-        locked: bool,
     ) -> Vec<BuildAction> {
         let colors = theme();
         let scale = layout.scale;
-        self.update_text_size(d, scale);
         let mut actions = Vec::new();
-        if layout.collapsed {
-            return actions;
-        }
-        self.draw_side_panel(d, &layout.panel);
-        self.dense.set(true);
-        if locked {
-            d.gui_lock();
-        }
         let side = layout.row * scale - 4;
         for (rect, material) in layout.materials.iter().zip(materials) {
             let selected = !state.erasing && state.material == *material;
@@ -1428,6 +1423,34 @@ impl UiResources {
         if let Some(budget) = state.budget {
             let text = fill(tr("Matière : {0}"), &[&budget]);
             self.draw_label(d, &text, &layout.budget, scale, colors.text);
+        }
+        actions
+    }
+
+    pub fn draw_build_panel(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        layout: &Layout,
+        state: &BuildPanelState,
+        materials: &[Material],
+        locked: bool,
+    ) -> Vec<BuildAction> {
+        let colors = theme();
+        let scale = layout.scale;
+        self.update_text_size(d, scale);
+        let mut actions = Vec::new();
+        if layout.collapsed {
+            return actions;
+        }
+        self.draw_side_panel(d, &layout.panel);
+        self.dense.set(true);
+        if locked {
+            d.gui_lock();
+        }
+        if state.skyline {
+            actions.extend(self.draw_skyline_tools(d, layout));
+        } else {
+            actions.extend(self.draw_brush_tools(d, layout, state, materials));
         }
         let text = fill(
             tr("{0} : {1} s"),

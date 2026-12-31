@@ -1,5 +1,6 @@
-use crate::mapgen::smooth_profile;
-use crate::settings::GameSettings;
+use crate::mapgen::{sea_level, smooth_profile, soil_base};
+use crate::settings::{GameSettings, TerrainMode};
+use crate::skyline::{shape_bounds, start_row};
 use crate::tuning::SKY_FRACTION;
 use serde::{Deserialize, Serialize};
 use sf_core::{IRect, IVec2};
@@ -72,6 +73,7 @@ pub struct BuildCanvas {
     world: World,
     materials: Vec<Material>,
     budget: Option<u32>,
+    skyline: bool,
 }
 
 impl BuildCanvas {
@@ -85,12 +87,74 @@ impl BuildCanvas {
         let (width, height) = settings.map_size.dimensions();
         let count = player_count.clamp(MIN_PLAYERS, MAX_PLAYERS);
         let index = index.min(count - 1);
-        BuildCanvas {
+        let skyline = settings.terrain == TerrainMode::Shaped;
+        let mut canvas = BuildCanvas {
             index: index as u8,
             zone: zone_rect(width, height, count, index),
             world: World::new(width, height, seed),
             materials: settings.materials,
-            budget: settings.build_budget,
+            budget: settings.build_budget.filter(|_| !skyline),
+            skyline,
+        };
+        if skyline {
+            canvas.level();
+        }
+        canvas
+    }
+
+    pub fn is_skyline(&self) -> bool {
+        self.skyline
+    }
+
+    pub fn trace(&mut self, from: IVec2, to: IVec2) -> bool {
+        let first = from.x.min(to.x).max(self.zone.min_x);
+        let last = from.x.max(to.x).min(self.zone.max_x);
+        if !self.skyline || first > last {
+            return false;
+        }
+        for x in first..=last {
+            let row = if from.x == to.x {
+                to.y
+            } else {
+                from.y + (to.y - from.y) * (x - from.x) / (to.x - from.x)
+            };
+            self.draw_column(x, row);
+        }
+        true
+    }
+
+    pub fn level(&mut self) {
+        let row = start_row(self.world.height());
+        for x in self.zone.min_x..=self.zone.max_x {
+            self.draw_column(x, row);
+        }
+    }
+
+    pub fn reshape(&mut self, seed: u64) {
+        let (top, bottom) = shape_bounds(self.world.height());
+        let width = self.zone.max_x - self.zone.min_x + 1;
+        let rows = smooth_profile(seed, width, top, bottom);
+        for (x, row) in (self.zone.min_x..).zip(rows) {
+            self.draw_column(x, row);
+        }
+    }
+
+    fn draw_column(&mut self, x: i32, row: i32) {
+        let height = self.world.height();
+        let (top, bottom) = shape_bounds(height);
+        let ground = row.clamp(top, bottom);
+        let (sea, rock) = (sea_level(height), ground + soil_base(height));
+        for y in self.zone.min_y..=self.zone.max_y {
+            let material = if y >= rock {
+                Material::Rock
+            } else if y >= ground {
+                Material::Dirt
+            } else if y >= sea {
+                Material::Water
+            } else {
+                Material::Empty
+            };
+            self.world.place(x, y, material);
         }
     }
 
@@ -107,6 +171,9 @@ impl BuildCanvas {
     }
 
     pub fn stroke(&mut self, from: IVec2, to: IVec2, radius: i32, mat: Material) -> u32 {
+        if self.skyline {
+            return 0;
+        }
         if mat != Material::Empty && !self.materials.contains(&mat) {
             return 0;
         }
@@ -129,6 +196,9 @@ impl BuildCanvas {
     }
 
     pub fn clear(&mut self) {
+        if self.skyline {
+            return self.level();
+        }
         for y in self.zone.min_y..=self.zone.max_y {
             for x in self.zone.min_x..=self.zone.max_x {
                 self.world.place(x, y, Material::Empty);

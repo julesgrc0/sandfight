@@ -1,7 +1,6 @@
 use crate::event::GameEvent;
 use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::Game;
-use crate::settings::TerrainMode;
 use crate::spawn::{dry_column, hall_spots, land_bounds};
 use crate::tuning::{
     CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
@@ -104,10 +103,10 @@ impl Game {
     pub(crate) fn supply_column(&mut self, margin: i32, width: i32) -> i32 {
         let (first, last) = self.play_bounds();
         let (lowest, highest) = land_bounds(&self.world, first + margin, last - margin - width);
-        if self.settings.terrain == TerrainMode::Drawn {
-            self.rng.range_i32(lowest, highest)
-        } else {
+        if self.settings.terrain.is_natural() {
             dry_column(&self.world, (lowest, highest), width, &mut self.rng)
+        } else {
+            self.rng.range_i32(lowest, highest)
         }
     }
 

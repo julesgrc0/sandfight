@@ -39,7 +39,7 @@ pub struct PreviewKey {
 
 impl PreviewKey {
     pub fn of(settings: &GameSettings, players: usize, seed: u64) -> Option<PreviewKey> {
-        if settings.terrain == TerrainMode::Drawn {
+        if settings.terrain.is_handmade() {
             return None;
         }
         Some(PreviewKey {
