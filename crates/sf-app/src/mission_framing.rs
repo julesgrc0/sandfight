@@ -1,11 +1,11 @@
 use crate::camera::MIN_ZOOM;
 use crate::fit::fit_text;
 use crate::hint_bulb::{HintBubble, Hinting, hint_bubble, hint_cap, hint_cap_width};
-use crate::hints::{Cap, Controls, Hint};
+use crate::hints::{Cap, Controls, Hint, told_hints};
 use crate::layout::Rect;
 use crate::mission_layout::{
-    ChipSize, MissionPanel, PanelContent, SHORT_STAR, WindBox, cap_width, clear_rects, hint_chips,
-    hint_zone, mission_panel, wind_box,
+    CHIP_GAP, ChipSize, MissionPanel, PanelContent, SHORT_STAR, WindBox, cap_width, clear_rects,
+    hint_chips, hint_zone, mission_panel, wind_box,
 };
 use crate::pad_clearance::{HeldShift, Staging, Stamp};
 use crate::safe_layout::SafeScreen;
@@ -32,7 +32,7 @@ pub struct MissionFraming {
     pub bubble: Option<HintBubble>,
     pub safe: SafeScreen,
     pub zone: Rect,
-    pub wrap: bool,
+    pub one_row: bool,
     pub clear: Vec<Rect>,
     pub staged: StageView,
     pub view: StageView,
@@ -157,6 +157,39 @@ pub fn wrapped_size(hint: &Hint, width: i32, text: &TextMetrics) -> ChipSize {
     chip_size(hint, Some(room.max(1)), text)
 }
 
+pub fn hint_sizes(hints: &[Hint], room: i32, one_row: bool, text: &TextMetrics) -> Vec<ChipSize> {
+    let single: Vec<ChipSize> = hints
+        .iter()
+        .map(|hint| chip_size(hint, None, text))
+        .collect();
+    let widths = single.iter().map(|size| size.width(text.scale));
+    let count = hints.len() as i32;
+    let gaps = CHIP_GAP * text.scale * (count - 1).max(0);
+    let share = if one_row && widths.clone().sum::<i32>() + gaps > room {
+        (room - gaps) / count.max(1)
+    } else if widths.clone().any(|width| width > room) {
+        room
+    } else {
+        return single;
+    };
+    hints
+        .iter()
+        .zip(single)
+        .map(|(hint, size)| {
+            if size.width(text.scale) > share {
+                wrapped_size(hint, share, text)
+            } else {
+                size
+            }
+        })
+        .collect()
+}
+
+pub fn row_width(sizes: &[ChipSize], scale: i32) -> i32 {
+    let gaps = CHIP_GAP * scale * (sizes.len() as i32 - 1).max(0);
+    sizes.iter().map(|size| size.width(scale)).sum::<i32>() + gaps
+}
+
 pub fn mission_framing(
     base: SafeScreen,
     course: &Course,
@@ -198,28 +231,28 @@ pub fn mission_framing(
         pad
     });
     let weapon = course.game().selected_weapon();
-    let every: Vec<Hint> = course.mission().steps[current_step(course)]
+    let tips = course.mission().steps[current_step(course)]
         .tips
         .iter()
         .map(|tip| controls.hint(*tip, weapon))
         .collect();
-    let mut sizes: Vec<ChipSize> = every
+    let every = told_hints(tips, pad.as_ref().map(|pad| pad.shown));
+    let natural: Vec<ChipSize> = every
         .iter()
         .map(|hint| chip_size(hint, None, text))
         .collect();
-    let widest = sizes
-        .iter()
-        .map(|size| size.width(scale))
-        .max()
-        .unwrap_or(0);
-    let zone = hint_zone(&safe, pad.as_ref(), widest);
-    let wrap = widest > zone.w;
-    if wrap {
-        sizes = every
+    let one_row = pad.is_some();
+    let wanted = if one_row {
+        row_width(&natural, scale)
+    } else {
+        natural
             .iter()
-            .map(|hint| wrapped_size(hint, zone.w, text))
-            .collect();
-    }
+            .map(|size| size.width(scale))
+            .max()
+            .unwrap_or(0)
+    };
+    let zone = hint_zone(&safe, pad.as_ref(), wanted);
+    let sizes = hint_sizes(&every, zone.w, one_row, text);
     let band = hint_chips(&zone, scale, &sizes)
         .iter()
         .map(|chip| chip.frame.y)
@@ -278,7 +311,7 @@ pub fn mission_framing(
         bubble,
         safe,
         zone,
-        wrap,
+        one_row,
         clear,
         staged,
         view,

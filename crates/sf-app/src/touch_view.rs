@@ -989,9 +989,21 @@ impl PadView<'_> {
     }
 }
 
+pub fn beacon_parts(
+    layout: &PadLayout,
+    blocked: Option<&ViewRect>,
+    parts: PadParts,
+) -> Vec<(PadPart, ViewRect)> {
+    layout
+        .enabled_parts(blocked)
+        .into_iter()
+        .filter(|(part, _)| parts.contains(*part) && !layout.idle.contains(*part))
+        .collect()
+}
+
 pub fn draw_beacons(
     d: &mut impl RaylibDraw,
-    layout: &PadLayout,
+    (layout, blocked): (&PadLayout, Option<&ViewRect>),
     parts: PadParts,
     clock: f32,
     animated: bool,
@@ -999,10 +1011,7 @@ pub fn draw_beacons(
 ) {
     let accent = theme().accent;
     let thickness = border(scale);
-    for (part, rect) in layout.parts() {
-        if !parts.contains(part) {
-            continue;
-        }
+    for (_, rect) in beacon_parts(layout, blocked, parts) {
         outline(d, &rect, thickness, accent);
         if !animated {
             continue;

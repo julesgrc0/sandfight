@@ -357,6 +357,22 @@ fn touch_caps(tip: Tip) -> Vec<Cap> {
     with_dpad(sides, others)
 }
 
+pub fn told_hints(hints: Vec<Hint>, shown: Option<PadParts>) -> Vec<Hint> {
+    let Some(shown) = shown else {
+        return hints;
+    };
+    let worn = |cap: &Cap| match cap {
+        Cap::Dpad(_) => shown.contains(PadPart::Dpad),
+        Cap::Button(control) => shown.contains(PadPart::Button(*control)),
+        Cap::Text(_) | Cap::Icon(_) => false,
+    };
+    let charge = tr("Maintenir puis lâcher");
+    hints
+        .into_iter()
+        .filter(|hint| hint.label == charge || hint.caps.is_empty() || !hint.caps.iter().all(worn))
+        .collect()
+}
+
 pub fn touch_parts(tips: &[Tip]) -> PadParts {
     let mut parts = PadParts::default();
     for cap in tips.iter().flat_map(|tip| touch_caps(*tip)) {

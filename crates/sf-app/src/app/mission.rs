@@ -2,15 +2,13 @@ use super::*;
 use crate::aim_readout::{AimReadout, Readout};
 use crate::follow::{followed_projectile, is_loaded_attacker};
 use crate::hint_bulb::{HintBubble, Hinting, covered_by, hint_cap, hint_toggled};
-use crate::hints::{Cap, Controls, Device, Hint, HintFade, touch_parts};
+use crate::hints::{Cap, Controls, Device, Hint, HintFade, told_hints, touch_parts};
 use crate::hud::HudLayout;
 use crate::input::Key;
 use crate::mission_framing::{
-    chip_size, current_step, mission_framing, mission_layout, wrapped_size,
+    current_step, hint_sizes, mission_framing, mission_layout, mission_parts,
 };
-use crate::mission_layout::{
-    ChipSize, EndCard, HintChip, MissionPanel, WindBox, hint_chips, union,
-};
+use crate::mission_layout::{EndCard, HintChip, MissionPanel, WindBox, hint_chips, union};
 use crate::pad_clearance::HeldShift;
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
@@ -83,7 +81,7 @@ pub(super) struct MissionScene {
     pub view: StageView,
     hints: Vec<Hint>,
     zone: ViewRect,
-    wrap: bool,
+    one_row: bool,
     bubble: Option<HintBubble>,
     hint_cap: Option<Cap>,
 }
@@ -214,11 +212,13 @@ impl App {
         let held = mission.held.as_ref();
         let framing = mission_framing(base, course, touch, &controls, &text, hinting, held);
         mission.held = framing.held;
-        let hints = course
+        let tips = course
             .tips()
             .into_iter()
             .map(|tip| controls.mission_hint(tip, course.game()))
             .collect();
+        let shown = touch.map(|parts| mission_parts(parts, course.mission().swaps_weapons()));
+        let hints = told_hints(tips, shown);
         let empty = ViewRect {
             x: 0,
             y: 0,
@@ -237,7 +237,7 @@ impl App {
             view: framing.view,
             hints,
             zone: framing.zone,
-            wrap: framing.wrap,
+            one_row: framing.one_row,
             bubble: framing.bubble,
             hint_cap: hint_cap(&controls),
         })
@@ -372,16 +372,7 @@ impl App {
         let hints = shown.to_vec();
         let measure = |line: &str| self.ui.text_width(line, scale);
         let text = self.ui.text_metrics(scale, &measure);
-        let sizes: Vec<ChipSize> = hints
-            .iter()
-            .map(|hint| {
-                if scene.wrap {
-                    wrapped_size(hint, scene.zone.w, &text)
-                } else {
-                    chip_size(hint, None, &text)
-                }
-            })
-            .collect();
+        let sizes = hint_sizes(&hints, scene.zone.w, scene.one_row, &text);
         let steps = course.mission().steps;
         let step = &steps[current_step(course)];
         let subject = course.mission().subject;

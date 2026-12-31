@@ -361,7 +361,7 @@ fn draw_touch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>, hatch: Option<Hatch
         if let Some(mission) = &mission {
             draw_beacons(
                 d,
-                pad,
+                (pad, blocked.as_ref()),
                 mission.beacons,
                 run.clock,
                 graphics.animations,

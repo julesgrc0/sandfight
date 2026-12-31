@@ -5,10 +5,12 @@ use crate::layout::{Rect, shared_widths};
 use crate::menu_plan::MenuMetrics;
 use crate::safe_layout::SafeScreen;
 use crate::touch::{PadLayout, PadPart};
+use crate::widget_style::card_shadow;
 use sf_assets::Icon;
 use sf_core::IRect;
 
 const MARGIN: i32 = 3;
+const EDGE: i32 = 6;
 const PAD: i32 = 5;
 const ICON: i32 = 16;
 const LINE: i32 = 11;
@@ -29,7 +31,7 @@ const PIP_GAP: i32 = 3;
 const CAP: i32 = 17;
 const CAP_GAP: i32 = 2;
 const CHIP_PAD: i32 = 3;
-const CHIP_GAP: i32 = 4;
+pub const CHIP_GAP: i32 = 4;
 const CARD_WIDTH: i32 = 224;
 const CARD_PORTRAIT: i32 = 36;
 const CARD_TITLE: i32 = 24;
@@ -530,7 +532,7 @@ pub fn hint_zone(safe: &SafeScreen, pad: Option<&PadLayout>, widest: i32) -> Rec
         x: safe.area.x + margin,
         y: safe.area.y,
         w: safe.area.w - 2 * margin,
-        h: safe.area.h - margin,
+        h: safe.area.h - EDGE * safe.scale - card_shadow(safe.scale),
     };
     let Some(pad) = pad else {
         return area;
@@ -1091,7 +1093,11 @@ mod tests {
         for (safe, coarse) in safes() {
             let sizes = sizes(safe.scale);
             let widest = sizes.iter().map(|size| size.width(safe.scale)).max();
-            let pad = coarse.then(|| safe.under_panel(60 * safe.scale).pad());
+            let pad = coarse.then(|| {
+                let mut pad = safe.under_panel(60 * safe.scale).pad();
+                crate::mission_framing::mission_layout(&mut pad, true);
+                pad
+            });
             let zone = hint_zone(&safe, pad.as_ref(), widest.unwrap());
             let chips = hint_chips(&zone, safe.scale, &sizes);
             assert_eq!(chips.len(), sizes.len());
