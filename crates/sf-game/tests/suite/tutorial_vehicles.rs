@@ -2,10 +2,11 @@ use sf_game::tutorial::{Course, Defeat, Level, MAX_STARS, Mission, Outcome, PUPI
 use sf_game::{Buttons, Command, Phase, TickInput, Vehicle, VehicleKind, WeaponKind};
 
 const PATIENCE: u32 = 20000;
-const KINDS: [VehicleKind; 3] = [
+const KINDS: [VehicleKind; 4] = [
     VehicleKind::Tank,
     VehicleKind::Helicopter,
     VehicleKind::Borer,
+    VehicleKind::Submarine,
 ];
 
 struct Driver {
@@ -169,11 +170,94 @@ impl Driver {
         });
     }
 
+    fn walk_and_dive(&mut self, heading: Buttons) {
+        self.until(heading, |course| {
+            course.game().vehicle_in_reach(PUPIL).is_some()
+        });
+        self.press(Buttons::BACKFLIP);
+        assert!(self.course.game().vehicle_of(PUPIL).is_some());
+        assert_eq!(self.course.step(), 1);
+    }
+
+    fn launch(&mut self, target: usize) {
+        self.until(Buttons::empty(), |course| {
+            course.game().projectiles().is_empty()
+        });
+        let at = self.course.game().units()[target].center();
+        self.course.tick(TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![Command::SetTarget(at)],
+        });
+        self.press(Buttons::FIRE);
+        self.until(Buttons::empty(), |course| {
+            course.game().projectiles().is_empty()
+        });
+        assert!(!self.course.game().units()[target].alive, "target {target}");
+    }
+
     fn wins(&mut self) {
         self.until(Buttons::empty(), |course| course.outcome().is_some());
         assert_eq!(self.course.outcome(), Some(Outcome::Won));
         assert_eq!(self.course.stars(), MAX_STARS);
     }
+}
+
+#[test]
+fn the_submarine_hits_three_targets_in_sight() {
+    let mut driver = Driver::new(VehicleKind::Submarine, Level::Easy);
+    driver.walk_and_dive(Buttons::LEFT);
+    for target in 1..4 {
+        driver.launch(target);
+    }
+    driver.wins();
+}
+
+#[test]
+fn the_submarine_reaches_behind_the_cliff() {
+    let mut driver = Driver::new(VehicleKind::Submarine, Level::Medium);
+    driver.walk_and_dive(Buttons::LEFT);
+    for target in 1..3 {
+        driver.launch(target);
+    }
+    driver.wins();
+}
+
+fn cross_the_tunnel_and_fire(driver: &mut Driver) {
+    driver.walk_and_dive(Buttons::RIGHT);
+    driver.until(Buttons::DOWN, |course| {
+        course.game().vehicles()[0].rect().min_y >= 152
+    });
+    driver.hold(Buttons::empty(), 30);
+    driver.until(Buttons::RIGHT, |course| {
+        course.game().vehicles()[0].rect().min_x >= 286
+    });
+    driver.until(Buttons::UP, |course| course.step() >= 2);
+    driver.hold(Buttons::empty(), 30);
+    for target in 1..4 {
+        driver.launch(target);
+    }
+    assert_eq!(driver.course.step(), 3);
+    driver.press(Buttons::BACKFLIP);
+    driver.next_turn();
+}
+
+#[test]
+fn the_submarine_is_left_before_it_blows_up() {
+    let mut driver = Driver::new(VehicleKind::Submarine, Level::Hard);
+    cross_the_tunnel_and_fire(&mut driver);
+    driver.press(Buttons::BACKFLIP);
+    assert!(driver.course.game().vehicle_of(PUPIL).is_none());
+    driver.until(Buttons::RIGHT, |course| course.pupil().rect().min_x >= 345);
+    driver.wins();
+    assert_eq!(driver.course.pupil().hp, 100);
+}
+
+#[test]
+fn staying_aboard_a_scuttled_submarine_is_a_defeat() {
+    let mut driver = Driver::new(VehicleKind::Submarine, Level::Hard);
+    cross_the_tunnel_and_fire(&mut driver);
+    driver.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(driver.course.outcome(), Some(Outcome::Lost(Defeat::Hurt)));
 }
 
 #[test]

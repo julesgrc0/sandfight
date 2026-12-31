@@ -156,6 +156,7 @@ pub(super) fn is_free_mouth(
 ) -> bool {
     let rise = terrain.surface_at(x + SLOPE_SPAN) - terrain.surface_at(x - SLOPE_SPAN);
     rise.abs() <= MAX_SLOPE
+        && terrain.span_surface(left, right).0 >= terrain.ceiling
         && left >= EDGE_MARGIN
         && right < canvas.width() - EDGE_MARGIN
         && !terrain.is_occupied(left, right)

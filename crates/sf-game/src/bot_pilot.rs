@@ -11,16 +11,18 @@ use crate::brain::Tuning;
 use crate::building::Building;
 use crate::explosion::{damage_units, falloff};
 use crate::game::Game;
-use crate::input::Buttons;
+use crate::input::{Buttons, Command, TickInput};
 use crate::projectile::Surroundings;
 use crate::trajectory::projectile_trajectory;
 use crate::tuning::{
-    HELICOPTER_ACCELERATION, SHELL_DAMAGE, SHELL_KNOCKBACK, SHELL_RADIUS, TANK_AIM_MAX,
-    TANK_AIM_MIN, UNIT_WIDTH,
+    CRUISE_DAMAGE, CRUISE_RADIUS, HELICOPTER_ACCELERATION, SHELL_DAMAGE, SHELL_KNOCKBACK,
+    SHELL_RADIUS, TANK_AIM_MAX, TANK_AIM_MIN, UNIT_WIDTH,
 };
 use crate::unit::{Facing, Motion, Unit};
+use crate::vehicle::submarine::{shore_spot, submerged};
 use crate::vehicle::tank::shell;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, hull_distance};
+use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
 
@@ -459,10 +461,15 @@ fn walk_to(
             ticks: VEHICLE_WALK_TICKS,
             jump,
         };
-        let reach = environment.approach(unit, walk, VEHICLE_WALK_COLUMNS, |walker| {
+        let arrived = |walker: &Unit| {
             game.vehicle_reached_by(walker.rect())
                 .is_some_and(|near| near.id == vehicle.id)
-        })?;
+        };
+        let reach = if vehicle.kind == VehicleKind::Submarine {
+            environment.wade(unit, walk, VEHICLE_WALK_COLUMNS, arrived)?
+        } else {
+            environment.approach(unit, walk, VEHICLE_WALK_COLUMNS, arrived)?
+        };
         *spent += reach.buttons.len() as u32;
         Some(reach.buttons)
     })
@@ -559,6 +566,10 @@ impl Survey {
                     self.aiming = Some((moves, AimSweep::new(&self.gunnery, &vehicle, None)));
                 }
                 VehicleKind::Borer => {}
+                VehicleKind::Submarine => {
+                    let score = patrol_value(terrain, &vehicle, &self.gunnery);
+                    self.offer(vehicle.id, moves, score);
+                }
                 VehicleKind::Helicopter => {
                     let score = sortie_value(game, terrain, &vehicle, self.unit.player);
                     self.offer(vehicle.id, moves, score);
@@ -732,4 +743,119 @@ pub(crate) fn flight_buttons(
         buttons |= Buttons::FIRE;
     }
     buttons
+}
+
+fn clear_above(terrain: &World, rect: IRect) -> bool {
+    rect.min_y <= 0 || !terrain.rect_blocked(IRect::new(rect.min_x, 0, rect.max_x, rect.min_y - 1))
+}
+
+fn best_cruise(
+    units: &[Unit],
+    terrain: &World,
+    submarine: &Vehicle,
+    pilot: u8,
+    priorities: &[i32; TRACKED_PLAYERS],
+    weights: Weights,
+) -> Option<(IVec2, i32)> {
+    let player = units[usize::from(pilot)].player;
+    let knockback = WeaponKind::HomingMissile.spec().knockback;
+    exposed_enemies(units, player)
+        .filter(|enemy| clear_above(terrain, enemy.rect()))
+        .map(|enemy| {
+            let at = enemy.center();
+            let mut after = units.to_vec();
+            damage_units(
+                &mut after,
+                at,
+                CRUISE_RADIUS,
+                CRUISE_DAMAGE,
+                knockback,
+                Some(pilot),
+            );
+            let distance = hull_distance(submarine.rect(), at);
+            let hull =
+                falloff(distance, CRUISE_RADIUS, CRUISE_DAMAGE).map_or(0, |(_, dealt)| dealt);
+            let score = damage_score(units, &after, player, priorities, hull, weights);
+            (at, score)
+        })
+        .filter(|&(_, score)| score > 0)
+        .max_by_key(|&(at, score)| (score, -at.x))
+}
+
+fn patrol_value(terrain: &World, submarine: &Vehicle, gunnery: &Gunnery) -> i32 {
+    if submarine.rounds == 0 || !submerged(terrain, submarine.rect()) {
+        return 0;
+    }
+    best_cruise(
+        &gunnery.units,
+        terrain,
+        submarine,
+        gunnery.gunner,
+        &gunnery.priorities,
+        gunnery.weights,
+    )
+    .map_or(0, |(_, score)| score * i32::from(submarine.rounds))
+}
+
+fn shore_side(world: &World, submarine: &Vehicle) -> Buttons {
+    let center = submarine.center().x;
+    let dry = |column: i32| (0..world.width()).contains(&column) && firm_ground(world, column);
+    (1..world.width())
+        .find_map(|reach| {
+            if dry(center - reach) {
+                Some(Buttons::LEFT)
+            } else {
+                dry(center + reach).then_some(Buttons::RIGHT)
+            }
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn dive_orders(
+    game: &Game,
+    submarine: &Vehicle,
+    pilot: u8,
+    priorities: &[i32; TRACKED_PLAYERS],
+    weights: Weights,
+) -> TickInput {
+    let idle = TickInput::default();
+    if game.missile_under_way(submarine.id) {
+        return idle;
+    }
+    let terrain = cleared_terrain(game);
+    let quarry = (submarine.rounds > 0 && clear_above(&terrain, submarine.rect()))
+        .then(|| {
+            best_cruise(
+                game.units(),
+                &terrain,
+                submarine,
+                pilot,
+                priorities,
+                weights,
+            )
+        })
+        .flatten();
+    let pressed = |button| game.previous_buttons.contains(button);
+    if let Some((target, _)) = quarry {
+        if game.target() != Some(target) {
+            return TickInput {
+                commands: vec![Command::SetTarget(target)],
+                ..idle
+            };
+        }
+        return TickInput {
+            buttons: if pressed(Buttons::FIRE) {
+                Buttons::empty()
+            } else {
+                Buttons::FIRE
+            },
+            ..idle
+        };
+    }
+    let buttons = if shore_spot(&terrain, submarine.rect()).is_some() {
+        Buttons::BACKFLIP
+    } else {
+        shore_side(&terrain, submarine) | Buttons::UP
+    };
+    TickInput { buttons, ..idle }
 }

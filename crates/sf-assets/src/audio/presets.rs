@@ -54,6 +54,8 @@ pub enum Sfx {
     Bubble,
     BubbleHit,
     TankEngine,
+    SubmarineEngine,
+    Beep,
     Cannon,
     Rotor,
     MachineGun,
@@ -73,7 +75,7 @@ pub enum Sfx {
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 55] = [
+    pub const ALL: [Sfx; 57] = [
         Sfx::UiClick,
         Sfx::UiHover,
         Sfx::UiConfirm,
@@ -113,6 +115,8 @@ impl Sfx {
         Sfx::Bubble,
         Sfx::BubbleHit,
         Sfx::TankEngine,
+        Sfx::SubmarineEngine,
+        Sfx::Beep,
         Sfx::Cannon,
         Sfx::Rotor,
         Sfx::MachineGun,
@@ -172,6 +176,8 @@ impl Sfx {
             Sfx::Bubble => "bubble",
             Sfx::BubbleHit => "bubble_hit",
             Sfx::TankEngine => "tank_engine",
+            Sfx::SubmarineEngine => "submarine_engine",
+            Sfx::Beep => "beep",
             Sfx::Cannon => "cannon",
             Sfx::Rotor => "rotor",
             Sfx::MachineGun => "machine_gun",

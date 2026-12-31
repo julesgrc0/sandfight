@@ -745,6 +745,24 @@ Dessiné
 Dessinée
 Своя
 
+Forme de la carte
+Форма карты
+
+Effacer
+Стереть
+
+Dessin
+Рисунок
+
+Terrain libre
+Свободный рельеф
+
+Tracez l'horizon de votre zone
+Нарисуйте горизонт своей зоны
+
+Mer
+Море
+
 Détruire la cible sans se blesser
 Уничтожьте мишень и не пораньтесь
 
@@ -2356,6 +2374,15 @@ Franchir la fosse grâce au souffle
 Détourner la roquette
 Отклони ракету
 
+Sous-marin
+Подводная лодка
+
+Missiles : {0}
+Ракеты: {0}
+
+Tirer un missile
+Выпустить ракету
+
 Une étoile en {0} ouvre ce niveau
 Звезда на уровне {0} открывает этот уровень
 
@@ -2389,3 +2416,20 @@ Droit au but
 Le bunker
 Бункер
 
+Naviguer
+Плыть
+
+Trois coups
+Три выстрела
+
+Derrière la falaise
+За утёсом
+
+Passer le tunnel
+Пройти туннель
+
+Détruire les trois cibles
+Уничтожить три цели
+
+Sauve qui peut
+Спасайся кто может

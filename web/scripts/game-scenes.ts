@@ -49,6 +49,36 @@ const PHONE_PLAY_BUTTON = { x: 422, y: 163 };
 const PHONE_LOCAL_BUTTON = { x: 420, y: 131 };
 const PHONE_LAUNCH_BUTTON = { x: 748, y: 30 };
 
+const DRAWN_BUTTON = { x: 877, y: 98 };
+const DRAWING_ROW = { x: 1060, y: 628 };
+const SHAPED_CHOICE = { x: 1060, y: 570 };
+const READY_BUTTON = { x: 639, y: 393 };
+const SHAPE_DONE_BUTTON = { x: 174, y: 202 };
+const SHAPE_LINE: Point[] = [
+	{ x: 500, y: 300 },
+	{ x: 580, y: 200 },
+	{ x: 660, y: 390 },
+	{ x: 760, y: 190 },
+	{ x: 860, y: 330 },
+	{ x: 960, y: 210 },
+	{ x: 1060, y: 360 },
+	{ x: 1134, y: 280 }
+];
+const PHONE_DRAWN_BUTTON = { x: 294, y: 142 };
+const PHONE_DRAWING_ROW = { x: 607, y: 194 };
+const PHONE_SHAPED_CHOICE = { x: 619, y: 310 };
+const PHONE_READY_BUTTON = { x: 421, y: 227 };
+const PHONE_SHAPE_DONE_BUTTON = { x: 166, y: 268 };
+const PHONE_SHAPE_LINE: Point[] = [
+	{ x: 440, y: 200 },
+	{ x: 490, y: 130 },
+	{ x: 540, y: 210 },
+	{ x: 600, y: 110 },
+	{ x: 650, y: 190 },
+	{ x: 700, y: 140 },
+	{ x: 756, y: 200 }
+];
+
 const SHOT_FRAMES = 1;
 const HOME_FRAMES = 150;
 const LOBBY_FRAMES = 30;
@@ -270,6 +300,52 @@ export const scenes: Record<string, (run: SceneRun) => Promise<void>> = {
 			await run.keep(shot);
 			await page.close();
 		}
+	},
+	async forme(run) {
+		const page = await run.open({ query: '?theme=ete' });
+		await page.step(HOME_FRAMES);
+		for (const button of [PLAY_BUTTON, LOCAL_BUTTON, DRAWN_BUTTON, DRAWING_ROW, SHAPED_CHOICE]) {
+			await click(page, button);
+		}
+		const settings = await page.shot('forme-reglages');
+		await run.keep(settings);
+		await click(page, LAUNCH_BUTTON);
+		await click(page, READY_BUTTON);
+		await page.drag(SHAPE_LINE);
+		const trace = await page.shot('forme-trace');
+		expectNewScreen('forme', settings, trace, MATCH_SHARE);
+		await run.keep(trace);
+		await click(page, SHAPE_DONE_BUTTON);
+		run.count(await page.step(MATCH_START_FRAMES));
+		const map = await page.shot('forme-carte');
+		expectNewScreen('forme', trace, map, MATCH_SHARE);
+		await run.keep(map);
+	},
+	async formeTactile(run) {
+		const page = await run.open({ query: '?theme=ete', touch: true });
+		await page.step(HOME_FRAMES);
+		for (const button of [
+			PHONE_PLAY_BUTTON,
+			PHONE_LOCAL_BUTTON,
+			PHONE_DRAWN_BUTTON,
+			PHONE_DRAWING_ROW,
+			PHONE_SHAPED_CHOICE
+		]) {
+			await touch(page, button);
+		}
+		const settings = await page.shot('forme-tactile-reglages');
+		await run.keep(settings);
+		await touch(page, PHONE_LAUNCH_BUTTON);
+		await touch(page, PHONE_READY_BUTTON);
+		await page.swipe(PHONE_SHAPE_LINE);
+		const trace = await page.shot('forme-tactile-trace');
+		expectNewScreen('forme tactile', settings, trace, MATCH_SHARE);
+		await run.keep(trace);
+		await touch(page, PHONE_SHAPE_DONE_BUTTON);
+		run.count(await page.step(MATCH_START_FRAMES));
+		const map = await page.shot('forme-tactile-carte');
+		expectNewScreen('forme tactile', trace, map, MATCH_SHARE);
+		await run.keep(map);
 	},
 	async tactile(run) {
 		const page = await run.open({ query: '?theme=ete', touch: true, settings: ULTRA });

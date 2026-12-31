@@ -745,6 +745,24 @@ Drawn
 Dessinée
 Drawn
 
+Forme de la carte
+Map shape
+
+Effacer
+Clear
+
+Dessin
+Drawing
+
+Terrain libre
+Free terrain
+
+Tracez l'horizon de votre zone
+Trace the horizon of your zone
+
+Mer
+Sea
+
 Détruire la cible sans se blesser
 Destroy the target without getting hurt
 
@@ -2356,6 +2374,15 @@ Cross the pit with the wind
 Détourner la roquette
 Deflect the rocket
 
+Sous-marin
+Submarine
+
+Missiles : {0}
+Missiles: {0}
+
+Tirer un missile
+Fire a missile
+
 Une étoile en {0} ouvre ce niveau
 One star on {0} opens this level
 
@@ -2389,3 +2416,20 @@ Straight to the point
 Le bunker
 The bunker
 
+Naviguer
+Steer
+
+Trois coups
+Three shots
+
+Derrière la falaise
+Behind the cliff
+
+Passer le tunnel
+Go through the tunnel
+
+Détruire les trois cibles
+Destroy the three targets
+
+Sauve qui peut
+Every man for himself

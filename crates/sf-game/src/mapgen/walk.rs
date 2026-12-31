@@ -648,7 +648,7 @@ mod tests {
         };
         let Underground {
             canvas, terrain, ..
-        } = dig_underground(&settings, seed);
+        } = dig_underground(&settings, None, seed);
         (canvas, terrain)
     }
 

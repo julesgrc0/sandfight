@@ -14,7 +14,7 @@ pub struct Hunt {
 
 fn is_heavy(projectile: &Projectile) -> bool {
     match projectile.load {
-        Load::Shell => true,
+        Load::Shell | Load::Cruise(_) => true,
         Load::Weapon => matches!(
             projectile.weapon,
             WeaponKind::Rocket

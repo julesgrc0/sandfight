@@ -81,7 +81,7 @@ impl Game {
         };
         match self.vehicles[index].kind {
             VehicleKind::Tank => {}
-            VehicleKind::Helicopter => {
+            VehicleKind::Helicopter | VehicleKind::Submarine => {
                 self.take_off_on_demand(index, buttons);
                 return;
             }

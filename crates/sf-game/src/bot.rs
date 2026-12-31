@@ -4,8 +4,8 @@ use crate::bot_grapple::Swing;
 use crate::bot_memory::{Memory, TRACKED_PLAYERS};
 use crate::bot_persona::{Personality, Traits};
 use crate::bot_pilot::{
-    Cockpit, Gunnery, Offer, Ride, Survey, TankSearch, Weights, cleared_terrain, flight_buttons,
-    safe_exit, sortie_value,
+    Cockpit, Gunnery, Offer, Ride, Survey, TankSearch, Weights, cleared_terrain, dive_orders,
+    flight_buttons, safe_exit, sortie_value,
 };
 use crate::bot_planner::{Banned, PlanJob, PlanOptions, Scouting, kill_score, shot_is_safe_for};
 use crate::bot_reach::RetreatSearch;
@@ -28,6 +28,7 @@ use crate::tuning::{
     SHEEP_TICKS,
 };
 use crate::unit::{Facing, Motion, Unit};
+use crate::vehicle::submarine::submerged;
 use crate::vehicle::tank::barrel_step;
 use crate::vehicle::{VehicleKind, VehicleMotion};
 use crate::walker::WalkerKind;
@@ -920,6 +921,11 @@ impl Bot {
             let Ride::Aboard(cockpit) = &mut self.turn.ride else {
                 return TickInput::default();
             };
+            if vehicle.kind == VehicleKind::Submarine {
+                let weights = Weights::of(self.tuning());
+                let priorities = self.priorities(game);
+                return dive_orders(game, vehicle, unit.id, &priorities, weights);
+            }
             return buttons_input(flight_buttons(game, vehicle, unit.player, cockpit));
         }
         if self.turn.action_ticks - self.turn.thinking_since <= THINK_DELAY_TICKS
@@ -931,6 +937,7 @@ impl Bot {
             VehicleKind::Tank => self.man_the_tank(game, unit.id),
             VehicleKind::Helicopter => self.man_the_helicopter(game, unit),
             VehicleKind::Borer => self.step_out(game, unit.id),
+            VehicleKind::Submarine => self.man_the_submarine(game, unit),
         }
     }
 
@@ -1011,6 +1018,26 @@ impl Bot {
             .hatch_exit(unit.id)
             .is_none_or(|spot| !safe_exit(game, unit, spot));
         if !stranded && sortie_value(game, &cleared_terrain(game), helicopter, unit.player) == 0 {
+            return self.step_out(game, unit.id);
+        }
+        self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
+        self.state = BotState::Fire;
+        self.step = CodeStep::Fire;
+        buttons_input(Buttons::UP)
+    }
+
+    fn man_the_submarine(&mut self, game: &Game, unit: &Unit) -> TickInput {
+        let Some(submarine) = game.vehicle_of(unit.id) else {
+            return TickInput::default();
+        };
+        let afloat = submerged(game.world(), submarine.rect());
+        if !self.tuning().drives || !afloat || game.shot_fired() {
+            return self.step_out(game, unit.id);
+        }
+        let ashore = game
+            .hatch_exit(unit.id)
+            .is_some_and(|spot| safe_exit(game, unit, spot));
+        if submarine.rounds == 0 && ashore {
             return self.step_out(game, unit.id);
         }
         self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));

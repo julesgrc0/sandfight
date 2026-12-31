@@ -347,6 +347,11 @@ impl Game {
                     projectile.weapon == WeaponKind::Banana && projectile.fuse.is_none()
                 }
                 Load::Shell | Load::Bullet => projectile.fuse.is_none(),
+                Load::Cruise(_) => {
+                    projectile.weapon == WeaponKind::HomingMissile
+                        && projectile.homing.is_some()
+                        && projectile.fuse.is_none()
+                }
                 Load::Girder(_) => {
                     projectile.weapon == WeaponKind::Girder
                         && projectile.homing.is_some()
@@ -378,7 +383,8 @@ impl Game {
                     && projectile.load == Load::Weapon
                     && projectile.fuse.is_none();
                 let lobbed = matches!(projectile.load, Load::Girder(_) | Load::Kit(_));
-                (missile || lobbed) && self.world.in_bounds(target.x, target.y)
+                let cruise = matches!(projectile.load, Load::Cruise(_));
+                (missile || lobbed || cruise) && self.world.in_bounds(target.x, target.y)
             })
         })
     }
@@ -791,6 +797,10 @@ fn write_load(hasher: &mut StateHasher, load: Load) {
         Load::Shell => hasher.write_u8(2),
         Load::Bullet => hasher.write_u8(3),
         Load::Banana => hasher.write_u8(4),
+        Load::Cruise(vehicle) => {
+            hasher.write_u8(8);
+            hasher.write_u8(vehicle);
+        }
         Load::Girder(lean) => {
             hasher.write_u8(5);
             hasher.write_u8(lean as u8);

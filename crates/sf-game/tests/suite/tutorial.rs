@@ -19,6 +19,7 @@ fn subjects() -> impl Iterator<Item = Subject> {
         VehicleKind::Tank,
         VehicleKind::Helicopter,
         VehicleKind::Borer,
+        VehicleKind::Submarine,
     ];
     WeaponKind::ALL
         .into_iter()
@@ -693,6 +694,7 @@ fn vehicle_missions_park_their_vehicle() {
         VehicleKind::Tank,
         VehicleKind::Helicopter,
         VehicleKind::Borer,
+        VehicleKind::Submarine,
     ] {
         let mut course = Course::new(Subject::Vehicle(kind), Level::Easy);
         let parked = course.game().vehicles()[0].pos;
