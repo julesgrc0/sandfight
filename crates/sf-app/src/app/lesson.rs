@@ -646,6 +646,7 @@ impl App {
                 &MarkView {
                     marks: &image.marks,
                     labels: &[],
+                    arrows: &[],
                     camera: &lesson.camera,
                     screen: (stage.w, stage.h),
                     origin: (stage.x, stage.y),

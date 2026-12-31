@@ -6,11 +6,11 @@ use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
 use crate::mission_framing::{TextMetrics, WIND_LABEL};
 use crate::mission_layout::{
-    BOB, EndCard, HintChip, MARK_GAP, MARK_ICON, MARK_MARGIN, MissionPanel, WindBox, counter_text,
-    edge_arrow, end_card, iconed_room, mark_rect, mark_slot, shared_frames, target_frame,
-    title_scale,
+    BOB, EndCard, HintChip, MARK_ICON, MissionPanel, WindBox, counter_text, edge_arrow, end_card,
+    iconed_room, mark_rect, mark_spot, title_scale,
 };
 use crate::page_scroll::PageFrame;
+use crate::target_arrow::TargetArrow;
 use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
 use crate::tutorial::{Emblem, EndAction, EndButton, EndContent, TutorialProgress};
@@ -97,6 +97,7 @@ pub enum PanelPress {
 pub struct MarkView<'a> {
     pub marks: &'a [Mark],
     pub labels: &'a [ViewRect],
+    pub arrows: &'a [TargetArrow],
     pub camera: &'a Camera,
     pub screen: (i32, i32),
     pub origin: (i32, i32),
@@ -392,16 +393,8 @@ impl UiResources {
             .into_iter()
             .flatten()
             .collect();
-        let side = MARK_ICON * scale;
-        let slot_of = |rect: &ViewRect| mark_slot(rect, &taken, &view.area, side, MARK_GAP * scale);
-        let mut targets = Vec::new();
         for mark in view.marks {
-            let margin = if mark.kind == MarkKind::Target {
-                MARK_MARGIN
-            } else {
-                0
-            };
-            let rect = mark_rect(view.camera, view.screen, mark.area, margin)
+            let rect = mark_rect(view.camera, view.screen, mark.area, 0)
                 .shifted(view.origin.0, view.origin.1);
             let (icon, tint) = match mark.kind {
                 MarkKind::Target => (Icon::Target, colors.danger),
@@ -412,22 +405,35 @@ impl UiResources {
             };
             let center = (rect.x + rect.w / 2, rect.y + rect.h / 2);
             let card_side = ARROW_CARD * scale;
+            if mark.kind == MarkKind::Target {
+                continue;
+            }
             if let Some((card, chevron)) = edge_arrow(&view.area, &view.panel, center, card_side) {
                 self.draw_card(d, &card);
                 self.draw_glyph(d, &card, chevron, tint, scale);
                 continue;
             }
-            if mark.kind == MarkKind::Target {
-                targets.push(target_frame(&rect, view.labels, border(scale)));
-                continue;
-            }
-            self.draw_dashes(d, &rect, scale, clock, tint);
-            self.draw_glyph(d, &slot_of(&rect), icon, tint, scale);
+            self.draw_dashes(d, &rect, view.labels, (scale, clock), tint);
+            let spot = mark_spot(&rect, view.labels, &taken, &view.area, scale);
+            self.draw_glyph(d, &spot, icon, tint, scale);
         }
-        for frame in shared_frames(targets, side) {
-            self.draw_corners(d, &frame, scale, colors.danger);
-            let slot = slot_of(&frame).shifted(0, bob);
-            self.draw_glyph(d, &slot, Icon::Target, colors.danger, scale);
+        for arrow in view.arrows {
+            self.draw_target_arrow(d, arrow, bob, scale);
+        }
+    }
+
+    pub(crate) fn draw_target_arrow(
+        &self,
+        d: &mut impl RaylibDraw,
+        arrow: &TargetArrow,
+        bob: i32,
+        scale: i32,
+    ) {
+        let tint = self.tint(Rgba::hex(0xffffff));
+        let (disc, tips) = &self.arrow;
+        let tip = &tips[arrow.pointing as usize];
+        for (sprite, rect) in [(disc, arrow.disc(scale)), (tip, arrow.tip(scale))] {
+            sprite.draw(d, bounds(&rect.shifted(0, bob)), false, tint);
         }
     }
 
@@ -459,8 +465,8 @@ impl UiResources {
         &self,
         d: &mut impl RaylibDraw,
         rect: &ViewRect,
-        scale: i32,
-        clock: f32,
+        numbers: &[ViewRect],
+        (scale, clock): (i32, f32),
         tint: Rgba,
     ) {
         let dash = DASH * scale;
@@ -474,6 +480,9 @@ impl UiResources {
                 (to > from).then_some((from, to - from))
             })
         };
+        let drawn = |dash: ViewRect| {
+            (!numbers.iter().any(|number| number.intersects(&dash))).then_some(dash)
+        };
         for (from, long) in along(rect.w) {
             for y in [rect.y, rect.y + rect.h - thick] {
                 let dash = ViewRect {
@@ -482,7 +491,9 @@ impl UiResources {
                     w: long,
                     h: thick,
                 };
-                self.block(d, &dash, tint);
+                if let Some(dash) = drawn(dash) {
+                    self.block(d, &dash, tint);
+                }
             }
         }
         for (from, long) in along(rect.h) {
@@ -493,7 +504,9 @@ impl UiResources {
                     w: thick,
                     h: long,
                 };
-                self.block(d, &dash, tint);
+                if let Some(dash) = drawn(dash) {
+                    self.block(d, &dash, tint);
+                }
             }
         }
     }

@@ -84,6 +84,7 @@ pub struct UiResources {
     dense: Cell<bool>,
     inert: Cell<bool>,
     stars: [Sprite; 2],
+    arrow: (Sprite, [Sprite; 4]),
     clip: Cell<Option<ViewRect>>,
     focused_at: Cell<Option<ViewRect>>,
 }
@@ -285,9 +286,19 @@ pub(crate) fn load_samples(atlas: &mut SpriteAtlas) -> Vec<(Material, Sprite)> {
         .collect()
 }
 
-fn load_stars(atlas: &mut SpriteAtlas) -> [Sprite; 2] {
-    let catalog = Catalog::load();
+fn load_stars(atlas: &mut SpriteAtlas, catalog: &Catalog) -> [Sprite; 2] {
     [0, 1].map(|frame| atlas.insert(&catalog.render(SpriteId::UiStar, frame, Team::Red)))
+}
+
+fn load_arrow(atlas: &mut SpriteAtlas, catalog: &Catalog) -> (Sprite, [Sprite; 4]) {
+    let disc = atlas.insert(&catalog.render(SpriteId::MarkTarget, 0, Team::Red));
+    let mut tip = catalog.render(SpriteId::MarkTargetTip, 0, Team::Red);
+    let tips = [(); 4].map(|()| {
+        let sprite = atlas.insert(&tip);
+        tip = tip.turned();
+        sprite
+    });
+    (disc, tips)
 }
 
 impl UiResources {
@@ -299,9 +310,12 @@ impl UiResources {
             .map(|material| (material, material_swatch(material)))
             .collect();
         let samples = load_samples(atlas);
-        let stars = load_stars(atlas);
+        let catalog = Catalog::load();
+        let stars = load_stars(atlas, &catalog);
+        let arrow = load_arrow(atlas, &catalog);
         Self {
             stars,
+            arrow,
             clip: Cell::new(None),
             focused_at: Cell::new(None),
             font,

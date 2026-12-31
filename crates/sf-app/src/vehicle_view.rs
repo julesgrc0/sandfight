@@ -1,6 +1,6 @@
 use crate::battle_view::{
-    BattleView, Pending, Placement, Tag, WorldFrame, draw_exhaust, hp_label_rect, marker_zone,
-    team_of,
+    BattleView, Pending, Placement, Tag, WorldFrame, body_center, draw_exhaust, hp_label_rect,
+    marker_zone, team_of,
 };
 use crate::draw_stats;
 use crate::effects::Struck;
@@ -624,6 +624,14 @@ impl BattleView {
                 above,
                 marker,
                 stock: None,
+                aim: frame
+                    .sight
+                    .as_ref()
+                    .filter(|sight| sight.aims_at(vehicle.rect()))
+                    .map(|_| {
+                        let size = (rect.width(), rect.height());
+                        body_center(origin, size, zoom)
+                    }),
             });
             if diver && vehicle.motion == VehicleMotion::Flying {
                 let under = origin.1 + (rect.height() as f32 * zoom).round() as i32 + gap;

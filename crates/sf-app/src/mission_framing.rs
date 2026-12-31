@@ -326,14 +326,10 @@ mod tests {
     use crate::hints::Device;
     use crate::key_names::KeyNames;
     use crate::layout::{Insets, ui_scale};
-    use crate::mission_layout::{
-        BOB, MARK_GAP, MARK_ICON, MARK_MARGIN, mark_rect, mark_slot, shared_frames, target_frame,
-    };
     use crate::pad_clearance::{ACTOR_SPRITE, actor_rects, veiled_parts};
     use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
     use crate::setup_layout::TEST_SCREENS;
     use crate::tutorial::subjects;
-    use crate::widget_style::border;
     use sf_assets::{Catalog, Font, SpriteId};
     use sf_game::tutorial::Subject;
     use sf_game::{Buttons, TickInput, WeaponKind};
@@ -483,7 +479,6 @@ mod tests {
                         touched: true,
                         weapon: course.game().selected_weapon(),
                         course: &course,
-                        framing: &framing,
                         camera: &camera,
                         font: &font,
                         catalog: &catalog,
@@ -754,7 +749,6 @@ mod tests {
         touched: bool,
         weapon: WeaponKind,
         course: &'a Course,
-        framing: &'a MissionFraming,
         camera: &'a Camera,
         font: &'a Font,
         catalog: &'a Catalog,
@@ -861,7 +855,6 @@ mod tests {
                         touched: touch.is_some(),
                         weapon,
                         course: &course,
-                        framing: &framing,
                         camera: &camera,
                         font: &font,
                         catalog: &catalog,
@@ -932,7 +925,6 @@ mod tests {
                         touched: coarse,
                         weapon: course.game().selected_weapon(),
                         course: &course,
-                        framing: &framing,
                         camera: &camera,
                         font: &font,
                         catalog: &catalog,
@@ -1057,91 +1049,5 @@ mod tests {
         });
         assert!(checked > 300, "{checked}");
         assert!(joined.is_empty(), "{}: {joined:?}", joined.len());
-    }
-
-    #[test]
-    fn target_marks_leave_the_health_of_every_target_readable() {
-        let mut checked = 0;
-        let mut crossed = Vec::new();
-        on_every_framed_mission(|framed| {
-            let (screen, scale, course, camera) =
-                (framed.screen, framed.scale, framed.course, framed.camera);
-            let framing = framed.framing;
-            if !course
-                .mission()
-                .steps
-                .iter()
-                .any(|step| matches!(step.goal, Goal::Destroy | Goal::See(_, None)))
-            {
-                return;
-            }
-            let taken: Vec<Rect> = [Some(framing.panel.frame), framing.panel.pause]
-                .into_iter()
-                .flatten()
-                .collect();
-            let pupil = course.pupil().id;
-            let marks = course.marks();
-            let aimed: Vec<_> = course
-                .game()
-                .units()
-                .iter()
-                .filter(|unit| unit.id != pupil && unit.alive)
-                .filter(|unit| {
-                    marks.is_empty()
-                        || marks
-                            .iter()
-                            .any(|mark| mark.kind == MarkKind::Target && mark.area == unit.rect())
-                })
-                .collect();
-            for lifted in [false, true] {
-                let mut labels = Vec::new();
-                let mut frames = Vec::new();
-                for unit in &aimed {
-                    let label = framed.health_label(unit, lifted);
-                    let rect = mark_rect(camera, screen, unit.rect(), MARK_MARGIN);
-                    labels.push(label);
-                    frames.push(target_frame(&rect, &[label], border(scale)));
-                }
-                let groups = shared_frames(frames, MARK_ICON * scale);
-                for label in &labels {
-                    checked += 1;
-                    let holding = groups
-                        .iter()
-                        .filter(|group| {
-                            label.x >= group.x + border(scale)
-                                && label.y >= group.y + border(scale)
-                                && label.x + label.w <= group.x + group.w - border(scale)
-                                && label.y + label.h <= group.y + group.h - border(scale)
-                        })
-                        .count();
-                    let reaching = groups
-                        .iter()
-                        .filter(|group| group.intersects(label))
-                        .count();
-                    let touched = groups.iter().any(|group| {
-                        let slot = mark_slot(
-                            group,
-                            &taken,
-                            &framing.safe.area,
-                            MARK_ICON * scale,
-                            MARK_GAP * scale,
-                        );
-                        (-BOB * scale..=BOB * scale)
-                            .any(|bob| slot.shifted(0, bob).intersects(label))
-                    });
-                    if holding != 1 || reaching != 1 || touched {
-                        crossed.push((
-                            screen,
-                            framed.touched,
-                            framed.weapon,
-                            *label,
-                            groups.clone(),
-                        ));
-                    }
-                }
-            }
-        });
-        assert!(checked > 300, "{checked}");
-        assert!(crossed.is_empty(), "{}: {crossed:#?}", crossed.len());
     }
 }

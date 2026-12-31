@@ -1,6 +1,7 @@
 use super::*;
 use crate::aim_guide::{building_rings, girder_ring};
 use crate::reactions_view::BubbleSpec;
+use crate::target_arrow::Sight;
 use crate::time_shader::TimeLook;
 
 struct WorldInputs<'a> {
@@ -76,6 +77,12 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
                 .mission
                 .as_ref()
                 .and_then(|mission| mission.readout(game.tick())),
+            sight: camera.mission.as_ref().map(|mission| Sight {
+                targets: &mission.targets,
+                area: inputs.plan.safe.area,
+                taken: vec![mission.covered],
+                scale: inputs.plan.scale,
+            }),
             scale: inputs.plan.scale,
         },
         scenery: run.scenery.as_ref().map(|scenery| (scenery_view, scenery)),

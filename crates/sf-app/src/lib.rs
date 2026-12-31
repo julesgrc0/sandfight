@@ -119,6 +119,7 @@ pub mod staging;
 pub mod stats;
 #[cfg(test)]
 mod suite;
+pub mod target_arrow;
 #[cfg(test)]
 mod test_game;
 pub mod text_bridge;

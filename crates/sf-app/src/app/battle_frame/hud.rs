@@ -118,6 +118,7 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
             &MarkView {
                 marks: &mission.marks,
                 labels: &ctx.battle.hp_labels(),
+                arrows: &ctx.battle.target_arrows(),
                 origin: (0, 0),
                 camera: view_camera,
                 screen: (viewport.w, viewport.h),

@@ -214,6 +214,11 @@ impl BattleView {
                 number,
                 above,
                 marker: None,
+                aim: frame
+                    .sight
+                    .as_ref()
+                    .filter(|sight| sight.aims_at(building.rect()))
+                    .map(|_| (origin.0 + width / 2, (roof + top) / 2)),
                 stock: stocked.then_some(ViewRect {
                     x: origin.0,
                     y: roof,

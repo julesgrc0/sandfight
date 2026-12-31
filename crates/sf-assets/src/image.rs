@@ -99,6 +99,16 @@ impl RgbaImage {
         out
     }
 
+    pub fn turned(&self) -> RgbaImage {
+        let mut out = RgbaImage::new(self.height, self.width);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                out.set(self.height - 1 - y, x, self.get(x, y));
+            }
+        }
+        out
+    }
+
     pub fn mirrored(&self) -> RgbaImage {
         let mut out = RgbaImage::new(self.width, self.height);
         for y in 0..self.height {

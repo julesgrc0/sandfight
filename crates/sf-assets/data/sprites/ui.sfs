@@ -82,3 +82,24 @@ hhh.hhh
 ..h.h..
 .h.h.h.
 .h...h.
+
+sprite mark_target 13 13 1
+..kkkkkkkkk..
+.klllllllllk.
+klllwwwwwlllk
+kllwlllllwllk
+klwlllllllwlk
+klwlllwlllwlk
+klwllwwwllwlk
+klwlllwlllwlk
+klwlllllllwlk
+kllwlllllwllk
+klllwwwwwlllk
+.klllllllllk.
+..kkkkkkkkk..
+
+sprite mark_target_tip 7 4 1
+klllllk
+.klllk.
+..klk..
+...k...

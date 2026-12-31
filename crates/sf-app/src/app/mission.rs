@@ -19,7 +19,7 @@ use crate::tutorial::{
     mission_status,
 };
 use crate::ui::{PanelPress, PanelView};
-use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mark, Outcome, PUPIL, Subject};
+use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mark, MarkKind, Outcome, PUPIL, Subject};
 use sf_game::{BotLevel, WeaponKind};
 use sf_lang::tr;
 
@@ -111,6 +111,7 @@ pub(super) struct MissionFrame {
     wind: Option<(WindBox, f32)>,
     pub covered: ViewRect,
     pub marks: Vec<Mark>,
+    pub targets: Vec<IRect>,
     hints: Vec<Hint>,
     chips: Vec<HintChip>,
     alpha: f32,
@@ -418,6 +419,12 @@ impl App {
                 content,
             )
         });
+        let marks = if ending { Vec::new() } else { course.marks() };
+        let targets = marks
+            .iter()
+            .filter(|mark| mark.kind == MarkKind::Target)
+            .map(|mark| mark.area)
+            .collect();
         Some(MissionFrame {
             emblem: Emblem::from(subject),
             title: tr(course.mission().title),
@@ -443,7 +450,8 @@ impl App {
                 covered_by(scene.panel.frame, scene.bubble.as_ref()),
                 |covered, wind| union(&covered, &wind.frame),
             ),
-            marks: if ending { Vec::new() } else { course.marks() },
+            marks,
+            targets,
             chips: hint_chips(&scene.zone, scale, &sizes),
             hints,
             alpha,
