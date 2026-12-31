@@ -6,7 +6,9 @@ use crate::event::GameEvent;
 use crate::flyover::Cargo;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
-use crate::settings::{CrateRate, GameSettings, MapSize};
+use crate::mapgen::generate_shaped;
+use crate::settings::{CrateRate, GameSettings, MapSize, TerrainMode};
+use crate::skyline::{Skyline, shape_bounds};
 use crate::tuning::{
     CRUISE_RADIUS, SUBMARINE_DRAFT, SUBMARINE_FUSE_TICKS, SUBMARINE_HP, SUBMARINE_MISSILES,
     SUBMARINE_WIDTH, UNIT_HEIGHT, UNIT_WIDTH,
@@ -146,6 +148,34 @@ fn a_dry_map_never_gets_a_submarine() {
             .iter()
             .all(|&(kind, _)| kind != VehicleKind::Submarine)
     );
+}
+
+#[test]
+fn a_drawn_skyline_only_offers_berths_in_deep_water() {
+    for map_size in MapSize::ALL {
+        let settings = GameSettings {
+            map_size,
+            terrain: TerrainMode::Shaped,
+            ..GameSettings::default()
+        };
+        let (width, height) = map_size.dimensions();
+        let (top, bottom) = shape_bounds(height);
+        for row in [top, bottom] {
+            let line: Vec<u8> = std::iter::repeat_n((row as u16).to_le_bytes(), width as usize)
+                .flatten()
+                .collect();
+            let skyline = Skyline::decode(&settings, &line).expect("a line within bounds");
+            let (world, _) = generate_shaped(&settings, 2, &skyline, 5);
+            let found = berths(&world);
+            assert!(!found.is_empty(), "{map_size:?} {row}");
+            for x in found {
+                assert!(
+                    (x..x + SUBMARINE_WIDTH).all(|x| deep(&world, x)),
+                    "{map_size:?} {row} {x}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
