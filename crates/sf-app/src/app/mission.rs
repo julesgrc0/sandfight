@@ -5,7 +5,7 @@ use crate::hints::{Cap, Controls, Device, Hint, HintFade, touch_parts};
 use crate::hud::HudLayout;
 use crate::input::Key;
 use crate::mission_framing::{
-    chip_size, current_step, mission_framing, mission_parts, wrapped_size,
+    chip_size, current_step, mission_framing, mission_layout, wrapped_size,
 };
 use crate::mission_layout::{ChipSize, EndCard, HintChip, MissionPanel, hint_chips};
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
@@ -105,8 +105,7 @@ pub(super) struct MissionFrame {
 }
 
 pub(super) fn mission_pad(pad: &mut PadLayout) {
-    pad.shown = mission_parts(pad.shown);
-    pad.idle = mission_parts(pad.idle);
+    mission_layout(pad);
 }
 
 fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {

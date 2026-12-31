@@ -6,11 +6,14 @@ use crate::mission_layout::{
     ChipSize, MissionPanel, PanelContent, cap_width, clear_rects, hint_chips, hint_zone,
     mission_panel,
 };
+use crate::pad_clearance::Staging;
 use crate::safe_layout::SafeScreen;
-use crate::stage_camera::{StageView, stage_view};
+use crate::stage_camera::{StageView, chosen_room, core_of, stage_view};
 use crate::touch::{PadControl, PadLayout, PadPart, PadParts};
 use crate::tutorial::{limit_text, mission_status};
-use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mission};
+use sf_core::IRect;
+use sf_game::Unit;
+use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, MarkKind, Mission};
 use sf_lang::tr;
 
 const HIGHEST_LOWEST_LEVEL: i32 = 3;
@@ -36,6 +39,27 @@ pub fn mission_parts(allowed: PadParts) -> PadParts {
     allowed
         .without(PadPart::Button(PadControl::Triangle))
         .without(PadPart::Button(PadControl::Chat))
+        .without(PadPart::Button(PadControl::L1))
+        .without(PadPart::Button(PadControl::R1))
+}
+
+pub fn mission_layout(pad: &mut PadLayout) {
+    pad.shown = mission_parts(pad.shown);
+    pad.idle = mission_parts(pad.idle);
+    for (freed, raised) in [
+        (PadControl::L1, PadControl::L2),
+        (PadControl::R1, PadControl::Fuse),
+    ] {
+        let spot = pad.buttons.iter().find(|(control, _)| *control == freed);
+        let Some(spot) = spot.map(|(_, rect)| *rect) else {
+            continue;
+        };
+        for (control, rect) in &mut pad.buttons {
+            if *control == raised {
+                *rect = spot;
+            }
+        }
+    }
 }
 
 pub fn current_step(course: &Course) -> usize {
@@ -132,7 +156,8 @@ pub fn mission_framing(
     let safe = base.under_panel(bottom);
     let pad: Option<PadLayout> = touch.map(|parts| {
         let mut pad = safe.pad();
-        pad.shown = mission_parts(parts);
+        pad.shown = parts;
+        mission_layout(&mut pad);
         pad
     });
     let weapon = course.game().selected_weapon();
@@ -165,13 +190,22 @@ pub fn mission_framing(
         .unwrap_or(zone.y + zone.h);
     let clear = clear_rects(&safe, pad.as_ref(), bottom, band);
     let center = course.pupil().center();
-    let view = stage_view(
+    let staged = stage_view(
         course.stage(),
         (center.x as f32, center.y as f32),
         safe.screen,
         &clear,
         scale.min(HIGHEST_LOWEST_LEVEL),
     );
+    let view = match pad.as_ref().filter(|_| !clear.is_empty()) {
+        Some(pad) => {
+            let core = core_of(course.stage(), (center.x as f32, center.y as f32));
+            let (fitting, room) = chosen_room(core, &clear, safe.screen);
+            let held = (fitting >= staged.level).then_some((core, room));
+            clear_of_pad(staged, course, pad, covered, held, safe.screen, text)
+        }
+        None => staged,
+    };
     MissionFraming {
         panel,
         bubble,
@@ -183,6 +217,57 @@ pub fn mission_framing(
     }
 }
 
+fn nearest_target(course: &Course) -> Option<&Unit> {
+    let marks = course.marks();
+    let pupil = course.pupil();
+    let from = pupil.center();
+    course
+        .game()
+        .units()
+        .iter()
+        .filter(|unit| unit.alive && unit.id != pupil.id)
+        .filter(|unit| {
+            marks
+                .iter()
+                .any(|mark| mark.kind == MarkKind::Target && mark.area == unit.rect())
+        })
+        .min_by_key(|unit| {
+            let at = unit.center();
+            (at.x - from.x).pow(2) + (at.y - from.y).pow(2)
+        })
+}
+
+fn clear_of_pad(
+    view: StageView,
+    course: &Course,
+    pad: &PadLayout,
+    covered: Rect,
+    core: Option<(IRect, Rect)>,
+    screen: (i32, i32),
+    text: &TextMetrics,
+) -> StageView {
+    let fused = course.game().selected_weapon().spec().uses_fuse;
+    let settings = course.game().settings();
+    let obstacles = pad
+        .parts()
+        .into_iter()
+        .filter(|(part, _)| fused || *part != PadPart::Button(PadControl::Fuse))
+        .map(|(_, rect)| rect)
+        .chain(std::iter::once(covered))
+        .collect();
+    Staging {
+        screen,
+        grid: settings.grid_size(),
+        bounded: settings.sea_margin() > 0,
+        obstacles,
+        pupil: course.pupil(),
+        target: nearest_target(course),
+        core,
+        text,
+    }
+    .clear(view)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,20 +275,24 @@ mod tests {
     use crate::battle_view::{hp_label_rect, outlined};
     use crate::bindings::Bindings;
     use crate::camera::Camera;
+    use crate::camera::{MAX_ZOOM, MIN_ZOOM};
     use crate::gamepad::PadBindings;
+    use crate::hint_bulb::covered_by;
     use crate::hints::Device;
     use crate::key_names::KeyNames;
     use crate::layout::{Insets, ui_scale};
     use crate::mission_layout::{
         BOB, MARK_GAP, MARK_ICON, MARK_MARGIN, mark_rect, mark_slot, shared_frames, target_frame,
     };
+    use crate::pad_clearance::{ACTOR_SPRITE, actor_rects, veiled_parts};
+    use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
     use crate::setup_layout::TEST_SCREENS;
-    use crate::stage_camera::{chosen_room, core_of};
+    use crate::tutorial::subjects;
     use crate::widget_style::border;
     use sf_assets::{Catalog, Font, SpriteId};
-    use sf_game::Unit;
     use sf_game::WeaponKind;
-    use sf_game::tutorial::{MarkKind, Subject};
+    use sf_game::tutorial::Subject;
+    use std::collections::BTreeMap;
 
     const LABEL_GAP: i32 = 2;
 
@@ -261,7 +350,11 @@ mod tests {
                         && from.1 >= room.y - slack
                         && to.0 <= room.x + room.w + slack
                         && to.1 <= room.y + room.h + slack;
-                    if !inside {
+                    let traded = touch.is_some()
+                        && pupil_keeps_the_core_out(
+                            &framing, &course, &camera, screen, &text, room,
+                        );
+                    if !inside && !traded {
                         hidden.push((screen, touch.is_some(), weapon, room, from, to));
                     }
                 }
@@ -269,6 +362,155 @@ mod tests {
         }
         assert!(checked > 300, "{checked}");
         assert!(hidden.is_empty(), "{}: {hidden:#?}", hidden.len());
+    }
+
+    fn played_pad(framing: &MissionFraming, course: &Course) -> PadLayout {
+        let moment = PadMoment {
+            local_turn: true,
+            menu_open: false,
+            chat_available: false,
+            zoom: framing.view.level,
+            zoom_range: (MIN_ZOOM, MAX_ZOOM),
+            choosing: false,
+        };
+        let show = pad_show(&PadNeeds::of(course.game(), moment));
+        let mut pad = framing.safe.pad();
+        pad.shown = show.shown;
+        pad.idle = show.idle;
+        mission_layout(&mut pad);
+        pad
+    }
+
+    #[test]
+    fn no_mission_hides_its_actors_under_the_pad() {
+        let font = Font::load();
+        let catalog = Catalog::load();
+        let (keys, names, pads) = (
+            Bindings::default(),
+            KeyNames::default(),
+            PadBindings::default(),
+        );
+        let mut checked = 0;
+        let mut hidden = BTreeMap::new();
+        for (screen, _) in TEST_SCREENS.into_iter().filter(|(_, coarse)| *coarse) {
+            let scale = ui_scale(screen, true);
+            let measure =
+                |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
+            let text = TextMetrics {
+                scale,
+                line: font.height() as i32 * scale,
+                measure: &measure,
+            };
+            let controls = Controls {
+                device: Device::Touch,
+                keys: &keys,
+                names: &names,
+                pad: &pads,
+            };
+            for subject in subjects() {
+                for level in Level::ALL {
+                    let course = Course::new(subject, level);
+                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let framing = mission_framing(
+                        base,
+                        &course,
+                        Some(PadParts::ALL),
+                        &controls,
+                        &text,
+                        Hinting::default(),
+                    );
+                    let view = framing.view;
+                    let grid = course.game().settings().grid_size();
+                    let mut camera = Camera::at(view.level as f32, view.center);
+                    let reach = view.reach(grid, camera.zoom);
+                    keep_in_view(&mut camera, reach, screen, true);
+                    let framed = Framed {
+                        screen,
+                        scale,
+                        touched: true,
+                        weapon: course.game().selected_weapon(),
+                        course: &course,
+                        framing: &framing,
+                        camera: &camera,
+                        font: &font,
+                        catalog: &catalog,
+                    };
+                    let pad = played_pad(&framing, &course);
+                    let veiled = veiled_parts(&pad, &camera, screen, course.game().units(), &text);
+                    let marks = course.marks();
+                    let pupil = course.pupil().id;
+                    for unit in course.game().units().iter().filter(|unit| unit.alive) {
+                        let targeted = marks
+                            .iter()
+                            .any(|mark| mark.kind == MarkKind::Target && mark.area == unit.rect());
+                        if unit.id != pupil && !targeted {
+                            continue;
+                        }
+                        checked += 1;
+                        let shape = [framed.body(unit), framed.health_label(unit, false)];
+                        for (part, rect) in pad.parts() {
+                            if shape.iter().any(|piece| piece.intersects(&rect)) {
+                                if unit.id != pupil && veiled.contains(part) {
+                                    continue;
+                                }
+                                let who = if unit.id == pupil { "pupil" } else { "target" };
+                                *hidden
+                                    .entry((screen, who, format!("{part:?}")))
+                                    .or_insert(0) += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 700, "{checked}");
+        assert!(
+            hidden.is_empty(),
+            "{}: {hidden:#?}",
+            hidden.values().sum::<i32>()
+        );
+    }
+
+    #[test]
+    fn the_actor_footprint_matches_the_soldier_sprite() {
+        let catalog = Catalog::load();
+        let sprite = catalog.sprite(SpriteId::UnitIdle);
+        assert_eq!(ACTOR_SPRITE, (sprite.width as i32, sprite.height as i32));
+    }
+
+    fn pupil_keeps_the_core_out(
+        framing: &MissionFraming,
+        course: &Course,
+        camera: &Camera,
+        screen: (i32, i32),
+        text: &TextMetrics,
+        room: Rect,
+    ) -> bool {
+        let center = course.pupil().center();
+        let core = core_of(course.stage(), (center.x as f32, center.y as f32));
+        let from = camera.cell_to_screen((core.min_x, core.min_y), screen);
+        let to = camera.cell_to_screen((core.max_x + 1, core.max_y + 1), screen);
+        let slack = framing.view.level;
+        let back = |from: i32, to: i32, start: i32, length: i32| {
+            (start - slack - from).max(0) + (start + length + slack - to).min(0)
+        };
+        let shift = (
+            back(from.0, to.0, room.x, room.w),
+            back(from.1, to.1, room.y, room.h),
+        );
+        let pad = played_pad(framing, course);
+        let covered = covered_by(framing.panel.frame, framing.bubble.as_ref());
+        actor_rects(camera, screen, course.pupil(), text)
+            .into_iter()
+            .map(|piece| piece.shifted(shift.0, shift.1))
+            .any(|piece| {
+                piece.x < 0
+                    || piece.y < 0
+                    || piece.x + piece.w > screen.0
+                    || piece.y + piece.h > screen.1
+                    || piece.intersects(&covered)
+                    || pad.parts().iter().any(|(_, rect)| piece.intersects(rect))
+            })
     }
 
     const DRAFT_HINT: &str = "Montez le canon à mi-hauteur puis maintenez Tirer : le vent pousse la roquette vers la droite, visez à gauche.";
@@ -333,11 +575,13 @@ mod tests {
                 let from = camera.cell_to_screen((core.min_x, core.min_y), screen);
                 let to = camera.cell_to_screen((core.max_x + 1, core.max_y + 1), screen);
                 let slack = view.level;
-                if from.0 < room.x - slack
+                let outside = from.0 < room.x - slack
                     || from.1 < room.y - slack
                     || to.0 > room.x + room.w + slack
-                    || to.1 > room.y + room.h + slack
-                {
+                    || to.1 > room.y + room.h + slack;
+                let traded = coarse
+                    && pupil_keeps_the_core_out(&framing, &course, &camera, screen, &text, room);
+                if outside && !traded {
                     hidden.push((screen, weapon, room, from, to));
                 }
             }
@@ -358,6 +602,26 @@ mod tests {
     }
 
     impl Framed<'_> {
+        fn body(&self, unit: &Unit) -> Rect {
+            let sprite = self.catalog.sprite(SpriteId::UnitIdle);
+            let (width, height) = (sprite.width as i32, sprite.height as i32);
+            let body = unit.rect();
+            let left = (body.min_x + body.max_x + 1) / 2 - width / 2;
+            let bottom = body.max_y + 1;
+            let from = self
+                .camera
+                .cell_to_screen((left, bottom - height), self.screen);
+            let to = self
+                .camera
+                .cell_to_screen((left + width, bottom), self.screen);
+            Rect {
+                x: from.0,
+                y: from.1,
+                w: to.0 - from.0,
+                h: to.1 - from.1,
+            }
+        }
+
         fn health_label(&self, unit: &Unit, lifted: bool) -> Rect {
             let sprite = self.catalog.sprite(SpriteId::UnitIdle);
             let (width, height) = (sprite.width as i32, sprite.height as i32);
