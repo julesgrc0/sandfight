@@ -358,6 +358,23 @@ decay_s 0.06
 lowpass_hz 500
 volume 0.35
 
+sound submarine_engine
+wave sine
+freq_hz 55
+vibrato_depth 0.3
+vibrato_hz 6
+attack_s 0.05
+sustain_s 0.18
+decay_s 0.1
+lowpass_hz 250
+volume 0.4
+
+sound beep
+freq_hz 1300
+sustain_s 0.06
+decay_s 0.04
+volume 0.3
+
 sound cannon
 wave noise
 freq_hz 140

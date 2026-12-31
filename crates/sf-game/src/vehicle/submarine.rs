@@ -125,6 +125,18 @@ impl Game {
             .any(|projectile| projectile.load == Load::Cruise(vehicle))
     }
 
+    pub fn dive_in_hand(&self) -> Option<&Vehicle> {
+        let vehicle = self.vehicle_of(self.active_unit?)?;
+        (self.phase == Phase::Action
+            && vehicle.kind == VehicleKind::Submarine
+            && vehicle.motion == VehicleMotion::Flying)
+            .then_some(vehicle)
+    }
+
+    pub fn submarine_afloat(&self, vehicle: &Vehicle) -> bool {
+        submerged(&self.world, vehicle.rect())
+    }
+
     pub(crate) fn dive(&mut self, index: usize) {
         let submarine = &mut self.vehicles[index];
         let Some(unit) = submarine.driver else {

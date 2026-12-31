@@ -15,6 +15,7 @@ pub enum ShotFx {
     Swing,
     Dust,
     Flare,
+    Spray,
     Quiet,
 }
 
@@ -237,6 +238,7 @@ impl Particles {
             ShotFx::Swing => self.swing(muzzle, &BAT_COLORS, level),
             ShotFx::Dust => self.dust(muzzle, 6, level),
             ShotFx::Flare => self.flare(muzzle, level),
+            ShotFx::Spray => self.water_spray(muzzle, level),
             ShotFx::Quiet => {}
         }
     }
@@ -374,6 +376,21 @@ impl Particles {
                 Grain {
                     weight: 0.5,
                     ..speck
+                },
+                level,
+            );
+        }
+    }
+
+    fn water_spray(&mut self, muzzle: &Muzzle, level: ParticleLevel) {
+        for index in 0..scaled(16, level) {
+            let velocity = self.spray(muzzle.aim, (25.0, 65.0), 0.7);
+            let life = self.roll(DUST_LIFE.0, DUST_LIFE.1);
+            let drop = grain(muzzle.at, velocity, life, pick(&ENERGY_COLORS, index));
+            self.emit(
+                Grain {
+                    weight: 1.0,
+                    ..drop
                 },
                 level,
             );

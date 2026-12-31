@@ -384,6 +384,9 @@ pub fn crosshair_cell(unit: &Unit) -> IVec2 {
 
 pub fn crosshair_cells(game: &Game, reticle: Option<IVec2>) -> [Option<IVec2>; 2] {
     let flying = game.projectiles().iter().find_map(|shot| shot.homing);
+    if flying.is_none() && game.dive_in_hand().is_some() {
+        return [reticle.or(game.target()), None];
+    }
     let Some(unit) = game
         .active_unit()
         .filter(|&id| game.phase() == Phase::Action && game.vehicle_of(id).is_none())

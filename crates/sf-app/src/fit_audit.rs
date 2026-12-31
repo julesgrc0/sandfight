@@ -1111,7 +1111,7 @@ fn every_blast_prompt_fits() {
                     };
                     chip_size(&hint, None, &metrics)
                 };
-                let chips = hatch_chip(&zone, scale, size, &[], top + 2 * scale, &[]);
+                let chips = hatch_chip(&zone, scale, &[size], &[], top + 2 * scale, &[]);
                 let frame = chips[0].frame;
                 if frame.x < zone.x || frame.x + frame.w > zone.x + zone.w {
                     audit.fail(format!("{what} {device:?}: {} ({})", hint.label, frame.w));

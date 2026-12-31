@@ -526,29 +526,32 @@ pub fn hint_chips(zone: &Rect, scale: i32, sizes: &[ChipSize]) -> Vec<HintChip> 
 pub fn hatch_chip(
     zone: &Rect,
     scale: i32,
-    size: ChipSize,
+    sizes: &[ChipSize],
     bodies: &[Rect],
     raised_top: i32,
     buttons: &[Rect],
 ) -> Vec<HintChip> {
-    let sizes = [size];
-    let low = hint_chips(zone, scale, &sizes);
+    let low = hint_chips(zone, scale, sizes);
     let hides = |chip: &HintChip| bodies.iter().any(|body| chip.frame.intersects(body));
     if !low.iter().any(hides) {
         return low;
     }
+    let tall = low
+        .iter()
+        .map(|chip| chip.frame.y + chip.frame.h - low[0].frame.y)
+        .fold(0, i32::max);
     let raised = |top: i32| {
         let band = Rect {
             y: top,
-            h: low[0].frame.h,
+            h: tall,
             ..*zone
         };
-        hint_chips(&band, scale, &sizes)
+        hint_chips(&band, scale, sizes)
     };
     let mut ordered = buttons.to_vec();
     sf_core::sort_by_rank(&mut ordered, |button| [i64::from(button.y), 0, 0, 0]);
     let top = ordered.iter().fold(raised_top, |top, button| {
-        if raised(top)[0].frame.intersects(button) {
+        if raised(top).iter().any(|chip| chip.frame.intersects(button)) {
             button.y + button.h + CHIP_GAP * scale
         } else {
             top
@@ -743,7 +746,7 @@ mod tests {
             caps: vec![16],
             label: (40, 8),
         };
-        hatch_chip(&zone, 1, size, bodies, 52, buttons)[0].frame
+        hatch_chip(&zone, 1, &[size], bodies, 52, buttons)[0].frame
     }
 
     #[test]

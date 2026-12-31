@@ -11,7 +11,7 @@ use crate::vehicle_rest::{Rest, ground_rest};
 use raylib::prelude::*;
 use sf_assets::skin::HEAD_ROOM;
 use sf_assets::{SpriteId, Team};
-use sf_game::tuning::TURRET_ROW;
+use sf_game::tuning::{SUBMARINE_MAX_Y, SUBMARINE_MISSILES, TICKS_PER_SECOND, TURRET_ROW};
 use sf_game::{
     Facing, Game, GameEvent, Phase, SHELL_RADIUS, Unit, Vehicle, VehicleKind, VehicleMotion,
 };
@@ -22,6 +22,19 @@ pub const HELICOPTER_LEAN_DEGREES: f32 = 12.0;
 pub const SMOKE_BELOW_HP: i32 = 40;
 const HELICOPTER_LEAN_SPEED: f32 = 1.8;
 const ROTOR_TICKS: u64 = 3;
+pub const SUBMARINE_LEAN_DEGREES: f32 = 8.0;
+const PROPELLER_TICKS: u64 = 3;
+const BOB_TICKS: u64 = 40;
+const SLOW_BLINK_TICKS: u64 = 40;
+const FAST_BLINK_TICKS: u64 = 6;
+const URGENT_FUSE_TICKS: u32 = 10 * TICKS_PER_SECOND;
+pub(crate) const SUBMARINE_BODY_AT: (i32, i32) = (-16, -7);
+pub(crate) const SUBMARINE_PROPELLER_AT: (i32, i32) = (-16, -2);
+const BUBBLES: u64 = 4;
+const BUBBLE_TICKS: u64 = 32;
+const IDLE_BUBBLE_TICKS: u64 = 96;
+const BUBBLE_RISE_CELLS: f32 = 7.0;
+const MISSILE_PIP_CELLS: i32 = 3;
 const LIGHT_TICKS: u64 = 24;
 const TANK_TURRET_TOP: i32 = -16;
 pub(crate) const TANK_BODY_AT: (i32, i32) = (-14, -12);
@@ -58,8 +71,37 @@ pub fn resting_target(world: &World, vehicle: &Vehicle) -> Rest {
             lean: helicopter_lean(vehicle.vel.x.to_f32()),
             sink: 0.0,
         },
+        (VehicleKind::Submarine, VehicleMotion::Flying) => Rest {
+            lean: submarine_lean(vehicle.vel.y.to_f32(), vehicle.facing),
+            sink: 0.0,
+        },
         _ => Rest::default(),
     }
+}
+
+pub fn submarine_lean(speed: f32, facing: Facing) -> f32 {
+    let toward = if facing == Facing::Left { -1.0 } else { 1.0 };
+    (speed / SUBMARINE_MAX_Y.to_f32()).clamp(-1.0, 1.0) * SUBMARINE_LEAN_DEGREES * toward
+}
+
+fn submarine_bob(tick: u64, id: u8) -> f32 {
+    ((tick / BOB_TICKS + u64::from(id)) % 2) as f32
+}
+
+fn blink_frame(vehicle: &Vehicle, tick: u64) -> usize {
+    let period = if (1..URGENT_FUSE_TICKS).contains(&vehicle.clock) {
+        FAST_BLINK_TICKS
+    } else {
+        SLOW_BLINK_TICKS
+    };
+    (tick / period % 2) as usize
+}
+
+pub fn fuse_label(clock: u32) -> Option<(String, bool)> {
+    (clock > 0).then(|| {
+        let seconds = clock.div_ceil(TICKS_PER_SECOND);
+        (format!("{seconds} s"), clock < URGENT_FUSE_TICKS)
+    })
 }
 
 pub fn shown_muzzle(vehicle: &Vehicle, rest: Rest, recoil: f32) -> Muzzle {
@@ -240,6 +282,7 @@ struct Pose {
     active: bool,
     tick: u64,
     rider: Option<u8>,
+    blink: usize,
 }
 
 fn spinning(vehicle: &Vehicle) -> bool {
@@ -299,6 +342,7 @@ impl BattleView {
             active: false,
             tick: 0,
             rider: None,
+            blink: 0,
         };
         self.draw_hull(d, kind, rig_of(kind, origin, zoom), &pose, &[]);
     }
@@ -344,7 +388,17 @@ impl BattleView {
                 let rotor = self.first_frame(SpriteId::HelicopterRotor, spin, 0);
                 rig.part(d, rotor, cells(HELICOPTER_ROTOR_AT), rotor.height());
             }
-            VehicleKind::Submarine => {}
+            VehicleKind::Submarine => {
+                let body = self.first_frame(SpriteId::SubmarineBody, pose.blink, pose.team);
+                rig.part(d, body, cells(SUBMARINE_BODY_AT), body.height());
+                let propeller = self.first_frame(SpriteId::SubmarinePropeller, pose.tracks, 0);
+                rig.part(
+                    d,
+                    propeller,
+                    cells(SUBMARINE_PROPELLER_AT),
+                    propeller.height(),
+                );
+            }
         }
     }
 
@@ -393,6 +447,19 @@ impl BattleView {
                 .effects
                 .rest_of(vehicle.id)
                 .unwrap_or_else(|| resting_target(game.world(), vehicle));
+            let diver = vehicle.kind == VehicleKind::Submarine;
+            let afloat = diver && game.submarine_afloat(vehicle);
+            let resting = afloat && vehicle.motion == VehicleMotion::Grounded;
+            let rest = Rest {
+                sink: rest.sink
+                    + if resting && frame.animations {
+                        submarine_bob(tick, vehicle.id)
+                    } else {
+                        0.0
+                    },
+                ..rest
+            };
+            let thrust = diver && (vehicle.vel.x.to_f32() != 0.0 || vehicle.vel.y.to_f32() != 0.0);
             let rig = placed_rig(
                 vehicle,
                 (level.0 as f32, level.1 as f32),
@@ -404,10 +471,17 @@ impl BattleView {
             let pose = Pose {
                 team: vehicle_team(vehicle, game.units(), self.teams()),
                 aim_degrees: vehicle.aim_tenths as f32 / 10.0,
-                tracks: vehicle.pos.x.floor().rem_euclid(4) as usize,
+                tracks: if thrust {
+                    (tick / PROPELLER_TICKS % 4) as usize
+                } else if diver {
+                    0
+                } else {
+                    vehicle.pos.x.floor().rem_euclid(4) as usize
+                },
                 active: spinning(vehicle),
                 tick,
                 rider: vehicle.driver,
+                blink: blink_frame(vehicle, tick),
             };
             let width = (rect.width() as f32 * zoom).round() as i32;
             let roof = origin.1 - (roof_rows(vehicle) as f32 * zoom).round() as i32;
@@ -419,6 +493,9 @@ impl BattleView {
                 self.draw_sprite(d, id, &Placement::neutral(swing.frame, at, zoom));
             }
             self.draw_hull(d, vehicle.kind, rig, &pose, &players);
+            if afloat && frame.animations {
+                draw_bubbles(d, rig, tick, thrust);
+            }
             if vehicle.hp < SMOKE_BELOW_HP {
                 self.draw_smoke(d, tick, (origin.0 + width / 2, origin.1), zoom);
             }
@@ -435,12 +512,14 @@ impl BattleView {
             let label = hp_label_rect(origin, width, Some(roof), size, gap);
             labels.push(outlined(label, scale));
             self.draw_tag(d, ui, &text, (label.x, label.y), tint, scale);
+            let mut crown = label.y;
             let marked = vehicle.driver.is_some()
                 && vehicle.driver == game.active_unit()
                 && matches!(game.phase(), Phase::TurnIntro | Phase::Action);
             if marked {
                 let center = origin.0 + width / 2;
                 let [tip, right, left] = marker_points(center, label.y - gap, zoom, frame.seconds);
+                crown = right.1;
                 d.draw_triangle(
                     Vector2::new(tip.0 as f32, tip.1 as f32),
                     Vector2::new(right.0 as f32, right.1 as f32),
@@ -448,12 +527,51 @@ impl BattleView {
                     crate::gfx::color(tint),
                 );
             }
-            if vehicle.motion == VehicleMotion::Flying {
+            if let Some((countdown, urgent)) = fuse_label(vehicle.clock).filter(|_| diver) {
+                let color = if urgent {
+                    crate::theme::theme().danger
+                } else {
+                    crate::theme::theme().text
+                };
+                let size = (ui.text_width(&countdown, scale), ui.text_size(scale));
+                let at = (origin.0 + (width - size.0) / 2, crown - size.1 - gap);
+                self.draw_tag(d, ui, &countdown, at, color, scale);
+            }
+            if diver && vehicle.motion == VehicleMotion::Flying {
+                let under = origin.1 + (rect.height() as f32 * zoom).round() as i32 + gap;
+                draw_missile_pips(d, vehicle.rounds, (origin.0 + width / 2, under), zoom);
+            } else if vehicle.motion == VehicleMotion::Flying {
                 let rounds = vehicle.rounds.to_string();
                 let under = origin.1 + (rect.height() as f32 * zoom).round() as i32 + gap;
                 let left = origin.0 + (width - ui.text_width(&rounds, scale)) / 2;
                 let color = crate::theme::theme().text;
                 self.draw_tag(d, ui, &rounds, (left, under), color, scale);
+            }
+        }
+    }
+
+    pub(crate) fn draw_missile_stock(
+        &self,
+        d: &mut impl RaylibDraw,
+        rounds: u8,
+        (left, top): (i32, i32),
+        scale: i32,
+    ) {
+        let width = self.sprite_size(SpriteId::ProjCruiseMissile).0 * scale;
+        for slot in 0..SUBMARINE_MISSILES {
+            let at = (left + i32::from(slot) * (width + scale), top);
+            if slot < rounds {
+                let placement = Placement::neutral(0, at, scale as f32);
+                self.draw_sprite(d, SpriteId::ProjCruiseMissile, &placement);
+            } else {
+                draw_stats::record_shape();
+                d.draw_rectangle_lines(
+                    at.0,
+                    at.1,
+                    width,
+                    scale * MISSILE_PIP_CELLS,
+                    crate::gfx::color(crate::theme::theme().text_dim),
+                );
             }
         }
     }
@@ -472,6 +590,47 @@ impl BattleView {
             let frame = (age * frames / SMOKE_TICKS) as usize;
             self.draw_sprite(d, SpriteId::Smoke, &Placement::neutral(frame, spot, zoom));
         }
+    }
+}
+
+fn draw_missile_pips(d: &mut impl RaylibDraw, rounds: u8, (center, top): (i32, i32), zoom: f32) {
+    let side = ((MISSILE_PIP_CELLS as f32 * zoom).round() as i32).max(3);
+    let step = side + side / 2;
+    let left = center - (step * i32::from(SUBMARINE_MISSILES) - side / 2) / 2;
+    for slot in 0..SUBMARINE_MISSILES {
+        let x = left + i32::from(slot) * step;
+        let color = if slot < rounds {
+            crate::theme::theme().accent
+        } else {
+            crate::theme::theme().button
+        };
+        draw_stats::record_shape();
+        d.draw_rectangle(x, top, side, side, crate::gfx::color(color));
+    }
+}
+
+fn draw_bubbles(d: &mut impl RaylibDraw, rig: Rig, tick: u64, thrust: bool) {
+    let (period, count) = if thrust {
+        (BUBBLE_TICKS, BUBBLES)
+    } else {
+        (IDLE_BUBBLE_TICKS, BUBBLES / 2)
+    };
+    for bubble in 0..count {
+        let age = (tick + bubble * period / count) % period;
+        let share = age as f32 / period as f32;
+        let back = if thrust { 8.0 * share } else { 0.0 };
+        let at = rig.point((
+            -15.0 - back - bubble as f32 * 1.5,
+            3.0 - BUBBLE_RISE_CELLS * share,
+        ));
+        draw_stats::record_shape();
+        d.draw_rectangle_lines(
+            at.x as i32,
+            at.y as i32,
+            (2.0 * rig.zoom) as i32,
+            (2.0 * rig.zoom) as i32,
+            crate::gfx::color(crate::theme::theme().text),
+        );
     }
 }
 
@@ -512,6 +671,23 @@ mod tests {
         assert_eq!(helicopter_lean(1.8), HELICOPTER_LEAN_DEGREES);
         assert_eq!(helicopter_lean(-9.0), -HELICOPTER_LEAN_DEGREES);
         assert!(helicopter_lean(0.9) > 0.0);
+    }
+
+    #[test]
+    fn a_submarine_noses_up_and_down_with_its_speed() {
+        assert_eq!(submarine_lean(0.0, Facing::Right), 0.0);
+        assert_eq!(submarine_lean(5.0, Facing::Right), SUBMARINE_LEAN_DEGREES);
+        assert_eq!(submarine_lean(5.0, Facing::Left), -SUBMARINE_LEAN_DEGREES);
+        assert!(submarine_lean(-0.4, Facing::Right) < 0.0);
+    }
+
+    #[test]
+    fn the_fuse_counts_in_seconds_and_turns_urgent() {
+        assert_eq!(fuse_label(0), None);
+        assert_eq!(fuse_label(1800), Some(("30 s".to_string(), false)));
+        assert_eq!(fuse_label(1590), Some(("27 s".to_string(), false)));
+        assert_eq!(fuse_label(599), Some(("10 s".to_string(), true)));
+        assert_eq!(fuse_label(1), Some(("1 s".to_string(), true)));
     }
 
     #[test]
