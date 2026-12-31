@@ -144,6 +144,7 @@ impl Run {
     fn step(&mut self, input: &TickInput) {
         self.after += u32::from(self.over());
         self.sim.step(input);
+        self.sim.hasten_calm();
         self.ran += 1;
         for event in self.sim.drain_events() {
             match event {

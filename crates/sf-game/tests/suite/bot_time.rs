@@ -32,12 +32,19 @@ fn stage(game: &Game) -> Option<TimeStage> {
 }
 
 fn duel(unit_hp: i32) -> Game {
-    let settings = GameSettings {
+    duel_with(duel_settings(unit_hp))
+}
+
+fn duel_settings(unit_hp: i32) -> GameSettings {
+    GameSettings {
         units_per_player: 1,
         unit_hp,
         crates: CrateRate::Off,
         ..calm_settings()
-    };
+    }
+}
+
+fn duel_with(settings: GameSettings) -> Game {
     let spawns = [IVec2 { x: SHOOTER_X, y: 0 }, IVec2 { x: ENEMY_X, y: 0 }];
     let mut game = Game::with_spawns(settings, 2, &flat_map(), 1, &spawns);
     to_phase(&mut game, Phase::Action);
@@ -234,7 +241,9 @@ fn play_bot_turn(game: &mut Game, bot: &mut Bot) -> PillTurn {
 }
 
 fn until_the_pill(level: BotLevel) -> PillTurn {
-    let mut game = duel(STURDY_HP);
+    let mut settings = duel_settings(STURDY_HP);
+    settings.ammo[WeaponKind::LavaCocktail.index()] = 0;
+    let mut game = duel_with(settings);
     let mut bot = Bot::new(SHOOTER, level, SEED)
         .with_personality(Personality::Artilleur)
         .with_pill_chance(1, 1);

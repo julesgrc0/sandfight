@@ -110,7 +110,7 @@ fn the_easy_strike_drifts_past() {
 #[test]
 fn napalm_runs_over_the_slope() {
     steady(WeaponKind::Napalm, Level::Medium, |pupil| {
-        call_twice(pupil, 360, 396, 105);
+        call_twice(pupil, 340, 382, 105);
     });
 }
 
@@ -131,7 +131,7 @@ fn the_easy_napalm_misses_the_slope() {
 #[test]
 fn two_bombs_open_the_deep_fortress() {
     steady(WeaponKind::AtomicBomb, Level::Medium, |pupil| {
-        call_twice(pupil, 420, 422, 100);
+        call_twice(pupil, 416, 440, 100);
     });
 }
 

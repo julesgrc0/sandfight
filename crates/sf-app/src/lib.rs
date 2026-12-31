@@ -59,6 +59,8 @@ pub mod language;
 pub mod launch_log;
 pub mod layout;
 pub mod lesson_layout;
+#[cfg(any(debug_assertions, feature = "profile"))]
+pub mod level_scene;
 mod lightning;
 pub mod links;
 pub mod liquids;

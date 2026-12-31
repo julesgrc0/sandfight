@@ -6,7 +6,13 @@ import { chromium, type Browser, type CDPSession, type Page } from 'playwright';
 export type FrameCounts = { draws: number; textures: number; programs: number };
 export type Shot = { name: string; png: Buffer; counts: FrameCounts };
 export type Size = { width: number; height: number };
-export type OpenOptions = { query: string; touch?: boolean; settings?: object; capture?: Size };
+export type OpenOptions = {
+	query: string;
+	touch?: boolean;
+	settings?: object;
+	capture?: Size;
+	viewport?: Size;
+};
 export type SceneState = {
 	frame: number;
 	x: number;
@@ -158,8 +164,8 @@ export class GamePage {
 	static async open(browser: Browser, origin: string, options: OpenOptions): Promise<GamePage> {
 		const page = await browser.newPage(
 			options.touch
-				? { locale: 'fr-FR', viewport: PHONE, hasTouch: true, isMobile: true }
-				: { locale: 'fr-FR', viewport: DESKTOP }
+				? { locale: 'fr-FR', viewport: options.viewport ?? PHONE, hasTouch: true, isMobile: true }
+				: { locale: 'fr-FR', viewport: options.viewport ?? DESKTOP }
 		);
 		const address = `${origin}/play${options.query}`;
 		const logs: string[] = [];
