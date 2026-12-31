@@ -1,4 +1,4 @@
-use super::{PLAIN, area, guide, lava, rock, seconds, spot, step, target};
+use super::{PLAIN, area, bedrock, guide, hole, lava, rock, seconds, spot, step, target};
 use crate::tutorial::level::Subject;
 use crate::tutorial::mission::{Goal, Mission, Signal, Step, Tip};
 use crate::vehicle::VehicleKind;
@@ -9,6 +9,8 @@ const SHELL: &[Tip] = &[Tip::Move, Tip::Board, Tip::Aim, Tip::Fire, Tip::Drive];
 const FLY: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly];
 const STRAFE: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly, Tip::Fire];
 const LAND: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly, Tip::Leave];
+
+const TUNNEL: &[Tip] = &[Tip::Move, Tip::Board, Tip::Drive, Tip::Fire];
 
 const fn board() -> Step {
     step("Monter à bord", Goal::See(Signal::Boarded, None), BOARD)
@@ -30,7 +32,15 @@ const HELICOPTER: Mission = Mission {
     ..PLAIN
 };
 
-pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
+const BORER: Mission = Mission {
+    subject: Subject::Vehicle(VehicleKind::Borer),
+    title: "Foreuse",
+    start: spot(290, 0),
+    vehicle: Some((VehicleKind::Borer, spot(250, 0))),
+    ..PLAIN
+};
+
+pub(super) static VEHICLES: [(Subject, [Mission; 3]); 3] = [
     (
         TANK.subject,
         [
@@ -120,6 +130,47 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
                 turns: Some(1),
                 par: seconds(15),
                 ..HELICOPTER
+            },
+        ],
+    ),
+    (
+        BORER.subject,
+        [
+            Mission {
+                steps: &[
+                    board(),
+                    step(
+                        "Percer la butte",
+                        Goal::Reach(area(348, 104, 384, 132)),
+                        TUNNEL,
+                    ),
+                ],
+                others: &[guide(396, 0)],
+                blocks: &[rock(300, 100, 336, 129)],
+                landmark: area(300, 100, 336, 129),
+                par: seconds(15),
+                ..BORER
+            },
+            Mission {
+                steps: &[board(), step("Droit au but", Goal::Destroy, TUNNEL)],
+                others: &[target(362, 142, 30)],
+                blocks: &[rock(310, 96, 390, 129), hole(334, 140, 380, 159)],
+                landmark: area(334, 140, 380, 159),
+                par: seconds(15),
+                ..BORER
+            },
+            Mission {
+                steps: &[board(), step("Le bunker", Goal::Destroy, TUNNEL)],
+                others: &[target(352, 110, 30)],
+                blocks: &[
+                    bedrock(330, 100, 335, 134),
+                    bedrock(372, 100, 377, 134),
+                    bedrock(330, 96, 377, 101),
+                ],
+                landmark: area(330, 96, 377, 134),
+                turns: Some(1),
+                par: seconds(15),
+                ..BORER
             },
         ],
     ),
