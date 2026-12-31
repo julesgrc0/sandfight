@@ -1,11 +1,11 @@
 use crate::anim::ease_out_cubic;
 use crate::building_fx::Barrels;
 use crate::head_turn::HeadTurns;
+use crate::live_water::{LIVE_WATER_SECONDS, LiveCharge};
 use crate::staging::Staging;
 use crate::vehicle_rest::{Rest, VehicleRests};
 use crate::vehicle_view::resting_target;
 use sf_core::IVec2;
-use sf_game::tuning::SHOCK_TICKS;
 use sf_game::{Game, UNIT_HEIGHT, UNIT_WIDTH};
 
 pub const RING_SECONDS: f32 = 0.2;
@@ -18,7 +18,6 @@ pub const DAMAGE_MERGE_SECONDS: f32 = 0.6;
 pub const LARGE_DAMAGE: i32 = 40;
 pub const RECOIL_SECONDS: f32 = 0.25;
 pub const RECOIL_CELLS: f32 = 2.0;
-const LIVE_WATER_SECONDS: f32 = SHOCK_TICKS as f32 / 60.0;
 pub const WRECK_SHAKE: f32 = 6.0;
 const FLOATER_FADE_START: f32 = 0.6;
 const AIR_TRAIL_SECONDS: f32 = 0.5;
@@ -363,7 +362,7 @@ pub struct Effects {
     recoils: Vec<Recoil>,
     barrels: Barrels,
     discharges: Vec<Discharge>,
-    live_water: Vec<(Vec<IVec2>, f32)>,
+    live_water: Vec<LiveCharge>,
     rests: VehicleRests,
     staging: Staging,
     heads: HeadTurns,
@@ -543,12 +542,12 @@ impl Effects {
         self.discharges.iter()
     }
 
-    pub fn charge_water(&mut self, cells: &[IVec2]) {
-        self.live_water.push((cells.to_vec(), 0.0));
+    pub fn charge_water(&mut self, cells: &[IVec2], tower: Option<(f32, f32)>) {
+        self.live_water.push(LiveCharge::new(cells, tower));
     }
 
-    pub fn live_water(&self) -> impl Iterator<Item = &[IVec2]> {
-        self.live_water.iter().map(|(cells, _)| cells.as_slice())
+    pub(crate) fn live_water(&self) -> impl Iterator<Item = &LiveCharge> {
+        self.live_water.iter()
     }
 
     pub fn settle_vehicles(&mut self, game: &Game, dt: f32, smooth: bool) {
@@ -738,10 +737,11 @@ impl Effects {
             pop.age += dt;
         }
         self.pops.retain(|pop| pop.age < BUBBLE_POP_SECONDS);
-        for (_, age) in &mut self.live_water {
-            *age += dt;
+        for charge in &mut self.live_water {
+            charge.age += dt;
         }
-        self.live_water.retain(|&(_, age)| age < LIVE_WATER_SECONDS);
+        self.live_water
+            .retain(|charge| charge.age < LIVE_WATER_SECONDS);
         self.staging.advance(dt);
     }
 
@@ -1108,10 +1108,14 @@ mod tests {
     #[test]
     fn electrified_water_sparks_for_as_long_as_a_shock() {
         let mut effects = Effects::new();
-        effects.charge_water(&[IVec2 { x: 3, y: 4 }]);
+        effects.charge_water(&[IVec2 { x: 3, y: 4 }], None);
         effects.advance(LIVE_WATER_SECONDS - 0.1);
         assert_eq!(effects.live_water().count(), 1);
+        effects.charge_water(&[IVec2 { x: 90, y: 4 }], Some((90.0, 0.0)));
+        assert_eq!(effects.live_water().count(), 2);
         effects.advance(0.2);
+        assert_eq!(effects.live_water().count(), 1);
+        effects.advance(LIVE_WATER_SECONDS);
         assert_eq!(effects.live_water().count(), 0);
     }
 

@@ -27,6 +27,8 @@ const LOCK_SPARKS: u32 = 3;
 const HIT_SPARKS: u32 = 10;
 const HIT_RING_RADIUS: i32 = 3;
 const DISCHARGE_SPARKS: u32 = 12;
+const WATER_SPARK_POINTS: usize = 6;
+const WATER_SPARKS: u32 = 3;
 const FORT_DUST_REACH: i32 = FORT_WIDTH / 2;
 const HEAVY_BULLET_STRENGTH: f32 = 1.0;
 const LIGHT_BULLET_STRENGTH: f32 = 0.4;
@@ -358,8 +360,14 @@ pub(in crate::app) fn apply_event(
                     sinks.effects.discharge(ball, zone, DischargeEnd::Water(at));
                 }
             }
+            sinks.effects.charge_water(&cells, tower.map(tesla_ball));
             if graphics.animations {
-                sinks.effects.charge_water(&cells);
+                let every = cells.len().div_ceil(WATER_SPARK_POINTS).max(1);
+                for cell in cells.iter().step_by(every) {
+                    sinks
+                        .particles
+                        .sparks((cell.x, cell.y), WATER_SPARKS, graphics.particles);
+                }
             }
         }
         GameEvent::BuildingDestroyed { x, y, .. } => {
@@ -556,6 +564,25 @@ mod tests {
         };
         let outcome = apply(shot, &game, graphics);
         (outcome.effects.air_trails().collect(), outcome.wakes)
+    }
+
+    #[test]
+    fn electrified_water_is_kept_without_animations_but_throws_no_spark() {
+        let game = game_in_action();
+        let charged = || GameEvent::WaterCharged {
+            cells: (0..64).map(|x| IVec2 { x, y: 30 }).collect(),
+        };
+        for animations in [true, false] {
+            let graphics = GraphicsSettings {
+                animations,
+                ..GraphicsSettings::default()
+            };
+            let outcome = apply(charged(), &game, graphics);
+            assert_eq!(outcome.effects.live_water().count(), 1);
+            let grains = outcome.particles.len();
+            assert!(grains <= WATER_SPARK_POINTS * WATER_SPARKS as usize);
+            assert_eq!(grains > 0, animations);
+        }
     }
 
     #[test]

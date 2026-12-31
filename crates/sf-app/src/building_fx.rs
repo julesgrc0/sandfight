@@ -4,6 +4,7 @@ use crate::effects::{Discharge, DischargeEnd};
 use crate::gfx::{color, draw_segment, faded};
 use crate::graphics::ParticleLevel;
 use crate::lightning::{arc_points, arc_seed, within_zone};
+use crate::live_water::{Part, strokes};
 use crate::particles::{DUST_COLORS, Grain, Particles};
 use crate::shot_fx::SMOKE_COLORS;
 use crate::theme::theme;
@@ -40,8 +41,7 @@ const DISCHARGE_CORE: f32 = 1.1;
 const CHARGE_ARCS: f32 = 4.0;
 const CHARGE_RADIUS: (f32, f32) = (4.0, 9.0);
 const CHARGE_REACH: f32 = 0.85;
-const SPARK_RARITY: u32 = 4;
-const SPARK_REACH: f32 = 2.0;
+const GLOW_CELLS: f32 = 2.0;
 const MISSILE_THICKNESS: f32 = 2.4;
 const MISSILE_LENGTH: f32 = 5.0;
 const MISSILE_LOB: f32 = 0.6;
@@ -827,25 +827,21 @@ fn draw_live_water<D: RaylibDraw, F: Fn(Point) -> Vector2>(
     canvas: &mut Canvas<D, F>,
     frame: &WorldFrame,
 ) {
+    let Some(blue) = palette_color(ELECTRIC_BLUE) else {
+        return;
+    };
     let seed = arc_seed(frame.game.tick(), frame.animations);
-    for cells in frame.effects.live_water() {
-        for (index, cell) in cells.iter().enumerate() {
-            let draw = hash32(seed, index as u32, 0);
-            if !draw.is_multiple_of(SPARK_RARITY) {
-                continue;
+    for charge in frame.effects.live_water() {
+        for stroke in strokes(charge, seed, frame.animations) {
+            match stroke.part {
+                Part::Glow => {
+                    let tint = color(faded(blue, stroke.alpha));
+                    canvas.line(stroke.from, stroke.to, GLOW_CELLS, tint);
+                }
+                Part::Current | Part::Spark => {
+                    canvas.arc(&[stroke.from, stroke.to], ARC_HALO, ARC_CORE);
+                }
             }
-            let from = (cell.x as f32 + 0.5, cell.y as f32);
-            let lean = if draw & 4 == 0 {
-                -SPARK_REACH
-            } else {
-                SPARK_REACH
-            };
-            let to = (from.0 + lean, from.1 - 1.0);
-            canvas.arc(
-                &[from, (from.0, from.1 - SPARK_REACH), to],
-                ARC_HALO,
-                ARC_CORE,
-            );
         }
     }
 }
