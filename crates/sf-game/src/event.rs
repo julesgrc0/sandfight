@@ -183,6 +183,10 @@ pub enum GameEvent {
         vehicle: u8,
         unit: u8,
     },
+    HatchBlocked {
+        vehicle: u8,
+        unit: u8,
+    },
     UnitEjected {
         vehicle: u8,
         unit: u8,

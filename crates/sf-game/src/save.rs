@@ -16,7 +16,7 @@ use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 16;
+const SAVE_VERSION: u8 = 17;
 const HEALTH_CRATE_CODE: u8 = 255;
 const GIRDER_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + GIRDER_UNFOLD_TICKS;
 const STAIRS_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + STAIRS_UNFOLD_TICKS;
@@ -223,7 +223,7 @@ impl Game {
     }
 
     fn write_vehicles(&self, hasher: &mut StateHasher) {
-        if self.vehicles.is_empty() && !self.boarded && !self.left {
+        if self.vehicles.is_empty() && !self.boarded {
             return;
         }
         hasher.write_u32(self.vehicles.len() as u32);
@@ -231,7 +231,6 @@ impl Game {
             write_vehicle(hasher, vehicle);
         }
         hasher.write_u8(u8::from(self.boarded));
-        hasher.write_u8(u8::from(self.left));
     }
 
     fn write_buildings(&self, hasher: &mut StateHasher) {
@@ -651,6 +650,7 @@ fn write_vehicle(hasher: &mut StateHasher, vehicle: &Vehicle) {
     hasher.write_u8(vehicle.aim_held);
     hasher.write_u32(vehicle.clock);
     hasher.write_u8(vehicle.rounds);
+    hasher.write_u8(u8::from(vehicle.leaving));
     hasher.write_u32(vehicle.under.len() as u32);
     for &unit in &vehicle.under {
         hasher.write_u8(unit);
@@ -828,8 +828,8 @@ mod tests {
     use crate::tuning::{BORE_BITES, BORE_CLOCK, CALM_TICKS, VERTICAL_DEGREES};
     use crate::tuning::{
         BULLET_TICKS, CLONE_MAX_TICKS, DRILL_IDLE_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS,
-        PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS,
-        TANK_TICKS_PER_CELL, VEHICLE_HP,
+        PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS, TANK_SWING_TICKS,
+        VEHICLE_HP,
     };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
@@ -878,7 +878,7 @@ mod tests {
             |game| game.vehicles[1].pos.y = Fx::from_int(game.world.height()),
             |game| game.vehicles[1].aim_tenths = i32::MAX,
             |game| game.vehicles[1].aim_tenths = TANK_AIM_MAX * 10 + 1,
-            |game| game.vehicles[1].aim_held = TANK_FINE_TICKS + 1,
+            |game| game.vehicles[1].aim_held = TANK_FINE_TICKS + TANK_SWING_TICKS + 1,
             |game| game.vehicles[1].under = vec![unknown_unit(game)],
             |game| game.vehicles[1].under = vec![1, 1],
             |game| game.vehicles[1].hp = VEHICLE_HP + 1,
@@ -887,7 +887,7 @@ mod tests {
             |game| game.vehicles[1].id = game.vehicles[0].id,
             |game| game.vehicles[0].motion = VehicleMotion::Flying,
             |game| game.vehicles[0].motion = VehicleMotion::Landing,
-            |game| game.vehicles[1].clock = TANK_TICKS_PER_CELL,
+            |game| game.vehicles[1].clock = 1,
             |game| game.vehicles[1].rounds = 1,
             |game| {
                 game.vehicles[1].kind = VehicleKind::Helicopter;

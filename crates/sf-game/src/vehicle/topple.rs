@@ -273,7 +273,7 @@ mod tests {
         let mut late_falls = 0;
         for tick in 0..DRIVE_TICKS {
             game.drive_tank(0, Buttons::RIGHT);
-            game.step_vehicles(Buttons::empty());
+            game.vehicles[0].fall(&game.world);
             let falls = game
                 .drain_events()
                 .iter()

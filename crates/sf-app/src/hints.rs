@@ -37,16 +37,15 @@ pub enum Hatch {
     Leave,
     Quit,
     Land,
+    Waiting,
     Detonate,
 }
 
 impl Hatch {
     pub fn label(self) -> &'static str {
         match self {
-            Hatch::Board => "Monter",
-            Hatch::Leave => "Descendre",
-            Hatch::Quit => "Quitter",
-            Hatch::Land => "Se poser",
+            Hatch::Board => "Entrer",
+            Hatch::Leave | Hatch::Waiting | Hatch::Quit | Hatch::Land => "Sortir",
             Hatch::Detonate => "Faire exploser",
         }
     }
@@ -68,6 +67,8 @@ pub fn hatch_action(game: &Game) -> Option<Hatch> {
     if let Some(vehicle) = game.vehicle_of(unit) {
         let manoeuvring = matches!(game.phase(), Phase::Action | Phase::Retreat);
         return match vehicle.motion {
+            _ if vehicle.leaving => Some(Hatch::Waiting),
+            VehicleMotion::Falling if manoeuvring => Some(Hatch::Leave),
             VehicleMotion::Flying => Some(flight_hatch(vehicle.kind)),
             VehicleMotion::Grounded if game.boring_under_way() => Some(Hatch::Quit),
             VehicleMotion::Grounded if manoeuvring => Some(Hatch::Leave),
@@ -291,7 +292,9 @@ impl Controls<'_> {
     pub fn hatch(&self, action: Hatch) -> Hint {
         let control = match action {
             Hatch::Detonate => Action::Fire,
-            Hatch::Board | Hatch::Leave | Hatch::Quit | Hatch::Land => Action::Backflip,
+            Hatch::Board | Hatch::Leave | Hatch::Quit | Hatch::Land | Hatch::Waiting => {
+                Action::Backflip
+            }
         };
         let cap = match self.device {
             Device::Keyboard => self.key_cap(control),
@@ -450,9 +453,9 @@ mod tests {
             names: &KeyNames::default(),
             pad: &PadBindings::default(),
         };
-        assert_eq!(controls.mission_hint(Tip::Board, &game).label, "Monter");
+        assert_eq!(controls.mission_hint(Tip::Board, &game).label, "Entrer");
         press(&mut game, Buttons::BACKFLIP);
-        assert_eq!(controls.mission_hint(Tip::Leave, &game).label, "Se poser");
+        assert_eq!(controls.mission_hint(Tip::Leave, &game).label, "Sortir");
         assert_eq!(controls.mission_hint(Tip::Fire, &game).label, "Tirer");
     }
 
@@ -601,9 +604,9 @@ mod tests {
             controls.mission_hint(Tip::Fire, &game).label,
             "Maintenir pour creuser"
         );
-        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Descendre"));
+        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Sortir"));
         press(&mut game, Buttons::FIRE);
-        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Quitter"));
+        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Sortir"));
     }
 
     #[test]
@@ -612,9 +615,9 @@ mod tests {
         assert_eq!(hatch_action(&game), None);
         park_beside_active(&mut game, VehicleKind::Tank);
         let board = hatch_action(&game).expect("a vehicle in reach");
-        assert_eq!((board, board.label()), (Hatch::Board, "Monter"));
+        assert_eq!((board, board.label()), (Hatch::Board, "Entrer"));
         press(&mut game, Buttons::BACKFLIP);
-        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Descendre"));
+        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Sortir"));
         press(&mut game, Buttons::BACKFLIP);
         assert_eq!(hatch_action(&game), None);
     }
@@ -695,7 +698,7 @@ mod tests {
         let mut game = game_in_action();
         park_beside_active(&mut game, VehicleKind::Helicopter);
         press(&mut game, Buttons::BACKFLIP);
-        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Se poser"));
+        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Sortir"));
     }
 
     #[test]
@@ -709,7 +712,7 @@ mod tests {
             }
             .hatch(Hatch::Board)
         };
-        assert_eq!(pressed(Device::Keyboard).label, "Monter");
+        assert_eq!(pressed(Device::Keyboard).label, "Entrer");
         let name = Bindings::default()
             .slot(Action::Backflip, 0)
             .label_in(&KeyNames::default());

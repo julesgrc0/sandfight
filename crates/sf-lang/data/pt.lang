@@ -673,9 +673,6 @@ Desligada
 Désactivées
 Desligadas
 
-Descendre
-Sair
-
 description de connexion trop grosse
 descrição de conexão grande demais
 
@@ -1345,9 +1342,6 @@ Missões
 Monde
 Mundo
 
-Monter
-Entrar
-
 Monter, descendre
 Subir, descer
 
@@ -1810,9 +1804,6 @@ Balançar
 Se déplacer
 Mover-se
 
-Se poser
-Pousar
-
 Se protéger
 Proteger-se
 
@@ -2103,6 +2094,9 @@ Interceptado
 
 Pas la place
 Sem espaço
+
+Pas la place de sortir
+Sem espaço para sair
 
 La sentinelle
 A sentinela
@@ -3303,4 +3297,10 @@ A boa distância
 
 {0} tirs
 {0} tiros
+
+Entrer
+Entrar
+
+Sortir
+Sair
 

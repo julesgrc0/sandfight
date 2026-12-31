@@ -4,11 +4,11 @@ use crate::game::{Game, Phase};
 use crate::input::Buttons;
 use crate::tuning::{
     BORE_BITES, BORE_CLOCK, BORE_DAMAGE, BORE_DAMAGE_TICKS, BORE_KNOCKBACK, BORE_LIFT, BORE_REACH,
-    BORE_TICKS, BORER_TICKS_PER_CELL, VERTICAL_DEGREES,
+    BORE_TICKS, BORER_LEAST, BORER_RATE, BORER_SPEED, VERTICAL_DEGREES,
 };
 use crate::unit::Facing;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, flooded, supported};
-use sf_core::{FxVec2, IRect};
+use sf_core::{Fx, FxVec2, IRect, ease_toward};
 
 pub(crate) const BORE_PITCH: i32 = VERTICAL_DEGREES * 5;
 
@@ -97,11 +97,16 @@ impl Game {
             borer.fall(&self.world);
             return;
         }
+        if borer.motion != VehicleMotion::Grounded {
+            borer.vel = FxVec2::ZERO;
+        }
         borer.motion = VehicleMotion::Grounded;
-        borer.vel = FxVec2::ZERO;
+        borer.vel.x = ease_toward(borer.vel.x.abs(), BORER_SPEED, BORER_LEAST, BORER_RATE);
+        borer.vel.y += borer.vel.x;
         borer.clock = (borer.clock + 1) % BORE_CLOCK;
         let clock = borer.clock;
-        if clock.is_multiple_of(BORER_TICKS_PER_CELL) {
+        if borer.vel.y >= Fx::ONE {
+            borer.vel.y -= Fx::ONE;
             self.advance_borer(index, heading);
         }
         if clock.is_multiple_of(BORE_DAMAGE_TICKS) {
