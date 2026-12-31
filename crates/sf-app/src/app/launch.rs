@@ -49,6 +49,33 @@ pub(super) fn launch_scene_request() -> Option<SceneRequest> {
     None
 }
 
+#[cfg(all(target_os = "emscripten", any(debug_assertions, feature = "profile")))]
+pub(super) fn launch_level_request() -> Option<LevelRequest> {
+    LevelRequest::from_search(&crate::web::page_search()).unwrap_or_else(|reason| {
+        println!("{reason}");
+        None
+    })
+}
+
+#[cfg(all(
+    not(target_os = "emscripten"),
+    any(debug_assertions, feature = "profile")
+))]
+pub(super) fn launch_level_request() -> Option<LevelRequest> {
+    None
+}
+
+#[cfg(any(debug_assertions, feature = "profile"))]
+impl App {
+    pub(super) fn open_level(&mut self, request: LevelRequest) {
+        self.screen = Screen::Tutorial;
+        self.dispatch(match request {
+            LevelRequest::Mission(subject, level) => ScreenEvent::StartMission(subject, level),
+            LevelRequest::Lesson(element) => ScreenEvent::StartLesson(element),
+        });
+    }
+}
+
 #[cfg(not(target_os = "emscripten"))]
 pub(super) fn timed<T>(_rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     let start = std::time::Instant::now();
