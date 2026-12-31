@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 
 use crate::run::{PACKAGE_VARIABLES, cargo, responds, run_step, workspace_root};
-use crate::{budget, shipped};
+use crate::{budget, shipped, wasm_order};
 
 pub const WEB_TARGET: &str = "wasm32-unknown-emscripten";
 pub const BINDGEN_VAR: &str = "BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten";
@@ -32,6 +33,18 @@ const COMPACT_STD_FLAGS: [&str; 4] = [
 ];
 const C_FLAGS_VAR: &str = "EMCC_CFLAGS";
 const SIZE_C_FLAGS: &str = "-Oz";
+const REORDER_ARGS: [&str; 10] = [
+    "--enable-bulk-memory",
+    "--enable-bulk-memory-opt",
+    "--enable-mutable-globals",
+    "--enable-sign-ext",
+    "--enable-nontrapping-float-to-int",
+    "--enable-multivalue",
+    "--enable-reference-types",
+    "--enable-call-indirect-overlong",
+    "--reorder-functions-by-name",
+    "--strip-debug",
+];
 
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -137,14 +150,14 @@ fn emsdk_env() -> Result<HashMap<String, String>> {
     Ok(parse_env_dump(&out.stdout))
 }
 
-fn em_config_cache(env: &HashMap<String, String>) -> Result<String> {
+fn em_config(env: &HashMap<String, String>, key: &str) -> Result<String> {
     let out = Command::new("em-config")
-        .arg("CACHE")
+        .arg(key)
         .envs(env)
         .output()
         .context("em-config introuvable : emsdk est-il activé ?")?;
     if !out.status.success() {
-        bail!("em-config CACHE a échoué");
+        bail!("em-config {key} a échoué");
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
@@ -198,9 +211,51 @@ fn build_command(
     command
 }
 
+fn reorder_command(
+    env: &HashMap<String, String>,
+    binaryen: &str,
+    input: &Path,
+    output: &Path,
+) -> Command {
+    let mut command = Command::new(Path::new(binaryen).join("bin").join("wasm-opt"));
+    command
+        .envs(env)
+        .arg(input)
+        .args(REORDER_ARGS)
+        .arg("-o")
+        .arg(output);
+    command
+}
+
+fn order_functions(wasm: &Path) -> Result<()> {
+    let started = Instant::now();
+    let bytes = std::fs::read(wasm).with_context(|| format!("lecture de {}", wasm.display()))?;
+    let before = budget::gzip_bytes(&bytes)?;
+    let ranked = wasm.with_extension("ranked.wasm");
+    let order = wasm_order::order(&bytes)?;
+    std::fs::write(&ranked, wasm_order::with_ranks(&bytes, &order)?)
+        .with_context(|| format!("écriture de {}", ranked.display()))?;
+    let env = emsdk_env()?;
+    let binaryen = em_config(&env, "BINARYEN_ROOT")?;
+    run_step(
+        &mut reorder_command(&env, &binaryen, &ranked, wasm),
+        "wasm-opt range les fonctions (une option --enable-* refusée : version d'emsdk trop ancienne)",
+    )?;
+    std::fs::remove_file(&ranked)
+        .with_context(|| format!("suppression de {}", ranked.display()))?;
+    let ordered = std::fs::read(wasm).with_context(|| format!("lecture de {}", wasm.display()))?;
+    println!(
+        "web : sandfight.wasm rangé en {:.1} s, gzip {before} puis {} octets",
+        started.elapsed().as_secs_f64(),
+        budget::gzip_bytes(&ordered)?
+    );
+    Ok(())
+}
+
 pub fn build(release: bool) -> Result<PathBuf> {
     let dist = build_into(cargo_profile(release), &[], "web-dist")?;
     if release {
+        order_functions(&dist.join("sandfight.wasm"))?;
         for name in DIST_FILES {
             shipped::refuse_dev_tools(&dist.join(name))?;
             shipped::refuse_local_paths(&dist.join(name))?;
@@ -246,7 +301,7 @@ fn clean_c_objects_command() -> Command {
 pub fn build_into(profile: &str, features: &[&str], folder: &str) -> Result<PathBuf> {
     let root = workspace_root();
     let env = emsdk_env()?;
-    let cache = em_config_cache(&env)?;
+    let cache = em_config(&env, "CACHE")?;
     let mut command = build_command(&env, &cache, profile, &build_args(profile, features));
     let stamp = c_flags_stamp(&root);
     let shipped_profile = profile == SHIPPED_PROFILE;
