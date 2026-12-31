@@ -81,7 +81,7 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
                 targets: &mission.targets,
                 area: inputs.plan.safe.area,
                 taken: vec![mission.covered],
-                scale: inputs.plan.scale,
+                scale: inputs.plan.safe.scale,
             }),
             scale: inputs.plan.scale,
         },

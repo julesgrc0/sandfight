@@ -44,7 +44,7 @@ const POPUP_WIDE_COLUMNS: usize = 3;
 const POPUP_WIDE_FROM: usize = 6;
 
 #[cfg(test)]
-pub(crate) const TEST_SCREENS: [((i32, i32), bool); 16] = [
+pub(crate) const TEST_SCREENS: [((i32, i32), bool); 20] = [
     ((640, 360), false),
     ((800, 600), false),
     ((1280, 600), false),
@@ -52,6 +52,10 @@ pub(crate) const TEST_SCREENS: [((i32, i32), bool); 16] = [
     ((1366, 650), false),
     ((960, 600), false),
     ((1920, 1080), false),
+    ((640, 480), false),
+    ((1024, 768), false),
+    ((2560, 1440), false),
+    ((3840, 2160), false),
     ((844, 390), true),
     ((740, 360), true),
     ((667, 375), true),
@@ -1137,8 +1141,9 @@ mod tests {
     #[test]
     fn large_screens_show_everything_at_once() {
         for case in cases() {
-            let large =
-                (!case.metrics.coarse && case.screen != (960, 600)) || case.screen == (1366, 1024);
+            let large = (!case.metrics.coarse
+                && ![(960, 600), (640, 480), (1024, 768)].contains(&case.screen))
+                || case.screen == (1366, 1024);
             if !large {
                 continue;
             }

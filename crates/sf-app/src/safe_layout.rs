@@ -10,6 +10,7 @@ pub struct SafeScreen {
     pub screen: (i32, i32),
     pub area: Rect,
     pub scale: i32,
+    pub zoom_floor: i32,
     head: i32,
     foot: i32,
     players: usize,
@@ -22,6 +23,7 @@ impl SafeScreen {
             screen,
             area,
             scale,
+            zoom_floor: scale.min(2),
             head: hud_layout((area.w, area.h), scale).top_bar.h,
             foot: weapon_card_band(scale),
             players: 0,
@@ -34,6 +36,10 @@ impl SafeScreen {
             players,
             ..self
         }
+    }
+
+    pub fn with_zoom_floor(self, zoom_floor: i32) -> SafeScreen {
+        SafeScreen { zoom_floor, ..self }
     }
 
     pub fn under_panel(self, bottom: i32) -> SafeScreen {

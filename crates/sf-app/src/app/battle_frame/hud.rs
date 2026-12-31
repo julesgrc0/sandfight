@@ -112,7 +112,8 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
                     .map(|(_, rect)| rect)
             })
             .flatten();
-        ctx.ui.update_text_size(d, scale);
+        let mission_scale = safe.scale;
+        ctx.ui.update_text_size(d, mission_scale);
         ctx.ui.draw_marks(
             d,
             &MarkView {
@@ -127,10 +128,11 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
                 pause: pause_button,
                 clock: run.clock,
                 animated: graphics.animations,
-                scale,
+                scale: mission_scale,
             },
         );
-        pressed = mission.draw_overlay(d, ctx.ui, ctx.battle, scale);
+        pressed = mission.draw_overlay(d, ctx.ui, ctx.battle, mission_scale);
+        ctx.ui.update_text_size(d, scale);
     } else {
         ctx.battle.draw_hud(
             d,
@@ -276,8 +278,8 @@ fn draw_banners(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) {
 
 fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
     let plan = ctx.plan;
-    let scale = plan.scale;
     let safe = &plan.safe;
+    let scale = safe.scale;
     let hud = &plan.hud;
     let pad = &plan.pad;
     let viewport = plan.viewport;
@@ -319,7 +321,7 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
             .iter()
             .map(|hint| chip_size(hint, None, &metrics))
             .collect();
-        let label_height = 2 * ctx.ui.text_size(world_text_scale(scale));
+        let label_height = 2 * ctx.ui.text_size(world_text_scale(plan.scale));
         let bodies = ctx
             .battle
             .hatch_bodies(game, view_camera, &viewport, label_height);

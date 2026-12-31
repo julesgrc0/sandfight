@@ -300,6 +300,22 @@ pub fn ui_scale(screen: (i32, i32), coarse: bool) -> i32 {
     if large || touch { 2 } else { 1 }
 }
 
+pub fn mission_scale(screen: (i32, i32), coarse: bool) -> i32 {
+    if coarse {
+        return ui_scale(screen, coarse);
+    }
+    let reaches = |width: i32, height: i32| screen.0 >= width && screen.1 >= height;
+    [
+        (3800, 2100, 6),
+        (2500, 1400, 4),
+        (1800, 1000, 3),
+        (640, 440, 2),
+    ]
+    .into_iter()
+    .find(|&(width, height, _)| reaches(width, height))
+    .map_or(1, |(.., scale)| scale)
+}
+
 pub fn touch_ui_scale(screen_px: (i32, i32), device_pixel_ratio: f32, touch: bool) -> i32 {
     if !touch {
         return ui_scale(screen_px, false);
@@ -1256,5 +1272,45 @@ mod tests {
         let l = layout((1280, 720), 13, false, PanelView::default());
         assert!(l.over_ui((1.0, 1.0)));
         assert!(!l.over_ui((l.viewport.x as f32 + 1.0, 400.0)));
+    }
+
+    #[test]
+    fn mission_text_takes_a_steady_share_of_the_screen() {
+        let font = sf_assets::Font::load();
+        let capital = font.glyph('E');
+        let height = (0..capital.height)
+            .filter(|&y| (0..capital.width).any(|x| capital.get(x, y)))
+            .count() as i32;
+        assert_eq!(height, 7);
+        let large = crate::setup_layout::TEST_SCREENS
+            .into_iter()
+            .filter(|&(screen, coarse)| !coarse && screen.0 >= 640 && screen.1 >= 480);
+        for (screen, _) in large {
+            let line = height * mission_scale(screen, false);
+            let share = line as f32 / screen.1 as f32;
+            assert!((0.016..=0.03).contains(&share), "{screen:?} {share}");
+        }
+    }
+
+    #[test]
+    fn the_mission_scale_grows_with_the_screen() {
+        let cases = [
+            ((639, 480), 1),
+            ((640, 439), 1),
+            ((640, 440), 2),
+            ((1799, 1080), 2),
+            ((1800, 1000), 3),
+            ((2500, 1400), 4),
+            ((3799, 2160), 4),
+            ((3800, 2100), 6),
+        ];
+        for (screen, scale) in cases {
+            assert_eq!(mission_scale(screen, false), scale, "{screen:?}");
+        }
+        for (screen, coarse) in crate::setup_layout::TEST_SCREENS {
+            if coarse {
+                assert_eq!(mission_scale(screen, true), ui_scale(screen, true));
+            }
+        }
     }
 }

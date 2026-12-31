@@ -19,7 +19,7 @@ use crate::language::LanguageChoice;
 use crate::layout::safe_area;
 use crate::layout::{
     Insets, PAD, PanelView, Rect, SCROLLBAR_HIT, SWATCH_INSET, SWATCH_MARGIN,
-    fitted_material_label, layout, material_label_rect, skyline_layout, ui_scale,
+    fitted_material_label, layout, material_label_rect, mission_scale, skyline_layout, ui_scale,
 };
 use crate::lesson_layout::{LessonTools, SAMPLE, lesson_content, lesson_screen, tool_text};
 use crate::map_preview::fitted;
@@ -734,7 +734,7 @@ fn the_draft_hint_fits_its_bubble_on_every_screen() {
     in_every_language(|| {
         for (screen, coarse) in TEST_SCREENS {
             audit.screen = screen;
-            audit.scale = ui_scale(screen, coarse);
+            audit.scale = mission_scale(screen, coarse);
             let scale = audit.scale;
             let safe = SafeScreen::new(screen, Insets::default(), scale);
             let line = audit.font.height() as i32 * scale;
@@ -948,7 +948,7 @@ fn every_mission_text_fits_its_panel() {
     in_every_language(|| {
         for (screen, coarse) in TEST_SCREENS {
             audit.screen = screen;
-            audit.scale = ui_scale(screen, coarse);
+            audit.scale = mission_scale(screen, coarse);
             let scale = audit.scale;
             let safe = SafeScreen::new(screen, Insets::default(), scale);
             let line = audit.font.height() as i32 * scale;

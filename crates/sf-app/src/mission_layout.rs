@@ -922,7 +922,7 @@ pub fn end_card(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{Insets, ui_scale};
+    use crate::layout::{Insets, mission_scale};
     use crate::safe_layout::{NOTCHES, within};
     use crate::setup_layout::TEST_SCREENS;
 
@@ -930,7 +930,7 @@ mod tests {
         TEST_SCREENS
             .into_iter()
             .flat_map(|(screen, coarse)| {
-                let scale = ui_scale(screen, coarse);
+                let scale = mission_scale(screen, coarse);
                 let insets = if coarse { &NOTCHES[..] } else { &NOTCHES[..1] };
                 insets
                     .iter()
@@ -1240,7 +1240,7 @@ mod tests {
     #[test]
     fn the_status_line_has_its_own_room_on_every_screen() {
         for (screen, coarse) in [((1280, 720), false), ((568, 320), true), ((390, 844), true)] {
-            let scale = ui_scale(screen, coarse);
+            let scale = mission_scale(screen, coarse);
             let safe = SafeScreen::new(screen, Insets::default(), scale);
             let plain = mission_panel(&safe, content(scale, 2, true));
             assert_eq!(plain.status, None);

@@ -17,7 +17,6 @@ use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, MarkKind, Mission};
 use sf_lang::tr;
 
 pub const WIND_LABEL: &str = "Vent";
-const HIGHEST_LOWEST_LEVEL: i32 = 3;
 const LABEL_LINES: usize = 2;
 
 pub struct TextMetrics<'a> {
@@ -216,7 +215,7 @@ pub fn mission_framing(
         (center.x as f32, center.y as f32),
         safe.screen,
         &clear,
-        scale.min(HIGHEST_LOWEST_LEVEL),
+        safe.zoom_floor,
     );
     let (view, held) = match pad.as_ref().filter(|_| !clear.is_empty()) {
         Some(pad) => {
@@ -325,7 +324,7 @@ mod tests {
     use crate::hint_bulb::covered_by;
     use crate::hints::Device;
     use crate::key_names::KeyNames;
-    use crate::layout::{Insets, ui_scale};
+    use crate::layout::{Insets, mission_scale, ui_scale};
     use crate::pad_clearance::{ACTOR_SPRITE, actor_rects, veiled_parts};
     use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
     use crate::setup_layout::TEST_SCREENS;
@@ -348,7 +347,7 @@ mod tests {
         let mut checked = 0;
         let mut hidden = Vec::new();
         for (screen, coarse) in TEST_SCREENS {
-            let scale = ui_scale(screen, coarse);
+            let scale = mission_scale(screen, coarse);
             let measure =
                 |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
             let text = TextMetrics {
@@ -369,7 +368,8 @@ mod tests {
                 };
                 for weapon in WeaponKind::ALL {
                     let course = Course::new(Subject::Weapon(weapon), Level::Easy);
-                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let base = SafeScreen::new(screen, Insets::default(), scale)
+                        .with_zoom_floor(ui_scale(screen, coarse));
                     let framing = mission_framing(
                         base,
                         &course,
@@ -441,7 +441,7 @@ mod tests {
         let mut checked = 0;
         let mut hidden = BTreeMap::new();
         for (screen, _) in TEST_SCREENS.into_iter().filter(|(_, coarse)| *coarse) {
-            let scale = ui_scale(screen, true);
+            let scale = mission_scale(screen, true);
             let measure =
                 |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
             let text = TextMetrics {
@@ -458,7 +458,8 @@ mod tests {
             for subject in subjects() {
                 for level in Level::ALL {
                     let course = Course::new(subject, level);
-                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let base = SafeScreen::new(screen, Insets::default(), scale)
+                        .with_zoom_floor(ui_scale(screen, true));
                     let framing = mission_framing(
                         base,
                         &course,
@@ -571,7 +572,7 @@ mod tests {
         );
         let mut jumps = Vec::new();
         for screen in [(844, 390), (667, 375)] {
-            let scale = ui_scale(screen, true);
+            let scale = mission_scale(screen, true);
             let measure =
                 |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
             let text = TextMetrics {
@@ -588,7 +589,8 @@ mod tests {
             for subject in subjects() {
                 for level in Level::ALL {
                     let mut course = Course::new(subject, level);
-                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let base = SafeScreen::new(screen, Insets::default(), scale)
+                        .with_zoom_floor(ui_scale(screen, true));
                     let mut before: Option<(StageView, StageView, (usize, WeaponKind))> = None;
                     let mut held = None;
                     for tick in 0..600 {
@@ -678,7 +680,7 @@ mod tests {
         );
         let mut hidden = Vec::new();
         for (screen, coarse) in TEST_SCREENS {
-            let scale = ui_scale(screen, coarse);
+            let scale = mission_scale(screen, coarse);
             let measure =
                 |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
             let text = TextMetrics {
@@ -699,7 +701,8 @@ mod tests {
             };
             for weapon in WeaponKind::ALL {
                 let course = Course::new(Subject::Weapon(weapon), Level::Easy);
-                let base = SafeScreen::new(screen, Insets::default(), scale);
+                let base = SafeScreen::new(screen, Insets::default(), scale)
+                    .with_zoom_floor(ui_scale(screen, coarse));
                 let hinting = Hinting {
                     text: DRAFT_HINT,
                     open: true,
@@ -813,7 +816,7 @@ mod tests {
             PadBindings::default(),
         );
         for (screen, coarse) in TEST_SCREENS {
-            let scale = ui_scale(screen, coarse);
+            let scale = mission_scale(screen, coarse);
             let measure =
                 |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
             let text = TextMetrics {
@@ -834,7 +837,8 @@ mod tests {
                 };
                 for weapon in WeaponKind::ALL {
                     let course = Course::new(Subject::Weapon(weapon), Level::Easy);
-                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let base = SafeScreen::new(screen, Insets::default(), scale)
+                        .with_zoom_floor(ui_scale(screen, coarse));
                     let framing = mission_framing(
                         base,
                         &course,
@@ -851,7 +855,7 @@ mod tests {
                     keep_in_view(&mut camera, reach, screen, true);
                     visit(Framed {
                         screen,
-                        scale,
+                        scale: ui_scale(screen, coarse),
                         touched: touch.is_some(),
                         weapon,
                         course: &course,
@@ -880,7 +884,7 @@ mod tests {
         assert_eq!(windy.len(), 8, "{windy:?}");
         let mut wrong = Vec::new();
         for (screen, coarse) in TEST_SCREENS {
-            let scale = ui_scale(screen, coarse);
+            let scale = mission_scale(screen, coarse);
             let measure =
                 |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
             let text = TextMetrics {
@@ -902,7 +906,8 @@ mod tests {
             for &(subject, level) in &windy {
                 for open in [false, true] {
                     let course = Course::new(subject, level);
-                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let base = SafeScreen::new(screen, Insets::default(), scale)
+                        .with_zoom_floor(ui_scale(screen, coarse));
                     let hinting = Hinting {
                         text: course.mission().hint,
                         open,

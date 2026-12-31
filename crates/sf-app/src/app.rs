@@ -60,7 +60,7 @@ use crate::keymap::keyboard_key;
 use crate::language;
 use crate::layout::{
     GestureStep, Insets, Layout, PanelContent, PanelGesture, PanelView, Rect as ViewRect,
-    ScrollbarGrab, content_layout, ui_scale, wheel_scroll,
+    ScrollbarGrab, content_layout, mission_scale, ui_scale, wheel_scroll,
 };
 use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;

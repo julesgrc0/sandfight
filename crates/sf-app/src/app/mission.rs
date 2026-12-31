@@ -184,8 +184,9 @@ impl App {
     ) -> Option<MissionScene> {
         let mission = run.mission.as_mut()?;
         let course = run.source.as_ref()?.course()?;
-        let scale = ui_scale(screen, self.coarse);
-        let base = SafeScreen::new(screen, self.insets, scale);
+        let scale = mission_scale(screen, self.coarse);
+        let base = SafeScreen::new(screen, self.insets, scale)
+            .with_zoom_floor(ui_scale(screen, self.coarse));
         let touch = self
             .touch
             .shown()
@@ -384,7 +385,7 @@ impl App {
         let subject = course.mission().subject;
         let end = ending.then(|| course.outcome()).flatten().map(|outcome| {
             let metrics = MenuMetrics {
-                scale,
+                scale: ui_scale(scene.safe.screen, self.coarse),
                 coarse: self.coarse,
             };
             let progress = &self.settings.tutorial;

@@ -9,7 +9,7 @@ use crate::hint_bulb::Hinting;
 use crate::hints::{Controls, Device};
 use crate::interp::{Motion, pixel_offset};
 use crate::key_names::KeyNames;
-use crate::layout::{Insets, Rect, ui_scale};
+use crate::layout::{Insets, Rect, mission_scale, ui_scale};
 use crate::mission_framing::{MissionFraming, TextMetrics, mission_framing};
 use crate::mission_layout::mark_spot;
 use crate::safe_layout::SafeScreen;
@@ -30,6 +30,7 @@ struct Shot {
     camera: Camera,
     screen: (i32, i32),
     scale: i32,
+    written: i32,
     framing: MissionFraming,
 }
 
@@ -38,7 +39,7 @@ fn text_width(font: &Font, line: &str, scale: i32) -> i32 {
 }
 
 fn shot(font: &Font, course: &Course, screen: (i32, i32), coarse: bool) -> Shot {
-    let scale = ui_scale(screen, coarse);
+    let scale = mission_scale(screen, coarse);
     let measure = |line: &str| text_width(font, line, scale);
     let text = TextMetrics {
         scale,
@@ -60,7 +61,8 @@ fn shot(font: &Font, course: &Course, screen: (i32, i32), coarse: bool) -> Shot 
         names: &names,
         pad: &pad,
     };
-    let base = SafeScreen::new(screen, Insets::default(), scale);
+    let base =
+        SafeScreen::new(screen, Insets::default(), scale).with_zoom_floor(ui_scale(screen, coarse));
     let framing = mission_framing(
         base,
         course,
@@ -78,6 +80,7 @@ fn shot(font: &Font, course: &Course, screen: (i32, i32), coarse: bool) -> Shot 
         camera,
         screen,
         scale,
+        written: ui_scale(screen, coarse),
         framing,
     }
 }
@@ -154,7 +157,7 @@ impl Shot {
         let game = course.game();
         let zoom = self.camera.zoom;
         let gap = zoom.round() as i32;
-        let scale = self.scale;
+        let scale = self.written;
         let size = ((SPRITE.0 as f32 * zoom).round() as i32, SPRITE.1);
         let mut heads = Vec::new();
         let mut markers = Vec::new();
