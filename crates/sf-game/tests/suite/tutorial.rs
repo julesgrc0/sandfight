@@ -1,9 +1,9 @@
-use crate::pupil::{Pupil, steady};
+use crate::pupil::{Pupil, RETREAT_TICKS, steady};
 use sf_core::{IRect, IVec2};
 use sf_game::tutorial::{
     Course, Defeat, Level, MAX_STARS, MarkKind, Mission, Outcome, PUPIL, Par, Subject, Tip,
 };
-use sf_game::{Buttons, Command, Phase, TickInput, VehicleKind, WeaponKind};
+use sf_game::{Buttons, Command, GameEvent, Phase, TickInput, VehicleKind, WeaponKind};
 
 const PATIENCE: u32 = 3000;
 
@@ -699,4 +699,233 @@ fn a_lost_level_is_worth_no_star() {
     pupil.fire();
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
     assert_eq!(pupil.course.stars(), 0);
+}
+
+fn fired(course: &Course) -> usize {
+    course
+        .game()
+        .events()
+        .iter()
+        .filter(|event| matches!(event, GameEvent::WeaponFired { unit, .. } if *unit == PUPIL))
+        .count()
+}
+
+fn everything_lies_still(course: &Course) -> bool {
+    let game = course.game();
+    game.projectiles().is_empty()
+        && game.world().is_settled()
+        && game
+            .units()
+            .iter()
+            .filter(|unit| unit.alive)
+            .all(|unit| unit.is_grounded(game.world()))
+}
+
+fn pupil_acts(course: &Course) -> bool {
+    course.game().phase() == Phase::Action && course.game().active_player() == Some(PUPIL)
+}
+
+fn fire_once(pupil: &mut Pupil) {
+    if pupil
+        .course
+        .game()
+        .selected_weapon()
+        .spec()
+        .aiming
+        .needs_target()
+    {
+        let at = pupil.course.pupil().rect();
+        let target = IVec2 {
+            x: at.max_x + 12,
+            y: at.max_y,
+        };
+        pupil.order(Command::SetTarget(target));
+    }
+    pupil.hold(Buttons::FIRE, 20);
+    pupil.wait(1);
+}
+
+fn flies_on_its_own(weapon: WeaponKind) -> bool {
+    !matches!(
+        weapon,
+        WeaponKind::Airstrike | WeaponKind::AtomicBomb | WeaponKind::Napalm | WeaponKind::Sheep
+    )
+}
+
+fn nothing_moves(course: &Course) -> bool {
+    let game = course.game();
+    everything_lies_still(course)
+        && game.walkers().is_empty()
+        && game.drill().is_none()
+        && game.rope().is_none()
+        && game.mines().iter().all(|mine| mine.fuse.is_none())
+        && game
+            .buildings()
+            .iter()
+            .all(|building| building.shots.is_empty())
+}
+
+#[test]
+fn the_pupil_is_never_frozen_after_a_shot() {
+    let mut frozen = Vec::new();
+    for weapon in WeaponKind::ALL {
+        for level in Level::ALL {
+            let mut pupil = Pupil::at(weapon, level);
+            fire_once(&mut pupil);
+            let mut idle = 0;
+            let mut longest = 0;
+            let mut cut_short = false;
+            for tick in 0..1200 {
+                pupil.wait(1);
+                let course = &pupil.course;
+                let resolving = course.game().phase() == Phase::Resolve
+                    && course.game().active_player() == Some(PUPIL)
+                    && course.pupil().alive
+                    && course.outcome().is_none();
+                cut_short |= resolving
+                    && tick < 500
+                    && flies_on_its_own(weapon)
+                    && !course.game().projectiles().is_empty();
+                idle = if resolving && nothing_moves(course) {
+                    idle + 1
+                } else {
+                    0
+                };
+                longest = longest.max(idle);
+            }
+            if longest > 20 || cut_short {
+                frozen.push((weapon, level, longest, cut_short));
+            }
+        }
+    }
+    assert!(frozen.is_empty(), "{frozen:?}");
+}
+
+#[test]
+fn the_weapon_comes_back_a_quarter_second_after_the_dust() {
+    let mut rocket = Pupil::at(WeaponKind::Rocket, Level::Easy);
+    rocket.throw(80, 10);
+    let mut fist = Pupil::at(WeaponKind::Fist, Level::Easy);
+    fist.fire();
+    for mut pupil in [rocket, fist] {
+        assert_eq!(fired(&pupil.course), 1);
+        pupil.until(Buttons::empty(), everything_lies_still);
+        let mut ticks = 0;
+        while !pupil_acts(&pupil.course) {
+            pupil.wait(1);
+            ticks += 1;
+            assert!(ticks <= 20, "{:?}", pupil.course.mission().subject);
+        }
+    }
+}
+
+#[test]
+fn the_pupil_walks_while_the_shot_flies() {
+    let mut pupil = Pupil::at(WeaponKind::Grenade, Level::Easy);
+    pupil.fused(5, 50, 45);
+    let start = pupil.x();
+    let mut flight = 0;
+    while !pupil.course.game().projectiles().is_empty() {
+        assert_eq!(pupil.course.game().phase(), Phase::Retreat);
+        pupil.hold(Buttons::RIGHT, 1);
+        flight += 1;
+    }
+    assert!(flight > 180);
+    assert!(pupil.x() > start);
+}
+
+#[test]
+fn the_pupil_keeps_the_retreat_when_a_walker_comes_next() {
+    let mut pupil = Pupil::medium(WeaponKind::Mine);
+    pupil.walk_to(360);
+    pupil.hold(Buttons::FIRE, 1);
+    let mut ticks = 1;
+    while pupil.course.game().phase() == Phase::Retreat {
+        pupil.wait(1);
+        ticks += 1;
+    }
+    assert_eq!(ticks, RETREAT_TICKS);
+}
+
+#[test]
+fn a_fire_button_held_through_the_shot_does_not_shoot_again() {
+    let mut pupil = Pupil::at(WeaponKind::Rocket, Level::Easy);
+    pupil.throw(80, 10);
+    pupil.hold(Buttons::FIRE, 400);
+    assert!(pupil_acts(&pupil.course));
+    assert_eq!(fired(&pupil.course), 1);
+    pupil.wait(1);
+    pupil.throw(80, 10);
+    assert_eq!(fired(&pupil.course), 2);
+}
+
+#[test]
+fn a_weapon_change_during_the_charge_or_the_flight_is_ignored() {
+    let mut pupil = Pupil::at(WeaponKind::Turret, Level::Hard);
+    pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
+    pupil.hold(Buttons::FIRE, 5);
+    pupil.step(
+        Buttons::FIRE,
+        vec![Command::SelectWeapon(WeaponKind::Turret)],
+    );
+    assert_eq!(pupil.course.game().selected_weapon(), WeaponKind::Rocket);
+    pupil.wait(1);
+    assert_eq!(fired(&pupil.course), 1);
+    pupil.order(Command::SelectWeapon(WeaponKind::Turret));
+    assert_eq!(pupil.course.game().selected_weapon(), WeaponKind::Rocket);
+    pupil.until(Buttons::empty(), pupil_acts);
+    pupil.order(Command::SelectWeapon(WeaponKind::Turret));
+    assert_eq!(pupil.course.game().selected_weapon(), WeaponKind::Turret);
+}
+
+#[test]
+fn a_turn_never_ends_with_a_sentry_shot_in_flight() {
+    let mut pupil = Pupil::at(WeaponKind::Turret, Level::Easy);
+    pupil.order(Command::SetTarget(IVec2 { x: 330, y: 129 }));
+    pupil.fire();
+    let mut seen = 0;
+    let mut flew = false;
+    let mut in_flight = false;
+    for _ in 0..3000 {
+        pupil.wait(1);
+        let game = pupil.course.game();
+        let turns = game
+            .events()
+            .iter()
+            .filter(|event| matches!(event, GameEvent::TurnStarted { .. }))
+            .count();
+        assert!(turns == seen || !in_flight);
+        seen = turns;
+        in_flight = game
+            .buildings()
+            .iter()
+            .any(|building| !building.shots.is_empty());
+        flew |= in_flight;
+    }
+    assert!(flew);
+}
+
+#[test]
+fn a_counted_lesson_spends_one_turn_at_a_time() {
+    for kind in [
+        VehicleKind::Tank,
+        VehicleKind::Helicopter,
+        VehicleKind::Borer,
+    ] {
+        let mut course = Course::new(Subject::Vehicle(kind), Level::Hard);
+        let total = course.turns_left().expect("counted turns");
+        for spent in 1..total {
+            course.tick(TickInput {
+                buttons: Buttons::empty(),
+                commands: vec![Command::SkipTurn],
+            });
+            for _ in 0..600 {
+                if pupil_acts(&course) {
+                    break;
+                }
+                course.tick(TickInput::default());
+            }
+            assert_eq!(course.turns_left(), Some(total - spent), "{kind:?}");
+        }
+    }
 }

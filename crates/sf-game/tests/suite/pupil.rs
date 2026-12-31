@@ -1,9 +1,10 @@
 use sf_core::IVec2;
 use sf_game::tutorial::{Course, Level, MAX_STARS, Outcome, PUPIL, Subject};
-use sf_game::{Buttons, Command, Phase, TickInput, WeaponKind};
+use sf_game::{Buttons, Command, GameEvent, Phase, TickInput, WeaponKind};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const PATIENCE: u32 = 3000;
+pub(crate) const RETREAT_TICKS: u32 = 180;
 const SIGNS: [i32; 2] = [1, -1];
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -74,6 +75,16 @@ pub(crate) fn steady(weapon: WeaponKind, level: Level, solve: impl Fn(&mut Pupil
         solve(&mut pupil);
         pupil.wins();
     });
+}
+
+fn turn_started_since_the_shot(course: &Course) -> bool {
+    course
+        .game()
+        .events()
+        .iter()
+        .rev()
+        .take_while(|event| !matches!(event, GameEvent::WeaponFired { unit, .. } if *unit == PUPIL))
+        .any(|event| matches!(event, GameEvent::TurnStarted { player, .. } if *player == PUPIL))
 }
 
 pub(crate) struct Pupil {
@@ -206,10 +217,9 @@ impl Pupil {
 
     pub(crate) fn next_turn(&mut self) {
         self.until(Buttons::empty(), |course| {
-            course.game().phase() != Phase::Action
-        });
-        self.until(Buttons::empty(), |course| {
-            course.game().phase() == Phase::Action && course.game().active_player() == Some(PUPIL)
+            turn_started_since_the_shot(course)
+                && course.game().phase() == Phase::Action
+                && course.game().active_player() == Some(PUPIL)
         });
     }
 
@@ -220,7 +230,7 @@ impl Pupil {
 
     pub(crate) fn leap_away(&mut self) {
         self.wait(self.slip.ticks.max(0).unsigned_abs());
-        for tick in 0..PATIENCE {
+        for tick in 0..RETREAT_TICKS {
             if self.course.game().phase() != Phase::Retreat {
                 return;
             }
