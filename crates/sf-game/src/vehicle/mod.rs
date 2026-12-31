@@ -478,6 +478,14 @@ impl Game {
         })
     }
 
+    pub(crate) fn float_vehicles(&mut self) {
+        for vehicle in &mut self.vehicles {
+            while vehicle.pos.y > Fx::ZERO && bobs_up(&self.world, vehicle.rect(), vehicle.kind) {
+                vehicle.pos.y -= Fx::from_int(1);
+            }
+        }
+    }
+
     pub(crate) fn release_barrels(&mut self) {
         for vehicle in &mut self.vehicles {
             vehicle.aim_held = 0;

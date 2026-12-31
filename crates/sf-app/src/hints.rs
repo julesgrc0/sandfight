@@ -173,6 +173,15 @@ fn borer_label(tip: Tip) -> &'static str {
     }
 }
 
+fn submarine_label(tip: Tip) -> &'static str {
+    match tip {
+        Tip::Fly => "Naviguer",
+        Tip::Point => "Choisir une cible",
+        Tip::Fire => "Tirer un missile",
+        _ => label(tip, WeaponKind::Rifle),
+    }
+}
+
 fn arrow(key: Key) -> Option<Icon> {
     match key {
         Key::Left => Some(Icon::ChevronLeft),
@@ -250,6 +259,10 @@ impl Controls<'_> {
             }
             Some(vehicle) if vehicle.kind == VehicleKind::Borer => Hint {
                 label: tr(borer_label(tip)),
+                ..self.hint(tip, WeaponKind::Rifle)
+            },
+            Some(vehicle) if vehicle.kind == VehicleKind::Submarine => Hint {
+                label: tr(submarine_label(tip)),
                 ..self.hint(tip, WeaponKind::Rifle)
             },
             Some(_) => self.hint(tip, WeaponKind::Rifle),
@@ -643,6 +656,11 @@ mod tests {
         });
         let fire = controls.missile(&game).expect("a missile to fire");
         assert_eq!(fire.label, "Tirer un missile");
+        assert_eq!(controls.mission_hint(Tip::Fly, &game).label, "Naviguer");
+        assert_eq!(
+            controls.mission_hint(Tip::Fire, &game).label,
+            "Tirer un missile"
+        );
     }
 
     #[test]
