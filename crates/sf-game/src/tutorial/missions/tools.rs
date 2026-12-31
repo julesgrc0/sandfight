@@ -58,7 +58,7 @@ const DRILL: Mission = Mission {
     title: "Galerie",
     hint: "Avancer à l'aplomb de la grotte, puis creuser droit vers le bas",
     steps: &[step(
-        "Creuser droit vers la grotte, sous ses pieds",
+        "Creuser jusqu'à la grotte marquée",
         Goal::Reach(area(330, 158, 376, 174)),
         &[Tip::Fire, Tip::Dig],
     )],
@@ -113,7 +113,7 @@ const TELEPORTER: Mission = Mission {
 const TIME_PILL: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::TimePill),
     title: "Deux futurs",
-    hint: "Tirer à 20 degrés aux trois quarts de la jauge, puis choisir le futur qui touche",
+    hint: "Tirer à 20 degrés à 75 %, puis choisir le futur qui touche",
     steps: &[
         step(
             "Avaler la pilule des deux essais",
@@ -184,7 +184,11 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 lava(352, 160, 416, 166),
             ],
             par: shots(2),
-            steps: &[step("Une cible dans chaque fosse", Goal::Destroy, APPROACH)],
+            steps: &[step(
+                "Pousser une cible dans chaque fosse",
+                Goal::Destroy,
+                APPROACH,
+            )],
             ..FIST
         },
     ),
@@ -236,7 +240,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             hint: "Descendre à gauche du socle, puis creuser vers la droite jusqu'à la grotte",
             landmark: area(300, 130, 400, 186),
             steps: &[step(
-                "Contourner le socle pour gagner la grotte",
+                "Contourner la roche noire vers la grotte",
                 Goal::Reach(area(330, 164, 376, 180)),
                 &[Tip::Fire, Tip::Dig],
             )],
@@ -304,7 +308,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             ],
             par: seconds(15),
             steps: &[step(
-                "Grand élan à la longue corde",
+                "Franchir le vide d'un grand élan",
                 Goal::Reach(area(394, 116, 440, 139)),
                 &[Tip::Aim, Tip::Fire, Tip::Swing, Tip::Reel, Tip::Release],
             )],
@@ -353,7 +357,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
         TIME_PILL,
         Mission {
             title: "Le bon choix",
-            hint: "Tirer à 30 degrés aux trois quarts de la jauge à chaque essai, puis choisir",
+            hint: "Tirer à 30 degrés à 75 % à chaque essai, puis choisir",
             landmark: area(330, 112, 370, 130),
             others: &[target(412, 0, 8)],
             relief: &[(322, 130), (340, 112), (352, 112), (370, 130)],
@@ -384,7 +388,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Dernière pilule",
-            hint: "Tirer à 15 degrés à pleine jauge à chaque essai, puis choisir le futur gagnant",
+            hint: "Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant",
             ammo: 1,
             wind: 5,
             others: &[target(400, 0, 25)],

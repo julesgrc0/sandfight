@@ -262,6 +262,9 @@ Next!
 Au tour de {0}
 {0}'s turn
 
+Pas à pas
+Step by step
+
 Au-dessus de la lave
 Over the lava
 
@@ -2398,8 +2401,8 @@ Perched targets
 Combler le fossé de lave avec du sable
 Fill the lava trench with sand
 
-Contourner le socle pour gagner la grotte
-Go around the bedrock to reach the cave
+Contourner la roche noire vers la grotte
+Go around the black rock to the cave
 
 Contre le vent
 Against the wind
@@ -2410,8 +2413,8 @@ Current in the water
 Couvrir le grand vide avec deux murs
 Cover the wide gap with two walls
 
-Creuser droit vers la grotte, sous ses pieds
-Dig straight to the cave, under its feet
+Creuser jusqu'à la grotte marquée
+Dig to the marked cave
 
 Creuser vers le bas pour broyer la cible
 Dig downwards to grind the target
@@ -2512,8 +2515,8 @@ Mark each target behind the cliff and fire: missiles fly over it
 Désigner la cible de gauche : le souffle emporte toute la forteresse
 Mark the left target: the blast takes the whole fortress
 
-Désigner, puis plonger dedans
-Mark it, then dive in
+Désigner, puis plonger dans la grotte
+Mark, then dive into the cave
 
 Désigner la cible du milieu : le feu couvre les trois
 Mark the middle target: the fire covers all three
@@ -2521,8 +2524,8 @@ Mark the middle target: the fire covers all three
 Désigner la cible du milieu : une frappe couvre les trois
 Mark the middle target: one strike covers all three
 
-Désigner la cible et tirer à 70 degrés à pleine jauge : le missile se faufile
-Mark the target and fire at 70 degrees, full: the missile slips through
+Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile
+Mark the target and fire at 70 degrees, at 100%: the missile slips through
 
 Désigner la cible, puis passer entre les deux murs
 Mark the target, then fly between the two walls
@@ -2530,11 +2533,11 @@ Mark the target, then fly between the two walls
 Désigner la cible, puis tirer par-dessus le mur
 Mark the target, then fire over the wall
 
-Désigner la cible, puis tirer à 70 degrés à pleine jauge
-Mark the target, then fire at 70 degrees with a full gauge
+Désigner la cible, puis tirer à 70 degrés à 100 %
+Mark the target, then fire at 70 degrees at 100%
 
-Désigner la cible, puis tirer à 85 degrés aux deux tiers de la jauge
-Mark the target, then fire at 85 degrees with two thirds of the gauge
+Désigner la cible, puis tirer à 85 degrés à 67 %
+Mark the target, then fire at 85 degrees at 67%
 
 Désigner la salle du haut, puis au tour suivant le sol de la salle basse
 Mark the upper room, then next turn the floor of the lower room
@@ -2584,8 +2587,8 @@ Mark the targets at the bottom of the bowl
 Désigner les trois cibles derrière la montagne
 Mark the three targets behind the mountain
 
-Frapper en comptant le vent
-Strike, allowing for wind
+Frapper les trois cibles malgré le vent
+Hit all three despite the wind
 
 Détruire la cible au canon
 Destroy the target with the cannon
@@ -2707,8 +2710,8 @@ High ceiling
 Hors de la fosse
 Out of the pit
 
-Une cible dans chaque fosse
-One target into each pit
+Pousser une cible dans chaque fosse
+Push one target into each pit
 
 L'escalade
 The climb
@@ -2734,8 +2737,8 @@ Throw over the wall without getting hurt
 Lancer par-dessus le mur sur la cabane
 Throw over the wall onto the hut
 
-Lancer à 10 degrés aux deux tiers, puis 10 degrés vers le bas à pleine jauge, et traverser
-Throw at 10 degrees two thirds, then 10 degrees down full, and cross
+Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser
+Throw at 10 degrees at 67%, then 10 degrees down at 100%, and cross
 
 Le bon choix
 The right choice
@@ -2779,8 +2782,8 @@ Release the sheep and blow it up near the target after about 8 seconds
 Lâcher le mouton, puis le faire exploser quand il arrive à hauteur de la cible
 Release the sheep, then blow it up when it draws level with the target
 
-Maintenir le tir presque jusqu'au bout de la jauge, puis relâcher
-Hold fire almost to the end of the gauge, then release
+Maintenir le tir jusqu'à 95 % de la jauge, puis relâcher
+Hold fire to 95% of the gauge, then release
 
 Mettre le feu à la cabane et à son occupant
 Set the hut and its occupant on fire
@@ -2818,38 +2821,38 @@ Board, lower the barrel by 5 degrees and fire
 Monter à bord, lancer le forage et garder le cap vers la droite
 Board, start drilling and keep heading right
 
-Mèche à 1 seconde, viser à 15 degrés et lâcher aux deux tiers de la jauge
-Fuse 1 second, aim at 15 degrees, release at two thirds of the gauge
+Mèche à 1 seconde, viser à 15 degrés et lâcher à 67 %
+Fuse 1 second, aim at 15 degrees, release at 67%
 
-Mèche à 1 seconde, viser à 10 degrés et lâcher aux deux tiers de la jauge
-Fuse 1 second, aim at 10 degrees, release at two thirds of the gauge
+Mèche à 1 seconde, viser à 10 degrés et lâcher à 67 %
+Fuse 1 second, aim at 10 degrees, release at 67%
 
-Mèche à 1 seconde, viser à 65 degrés et lâcher aux trois quarts de la jauge
-Fuse 1 second, aim at 65 degrees, release at three quarters
+Mèche à 1 seconde, viser à 65 degrés et lâcher à 75 %
+Fuse 1 second, aim at 65 degrees, release at 75%
 
-Mèche à 3 secondes, viser à 65 degrés et lâcher aux trois quarts de la jauge
-Fuse 3 seconds, aim at 65 degrees, release at three quarters
+Mèche à 3 secondes, viser à 65 degrés et lâcher à 75 %
+Fuse 3 seconds, aim at 65 degrees, release at 75%
 
-Mèche à 2 secondes, viser à 10 degrés et lâcher aux deux tiers de la jauge
-Fuse 2 seconds, aim at 10 degrees, release at two thirds of the gauge
+Mèche à 2 secondes, viser à 10 degrés et lâcher à 67 %
+Fuse 2 seconds, aim at 10 degrees, release at 67%
 
-Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher aux deux tiers de la jauge
-Fuse 3 seconds, aim 5 degrees down, release at two thirds of the gauge
+Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher à 67 %
+Fuse 3 seconds, aim 5 degrees down, release at 67%
 
-Mèche à 3 secondes, viser à 15 degrés et lâcher aux deux tiers de la jauge
-Fuse 3 seconds, aim at 15 degrees, release at two thirds of the gauge
+Mèche à 3 secondes, viser à 15 degrés et lâcher à 67 %
+Fuse 3 seconds, aim at 15 degrees, release at 67%
 
-Mèche à 3 secondes, viser à 30 degrés et lâcher aux deux tiers de la jauge
-Fuse 3 seconds, aim at 30 degrees, release at two thirds of the gauge
+Mèche à 3 secondes, viser à 30 degrés et lâcher à 67 %
+Fuse 3 seconds, aim at 30 degrees, release at 67%
 
-Mèche à 3 secondes, viser à 35 degrés et lâcher à la moitié de la jauge
-Fuse 3 seconds, aim at 35 degrees, release at half the gauge
+Mèche à 3 secondes, viser à 35 degrés et lâcher à 50 %
+Fuse 3 seconds, aim at 35 degrees, release at 50%
 
-Mèche à 3 secondes, viser à 5 degrés et lâcher à pleine jauge
-Fuse 3 seconds, aim at 5 degrees, release with a full gauge
+Mèche à 3 secondes, viser à 5 degrés et lâcher à 100 %
+Fuse 3 seconds, aim at 5 degrees, release at 100%
 
-Mèche à 3 secondes, viser à 50 degrés et lâcher à la moitié de la jauge
-Fuse 3 seconds, aim at 50 degrees, release at half the gauge
+Mèche à 3 secondes, viser à 50 degrés et lâcher à 50 %
+Fuse 3 seconds, aim at 50 degrees, release at 50%
 
 Ouvrir le sol à l'acide
 Melt the floor open
@@ -2905,11 +2908,11 @@ Cave dive
 Pluie de bombes
 Bomb shower
 
-Miner le couloir, puis ressortir
-Plant in the corridor, get out
+Miner le fond du couloir, puis ressortir
+Mine the far end, then get out
 
-Deux poutres bout à bout
-Two girders end to end
+Poser deux poutres bout à bout
+Lay two girders end to end
 
 Poser la dynamite dans la fosse, puis sauter dehors
 Plant the dynamite in the pit, then jump out
@@ -2941,8 +2944,8 @@ Lay the second mine further on, then back off
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Set the fan behind you, walk to the edge, then jump right
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés aux deux tiers de la jauge
-Set the fan behind you, then fire at 30 degrees, two thirds of the gauge
+Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %
+Set the fan behind you, then fire at 30 degrees, at 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
 Set the tesla at the water's edge to hit the target
@@ -2965,14 +2968,14 @@ Build stairs over the lava
 Empiler deux escaliers
 Stack two stairs
 
-Un mur en marche sur la falaise
-A wall as a step to the cliff
+Poser un mur pour grimper la falaise
+Raise a wall to climb the cliff
 
 Poser un mur sur le vide, au-dessus de la lave
 Raise a wall over the gap, above the lava
 
-Parer les deux attaques
-Stop both attacks
+Défendre : deux attaques arrivent
+Set up defences: two attacks coming
 
 Poser une poutre en marche vers la rive haute
 Lay a girder as a step to the higher bank
@@ -2989,8 +2992,8 @@ First shell
 Premier vol
 First flight
 
-Grand élan à la longue corde
-Big swing on a long rope
+Franchir le vide d'un grand élan
+Cross the gap with a big swing
 
 Quitter le navire et courir à l'abri
 Abandon ship and run to safety
@@ -3001,8 +3004,8 @@ Raze the fortress with a single bomb
 Raser les étages enterrés avec deux bombes
 Raze the buried floors with two bombs
 
-Rebondir sous le toit
-Bounce in under the roof
+Faire rebondir la grenade sous le toit
+Bounce the grenade under the roof
 
 Reculer et attendre que le marcheur passe
 Back off and wait for the walker to pass
@@ -3028,14 +3031,14 @@ Join the instructor in the closed room
 Rejouer le tour avec un autre tir
 Replay the turn with another shot
 
-Relâcher aux deux tiers de la jauge : le clone s'arrête contre la cible
-Release at two thirds of the gauge: the clone stops against the target
+Relâcher à 67 % : le clone s'arrête contre la cible
+Release at 67%: the clone stops against the target
 
 Remplir de glace le cadre au-dessus de la pierre
 Fill the frame above the stone with ice
 
-Remplir la crypte sans se blesser
-Fill the crypt without getting hurt
+Toucher les trois cibles de la crypte
+Hit all three targets in the crypt
 
 Renvoyer la roquette avec la soufflerie
 Send the rocket back with the fan
@@ -3043,8 +3046,8 @@ Send the rocket back with the fan
 Retour à l'envoyeur
 Return to sender
 
-Revenir au puits de gauche, se tourner à droite, puis relâcher presque à fond
-Go back to the left shaft, turn right, then release almost full
+Revenir au puits de gauche, se tourner à droite, puis relâcher à 90 %
+Go back to the left shaft, turn right, then release at 90%
 
 Ronger le sol épais sous la cible
 Eat through the thick floor under the target
@@ -3103,8 +3106,8 @@ On the mound
 Tir croisé
 Crossfire
 
-Tirer deux roquettes à 40 degrés, lâchées aux deux tiers de la jauge
-Fire two rockets at 40 degrees, released at two thirds of the gauge
+Tirer deux roquettes à 40 degrés, lâchées à 67 %
+Fire two rockets at 40 degrees, released at 67%
 
 Tirer par-dessus la falaise depuis le bassin
 Fire over the cliff from the pool
@@ -3112,26 +3115,26 @@ Fire over the cliff from the pool
 Tirer une première roquette d'essai
 Fire a first trial rocket
 
-Tirer à 10 degrés à pleine jauge, puis à 15 degrés à pleine jauge au tour suivant
-Fire at 10 degrees full gauge, then 15 degrees full gauge next turn
+Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant
+Fire at 10 degrees at 100%, then 15 degrees at 100% next turn
 
 Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
 Fire at 15 degrees at the first, then at 45 degrees at the highest
 
-Tirer à 15 degrés à pleine jauge à chaque essai, puis choisir le futur gagnant
-Fire at 15 degrees, full gauge, each try, then pick the winning future
+Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant
+Fire at 15 degrees, at 100%, each try, then pick the winning future
 
-Tirer à 20 degrés aux trois quarts de la jauge, puis choisir le futur qui touche
-Fire at 20 degrees, three quarters, then keep the future that hits
+Tirer à 20 degrés à 75 %, puis choisir le futur qui touche
+Fire at 20 degrees, at 75%, then keep the future that hits
 
-Tirer à 25 degrés à pleine jauge, puis à 10 degrés aux deux tiers de la jauge
-Fire at 25 degrees full gauge, then 10 degrees at two thirds
+Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %
+Fire at 25 degrees at 100%, then 10 degrees at 67%
 
-Tirer à 30 degrés aux trois quarts de la jauge à chaque essai, puis choisir
-Fire at 30 degrees, three quarters, on each try, then pick
+Tirer à 30 degrés à 75 % à chaque essai, puis choisir
+Fire at 30 degrees, at 75%, on each try, then pick
 
-Tirer à 40 degrés aux trois quarts de la jauge, puis à 15 degrés à pleine jauge
-Fire at 40 degrees, three quarters, then 15 degrees full gauge
+Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %
+Fire at 40 degrees, at 75%, then 15 degrees at 100%
 
 Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
 Fire at 50 degrees, let go mid-air, fire again at 60 degrees, let go
@@ -3253,44 +3256,44 @@ Aim 20 degrees down: a single ray crosses both rooms
 Viser juste dans la petite salle close
 Aim right into the small closed room
 
-Viser à 10 degrés et lâcher aux deux tiers de la jauge
-Aim at 10 degrees and release at two thirds of the gauge
+Viser à 10 degrés et lâcher à 67 %
+Aim at 10 degrees and release at 67%
 
-Viser à 10 degrés et lâcher à pleine jauge
-Aim at 10 degrees and release with a full gauge
+Viser à 10 degrés et lâcher à 100 %
+Aim at 10 degrees and release at 100%
 
-Viser à 15 degrés et lâcher aux trois quarts : le sol fond et la cible tombe
-Aim at 15 degrees, release at three quarters: the floor melts
+Viser à 15 degrés et lâcher à 75 % : le sol fond et la cible tombe
+Aim at 15 degrees, release at 75%: the floor melts
 
-Viser à 15 degrés et lâcher à pleine jauge
-Aim at 15 degrees and release with a full gauge
+Viser à 15 degrés et lâcher à 100 %
+Aim at 15 degrees and release at 100%
 
-Viser à 20 degrés et lâcher aux deux tiers de la jauge
-Aim at 20 degrees and release at two thirds of the gauge
+Viser à 20 degrés et lâcher à 67 %
+Aim at 20 degrees and release at 67%
 
-Viser à 25 degrés aux deux tiers de la jauge, puis à 10 degrés à pleine jauge
-Aim at 25 degrees, two thirds, then 10 degrees full gauge
+Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %
+Aim at 25 degrees, at 67%, then 10 degrees at 100%
 
-Viser à 30 degrés, lâcher aux deux tiers de la jauge, puis courir en face
-Aim at 30 degrees, release at two thirds, then run across
+Viser à 30 degrés, lâcher à 67 %, puis courir en face
+Aim at 30 degrees, release at 67%, then run across
 
-Viser à 30 degrés, lâcher à la moitié de la jauge, puis traverser en sautant
-Aim at 30 degrees, release at half, then jump across
+Viser à 30 degrés, lâcher à 50 %, puis traverser en sautant
+Aim at 30 degrees, release at 50%, then jump across
 
-Viser à 35 degrés, lâcher aux deux tiers : le rocher partage l'eau, puis courir
-Aim at 35 degrees, two thirds: the rock splits the water, then run
+Viser à 35 degrés, lâcher à 67 % : le rocher partage l'eau, puis courir
+Aim at 35 degrees, at 67%: the rock splits the water, then run
 
-Viser à 45 degrés et lâcher aux deux tiers de la jauge
-Aim at 45 degrees and release at two thirds of the gauge
+Viser à 45 degrés et lâcher à 67 %
+Aim at 45 degrees and release at 67%
 
-Viser à 45 degrés et lâcher aux trois quarts de la jauge
-Aim at 45 degrees and release at three quarters of the gauge
+Viser à 45 degrés et lâcher à 75 %
+Aim at 45 degrees and release at 75%
 
-Viser à 55 degrés et lâcher aux trois quarts de la jauge
-Aim at 55 degrees and release at three quarters of the gauge
+Viser à 55 degrés et lâcher à 75 %
+Aim at 55 degrees and release at 75%
 
-Viser à 60 degrés et lâcher aux deux tiers de la jauge
-Aim at 60 degrees and release at two thirds of the gauge
+Viser à 60 degrés et lâcher à 67 %
+Aim at 60 degrees and release at 67%
 
 Viser à plat et garder le tir enfoncé jusqu'à la chute de la cible
 Aim level and keep firing until the target falls

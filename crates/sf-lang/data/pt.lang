@@ -262,6 +262,9 @@ O próximo!
 Au tour de {0}
 Vez de {0}
 
+Pas à pas
+Passo a passo
+
 Au-dessus de la lave
 Sobre a lava
 
@@ -2398,8 +2401,8 @@ Alvos no alto
 Combler le fossé de lave avec du sable
 Encher o fosso de lava com areia
 
-Contourner le socle pour gagner la grotte
-Contornar o embasamento até a gruta
+Contourner la roche noire vers la grotte
+Contornar a rocha preta até a gruta
 
 Contre le vent
 Contra o vento
@@ -2410,8 +2413,8 @@ Corrente na água
 Couvrir le grand vide avec deux murs
 Cobrir o grande vão com dois muros
 
-Creuser droit vers la grotte, sous ses pieds
-Cavar reto até a gruta, sob os pés
+Creuser jusqu'à la grotte marquée
+Cavar até a gruta marcada
 
 Creuser vers le bas pour broyer la cible
 Cavar para baixo para triturar o alvo
@@ -2512,8 +2515,8 @@ Marcar cada alvo atrás da falésia e atirar: os mísseis passam por cima
 Désigner la cible de gauche : le souffle emporte toute la forteresse
 Marcar o alvo da esquerda: o sopro leva toda a fortaleza
 
-Désigner, puis plonger dedans
-Marcar e mergulhar
+Désigner, puis plonger dans la grotte
+Marcar e mergulhar na gruta
 
 Désigner la cible du milieu : le feu couvre les trois
 Marcar o alvo do meio: o fogo cobre os três
@@ -2521,8 +2524,8 @@ Marcar o alvo do meio: o fogo cobre os três
 Désigner la cible du milieu : une frappe couvre les trois
 Marcar o alvo do meio: um ataque cobre os três
 
-Désigner la cible et tirer à 70 degrés à pleine jauge : le missile se faufile
-Marcar e atirar a 70 graus, máximo: o míssil se esgueira
+Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile
+Marcar e atirar a 70 graus, em 100%: o míssil se esgueira
 
 Désigner la cible, puis passer entre les deux murs
 Marcar o alvo e passar entre os dois muros
@@ -2530,11 +2533,11 @@ Marcar o alvo e passar entre os dois muros
 Désigner la cible, puis tirer par-dessus le mur
 Marcar o alvo e atirar por cima do muro
 
-Désigner la cible, puis tirer à 70 degrés à pleine jauge
-Marcar o alvo e atirar a 70 graus no máximo
+Désigner la cible, puis tirer à 70 degrés à 100 %
+Marcar o alvo e atirar a 70 graus em 100%
 
-Désigner la cible, puis tirer à 85 degrés aux deux tiers de la jauge
-Marcar o alvo e atirar a 85 graus com dois terços da barra
+Désigner la cible, puis tirer à 85 degrés à 67 %
+Marcar o alvo e atirar a 85 graus em 67%
 
 Désigner la salle du haut, puis au tour suivant le sol de la salle basse
 Marcar a sala alta e, no turno seguinte, o chão da baixa
@@ -2584,8 +2587,8 @@ Marcar os alvos no fundo da baixada
 Désigner les trois cibles derrière la montagne
 Marcar os três alvos atrás da montanha
 
-Frapper en comptant le vent
-Atacar contando o vento
+Frapper les trois cibles malgré le vent
+Acertar os três apesar do vento
 
 Détruire la cible au canon
 Destruir o alvo com o canhão
@@ -2707,8 +2710,8 @@ Teto alto
 Hors de la fosse
 Fora do fosso
 
-Une cible dans chaque fosse
-Um alvo em cada fosso
+Pousser une cible dans chaque fosse
+Empurrar um alvo em cada fosso
 
 L'escalade
 A escalada
@@ -2734,8 +2737,8 @@ Lançar por cima do muro sem se ferir
 Lancer par-dessus le mur sur la cabane
 Lançar por cima do muro na cabana
 
-Lancer à 10 degrés aux deux tiers, puis 10 degrés vers le bas à pleine jauge, et traverser
-Lançar a 10 graus dois terços, depois 10 abaixo no máximo, e atravessar
+Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser
+Lançar a 10 graus em 67%, depois 10 abaixo em 100%, e atravessar
 
 Le bon choix
 A boa escolha
@@ -2779,8 +2782,8 @@ Soltar a ovelha e explodi-la perto do alvo após uns 8 segundos
 Lâcher le mouton, puis le faire exploser quand il arrive à hauteur de la cible
 Soltar a ovelha e explodi-la quando chegar à altura do alvo
 
-Maintenir le tir presque jusqu'au bout de la jauge, puis relâcher
-Manter o tiro quase até o fim da barra e soltar
+Maintenir le tir jusqu'à 95 % de la jauge, puis relâcher
+Manter o tiro até 95% da barra e soltar
 
 Mettre le feu à la cabane et à son occupant
 Atear fogo à cabana e a seu ocupante
@@ -2818,38 +2821,38 @@ Embarcar, baixar o canhão 5 graus e atirar
 Monter à bord, lancer le forage et garder le cap vers la droite
 Embarcar, ligar a perfuração e seguir à direita
 
-Mèche à 1 seconde, viser à 15 degrés et lâcher aux deux tiers de la jauge
-Pavio 1 segundo, mirar a 15 graus, soltar em dois terços
+Mèche à 1 seconde, viser à 15 degrés et lâcher à 67 %
+Pavio 1 segundo, mirar a 15 graus, soltar em 67%
 
-Mèche à 1 seconde, viser à 10 degrés et lâcher aux deux tiers de la jauge
-Pavio 1 segundo, mirar a 10 graus, soltar em dois terços
+Mèche à 1 seconde, viser à 10 degrés et lâcher à 67 %
+Pavio 1 segundo, mirar a 10 graus, soltar em 67%
 
-Mèche à 1 seconde, viser à 65 degrés et lâcher aux trois quarts de la jauge
-Pavio 1 segundo, mirar a 65 graus, soltar em três quartos
+Mèche à 1 seconde, viser à 65 degrés et lâcher à 75 %
+Pavio 1 segundo, mirar a 65 graus, soltar em 75%
 
-Mèche à 3 secondes, viser à 65 degrés et lâcher aux trois quarts de la jauge
-Pavio 3 segundos, mirar a 65 graus, soltar em três quartos
+Mèche à 3 secondes, viser à 65 degrés et lâcher à 75 %
+Pavio 3 segundos, mirar a 65 graus, soltar em 75%
 
-Mèche à 2 secondes, viser à 10 degrés et lâcher aux deux tiers de la jauge
-Pavio 2 segundos, mirar a 10 graus, soltar em dois terços
+Mèche à 2 secondes, viser à 10 degrés et lâcher à 67 %
+Pavio 2 segundos, mirar a 10 graus, soltar em 67%
 
-Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher aux deux tiers de la jauge
-Pavio 3 segundos, mirar 5 graus abaixo, soltar em dois terços
+Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher à 67 %
+Pavio 3 segundos, mirar 5 graus abaixo, soltar em 67%
 
-Mèche à 3 secondes, viser à 15 degrés et lâcher aux deux tiers de la jauge
-Pavio 3 segundos, mirar a 15 graus, soltar em dois terços
+Mèche à 3 secondes, viser à 15 degrés et lâcher à 67 %
+Pavio 3 segundos, mirar a 15 graus, soltar em 67%
 
-Mèche à 3 secondes, viser à 30 degrés et lâcher aux deux tiers de la jauge
-Pavio 3 segundos, mirar a 30 graus, soltar em dois terços
+Mèche à 3 secondes, viser à 30 degrés et lâcher à 67 %
+Pavio 3 segundos, mirar a 30 graus, soltar em 67%
 
-Mèche à 3 secondes, viser à 35 degrés et lâcher à la moitié de la jauge
-Pavio 3 segundos, mirar a 35 graus, soltar na metade
+Mèche à 3 secondes, viser à 35 degrés et lâcher à 50 %
+Pavio 3 segundos, mirar a 35 graus, soltar em 50%
 
-Mèche à 3 secondes, viser à 5 degrés et lâcher à pleine jauge
-Pavio 3 segundos, mirar a 5 graus, soltar no máximo
+Mèche à 3 secondes, viser à 5 degrés et lâcher à 100 %
+Pavio 3 segundos, mirar a 5 graus, soltar em 100%
 
-Mèche à 3 secondes, viser à 50 degrés et lâcher à la moitié de la jauge
-Pavio 3 segundos, mirar a 50 graus, soltar na metade
+Mèche à 3 secondes, viser à 50 degrés et lâcher à 50 %
+Pavio 3 segundos, mirar a 50 graus, soltar em 50%
 
 Ouvrir le sol à l'acide
 Abrir o chão com ácido
@@ -2905,11 +2908,11 @@ Mergulho na gruta
 Pluie de bombes
 Chuva de bombas
 
-Miner le couloir, puis ressortir
-Armar no corredor e sair
+Miner le fond du couloir, puis ressortir
+Minar o fim do corredor e sair
 
-Deux poutres bout à bout
-Duas vigas em sequência
+Poser deux poutres bout à bout
+Pôr duas vigas uma após a outra
 
 Poser la dynamite dans la fosse, puis sauter dehors
 Armar a dinamite no fosso e saltar fora
@@ -2941,8 +2944,8 @@ Pôr a segunda mina mais longe e recuar
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Pôr o ventilador atrás, ir à borda e saltar à direita
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés aux deux tiers de la jauge
-Pôr o ventilador atrás e atirar a 30 graus, dois terços
+Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %
+Pôr o ventilador atrás e atirar a 30 graus, em 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
 Pôr a tesla na beira da água para alcançar o alvo
@@ -2965,14 +2968,14 @@ Pôr uma escada sobre a lava
 Empiler deux escaliers
 Empilhar duas escadas
 
-Un mur en marche sur la falaise
-Muro como degrau na falésia
+Poser un mur pour grimper la falaise
+Erguer um muro e subir a falésia
 
 Poser un mur sur le vide, au-dessus de la lave
 Pôr um muro sobre o vão, acima da lava
 
-Parer les deux attaques
-Parar os dois ataques
+Défendre : deux attaques arrivent
+Armar a defesa: vêm dois ataques
 
 Poser une poutre en marche vers la rive haute
 Pôr uma viga como degrau até a margem alta
@@ -2989,8 +2992,8 @@ Primeiro projétil
 Premier vol
 Primeiro voo
 
-Grand élan à la longue corde
-Grande embalo, corda longa
+Franchir le vide d'un grand élan
+Cruzar o vazio num grande impulso
 
 Quitter le navire et courir à l'abri
 Abandonar o navio e correr ao abrigo
@@ -3001,8 +3004,8 @@ Arrasar a fortaleza com uma só bomba
 Raser les étages enterrés avec deux bombes
 Arrasar os andares enterrados com duas bombas
 
-Rebondir sous le toit
-Ricochetear sob o teto
+Faire rebondir la grenade sous le toit
+Ricochetear a granada sob o teto
 
 Reculer et attendre que le marcheur passe
 Recuar e esperar o andarilho passar
@@ -3028,14 +3031,14 @@ Encontrar o instrutor na sala fechada
 Rejouer le tour avec un autre tir
 Repetir o turno com outro tiro
 
-Relâcher aux deux tiers de la jauge : le clone s'arrête contre la cible
-Soltar em dois terços: o clone para contra o alvo
+Relâcher à 67 % : le clone s'arrête contre la cible
+Soltar em 67%: o clone para contra o alvo
 
 Remplir de glace le cadre au-dessus de la pierre
 Encher de gelo a moldura sobre a pedra
 
-Remplir la crypte sans se blesser
-Encher a cripta sem se ferir
+Toucher les trois cibles de la crypte
+Acertar os três alvos da cripta
 
 Renvoyer la roquette avec la soufflerie
 Devolver o foguete com o ventilador
@@ -3043,8 +3046,8 @@ Devolver o foguete com o ventilador
 Retour à l'envoyeur
 De volta ao remetente
 
-Revenir au puits de gauche, se tourner à droite, puis relâcher presque à fond
-Voltar ao poço da esquerda, virar à direita e soltar quase no máximo
+Revenir au puits de gauche, se tourner à droite, puis relâcher à 90 %
+Voltar ao poço da esquerda, virar à direita e soltar em 90%
 
 Ronger le sol épais sous la cible
 Corroer o chão grosso sob o alvo
@@ -3103,8 +3106,8 @@ No morrinho
 Tir croisé
 Fogo cruzado
 
-Tirer deux roquettes à 40 degrés, lâchées aux deux tiers de la jauge
-Atirar dois foguetes a 40 graus, com dois terços da barra
+Tirer deux roquettes à 40 degrés, lâchées à 67 %
+Atirar dois foguetes a 40 graus, em 67%
 
 Tirer par-dessus la falaise depuis le bassin
 Atirar sobre a falésia a partir da bacia
@@ -3112,26 +3115,26 @@ Atirar sobre a falésia a partir da bacia
 Tirer une première roquette d'essai
 Atirar um primeiro foguete de teste
 
-Tirer à 10 degrés à pleine jauge, puis à 15 degrés à pleine jauge au tour suivant
-Atirar a 10 graus no máximo e depois a 15 graus no máximo
+Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant
+Atirar a 10 graus em 100% e depois a 15 graus em 100%
 
 Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
 Atirar a 15 graus no primeiro e a 45 graus no mais alto
 
-Tirer à 15 degrés à pleine jauge à chaque essai, puis choisir le futur gagnant
-Atirar a 15 graus no máximo cada vez e escolher o futuro vencedor
+Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant
+Atirar a 15 graus em 100% cada vez e escolher o futuro vencedor
 
-Tirer à 20 degrés aux trois quarts de la jauge, puis choisir le futur qui touche
-Atirar a 20 graus, três quartos, e ficar com o futuro que acerta
+Tirer à 20 degrés à 75 %, puis choisir le futur qui touche
+Atirar a 20 graus, em 75%, e ficar com o futuro que acerta
 
-Tirer à 25 degrés à pleine jauge, puis à 10 degrés aux deux tiers de la jauge
-Atirar a 25 graus no máximo e depois a 10 graus em dois terços
+Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %
+Atirar a 25 graus em 100% e depois a 10 graus em 67%
 
-Tirer à 30 degrés aux trois quarts de la jauge à chaque essai, puis choisir
-Atirar a 30 graus, três quartos, cada vez e escolher
+Tirer à 30 degrés à 75 % à chaque essai, puis choisir
+Atirar a 30 graus, em 75%, cada vez e escolher
 
-Tirer à 40 degrés aux trois quarts de la jauge, puis à 15 degrés à pleine jauge
-Atirar a 40 graus, três quartos, depois a 15 graus no máximo
+Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %
+Atirar a 40 graus, em 75%, depois a 15 graus em 100%
 
 Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
 Atirar a 50 graus, soltar no ar, repetir a 60 graus e soltar
@@ -3253,44 +3256,44 @@ Mirar 20 graus abaixo: um só raio atravessa as duas salas
 Viser juste dans la petite salle close
 Mirar bem na sala fechada pequena
 
-Viser à 10 degrés et lâcher aux deux tiers de la jauge
-Mirar a 10 graus e soltar em dois terços da barra
+Viser à 10 degrés et lâcher à 67 %
+Mirar a 10 graus e soltar em 67%
 
-Viser à 10 degrés et lâcher à pleine jauge
-Mirar a 10 graus e soltar no máximo
+Viser à 10 degrés et lâcher à 100 %
+Mirar a 10 graus e soltar em 100%
 
-Viser à 15 degrés et lâcher aux trois quarts : le sol fond et la cible tombe
-Mirar a 15 graus e soltar em três quartos: o chão derrete
+Viser à 15 degrés et lâcher à 75 % : le sol fond et la cible tombe
+Mirar a 15 graus e soltar em 75%: o chão derrete
 
-Viser à 15 degrés et lâcher à pleine jauge
-Mirar a 15 graus e soltar no máximo
+Viser à 15 degrés et lâcher à 100 %
+Mirar a 15 graus e soltar em 100%
 
-Viser à 20 degrés et lâcher aux deux tiers de la jauge
-Mirar a 20 graus e soltar em dois terços da barra
+Viser à 20 degrés et lâcher à 67 %
+Mirar a 20 graus e soltar em 67%
 
-Viser à 25 degrés aux deux tiers de la jauge, puis à 10 degrés à pleine jauge
-Mirar a 25 graus, dois terços, depois a 10 graus no máximo
+Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %
+Mirar a 25 graus, em 67%, depois a 10 graus em 100%
 
-Viser à 30 degrés, lâcher aux deux tiers de la jauge, puis courir en face
-Mirar a 30 graus, soltar em dois terços e correr para o outro lado
+Viser à 30 degrés, lâcher à 67 %, puis courir en face
+Mirar a 30 graus, soltar em 67% e correr para o outro lado
 
-Viser à 30 degrés, lâcher à la moitié de la jauge, puis traverser en sautant
-Mirar a 30 graus, soltar na metade e atravessar saltando
+Viser à 30 degrés, lâcher à 50 %, puis traverser en sautant
+Mirar a 30 graus, soltar em 50% e atravessar saltando
 
-Viser à 35 degrés, lâcher aux deux tiers : le rocher partage l'eau, puis courir
-Mirar a 35 graus, dois terços: a rocha divide a água, e correr
+Viser à 35 degrés, lâcher à 67 % : le rocher partage l'eau, puis courir
+Mirar a 35 graus, em 67%: a rocha divide a água, e correr
 
-Viser à 45 degrés et lâcher aux deux tiers de la jauge
-Mirar a 45 graus e soltar em dois terços da barra
+Viser à 45 degrés et lâcher à 67 %
+Mirar a 45 graus e soltar em 67%
 
-Viser à 45 degrés et lâcher aux trois quarts de la jauge
-Mirar a 45 graus e soltar em três quartos da barra
+Viser à 45 degrés et lâcher à 75 %
+Mirar a 45 graus e soltar em 75%
 
-Viser à 55 degrés et lâcher aux trois quarts de la jauge
-Mirar a 55 graus e soltar em três quartos da barra
+Viser à 55 degrés et lâcher à 75 %
+Mirar a 55 graus e soltar em 75%
 
-Viser à 60 degrés et lâcher aux deux tiers de la jauge
-Mirar a 60 graus e soltar em dois terços da barra
+Viser à 60 degrés et lâcher à 67 %
+Mirar a 60 graus e soltar em 67%
 
 Viser à plat et garder le tir enfoncé jusqu'à la chute de la cible
 Mirar plano e atirar sem parar até o alvo cair

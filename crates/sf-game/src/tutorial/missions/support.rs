@@ -85,7 +85,7 @@ const CLONE: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Clone),
     landmark: area(322, 92, 391, 129),
     title: "Colis piégé",
-    hint: "Maintenir le tir presque jusqu'au bout de la jauge, puis relâcher",
+    hint: "Maintenir le tir jusqu'à 95 % de la jauge, puis relâcher",
     steps: &[step(
         "Envoyer le clone au bout du tunnel, sur la cible",
         Goal::Destroy,
@@ -149,7 +149,11 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
             ammo: 1,
             others: &[target(412, 0, 15), target(424, 0, 15), target(436, 0, 15)],
             par: seconds(15),
-            steps: &[step("Frapper en comptant le vent", Goal::Destroy, POINT)],
+            steps: &[step(
+                "Frapper les trois cibles malgré le vent",
+                Goal::Destroy,
+                POINT,
+            )],
             ..AIRSTRIKE
         },
     ),
@@ -282,7 +286,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
         CLONE,
         Mission {
             title: "Bien compté",
-            hint: "Relâcher aux deux tiers de la jauge : le clone s'arrête contre la cible",
+            hint: "Relâcher à 67 % : le clone s'arrête contre la cible",
             landmark: area(322, 92, 440, 129),
             others: &[target(368, 118, 8)],
             relief: &[(321, 130), (322, 92), (442, 92), (450, 130)],
@@ -297,7 +301,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Par le bas",
-            hint: "Revenir au puits de gauche, se tourner à droite, puis relâcher presque à fond",
+            hint: "Revenir au puits de gauche, se tourner à droite, puis relâcher à 90 %",
             ammo: 1,
             landmark: area(300, 118, 430, 154),
             others: &[target(372, 142, 8)],

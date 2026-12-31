@@ -14,7 +14,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::SandBomb),
             title: "Enseveli",
-            hint: "Viser à 10 degrés et lâcher aux deux tiers de la jauge",
+            hint: "Viser à 10 degrés et lâcher à 67 %",
             steps: &[step(
                 "Ensevelir la cible au fond du puits",
                 Goal::Destroy,
@@ -35,7 +35,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::SandBomb),
             title: "Sable en hauteur",
-            hint: "Viser à 60 degrés et lâcher aux deux tiers de la jauge",
+            hint: "Viser à 60 degrés et lâcher à 67 %",
             landmark: area(354, 108, 380, 129),
             steps: &[step(
                 "Ensevelir la cible perchée dans son puits",
@@ -55,7 +55,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::SandBomb),
             title: "Combler le fossé",
-            hint: "Lancer à 10 degrés aux deux tiers, puis 10 degrés vers le bas à pleine jauge, et traverser",
+            hint: "Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser",
             landmark: area(316, 130, 355, 145),
             steps: &[
                 step(
@@ -82,7 +82,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::WaterBomb),
             title: "Sang-froid",
-            hint: "Viser à 30 degrés, lâcher aux deux tiers de la jauge, puis courir en face",
+            hint: "Viser à 30 degrés, lâcher à 67 %, puis courir en face",
             steps: &[
                 step(
                     "Refroidir la lave avec de l'eau",
@@ -108,7 +108,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::WaterBomb),
             title: "Le grand bassin",
-            hint: "Viser à 30 degrés, lâcher à la moitié de la jauge, puis traverser en sautant",
+            hint: "Viser à 30 degrés, lâcher à 50 %, puis traverser en sautant",
             steps: &[
                 step(
                     "Figer toute la largeur de la coulée",
@@ -135,7 +135,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::WaterBomb),
             title: "Deux bassins",
-            hint: "Viser à 35 degrés, lâcher aux deux tiers : le rocher partage l'eau, puis courir",
+            hint: "Viser à 35 degrés, lâcher à 67 % : le rocher partage l'eau, puis courir",
             steps: &[
                 step(
                     "Refroidir d'abord la coulée marquée",
@@ -174,7 +174,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             subject: Subject::Weapon(WeaponKind::LavaCocktail),
             landmark: area(368, 109, 400, 129),
             title: "Au feu",
-            hint: "Viser à 10 degrés et lâcher à pleine jauge",
+            hint: "Viser à 10 degrés et lâcher à 100 %",
             steps: &[step(
                 "Mettre le feu à la cabane et à son occupant",
                 Goal::Destroy,
@@ -192,7 +192,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::LavaCocktail),
             title: "Derrière le mur",
-            hint: "Viser à 55 degrés et lâcher aux trois quarts de la jauge",
+            hint: "Viser à 55 degrés et lâcher à 75 %",
             landmark: area(360, 84, 400, 129),
             steps: &[step(
                 "Lancer par-dessus le mur sur la cabane",
@@ -213,7 +213,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::LavaCocktail),
             title: "Deux cabanes",
-            hint: "Viser à 25 degrés aux deux tiers de la jauge, puis à 10 degrés à pleine jauge",
+            hint: "Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %",
             landmark: area(326, 109, 414, 129),
             steps: &[step("Brûler les deux cabanes", Goal::Destroy, AIM_AND_FIRE)],
             ammo: 2,
@@ -236,7 +236,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             subject: Subject::Weapon(WeaponKind::AcidFlask),
             landmark: area(364, 130, 388, 167),
             title: "Bain d'acide",
-            hint: "Viser à 15 degrés et lâcher aux trois quarts : le sol fond et la cible tombe",
+            hint: "Viser à 15 degrés et lâcher à 75 % : le sol fond et la cible tombe",
             steps: &[step(
                 "Verser l'acide aux pieds de la cible",
                 Goal::Destroy,
@@ -256,7 +256,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::AcidFlask),
             title: "Le pont épais",
-            hint: "Viser à 15 degrés et lâcher à pleine jauge",
+            hint: "Viser à 15 degrés et lâcher à 100 %",
             landmark: area(388, 130, 412, 167),
             steps: &[step(
                 "Ronger le sol épais sous la cible",
@@ -278,7 +278,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::AcidFlask),
             title: "Le plafond",
-            hint: "Viser à 45 degrés et lâcher aux deux tiers de la jauge",
+            hint: "Viser à 45 degrés et lâcher à 67 %",
             landmark: area(362, 104, 390, 129),
             steps: &[step(
                 "Faire fondre le toit au-dessus de la cible",
@@ -353,7 +353,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             landmark: area(300, 92, 372, 129),
             steps: &[
                 step(
-                    "Un mur en marche sur la falaise",
+                    "Poser un mur pour grimper la falaise",
                     Goal::AtLeast(area(300, 86, 339, 129), Material::Rock, 30),
                     &[Tip::Move, Tip::Aim, Tip::Fire],
                 ),
@@ -429,7 +429,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
             landmark: area(322, 130, 371, 165),
             steps: &[
                 step(
-                    "Deux poutres bout à bout",
+                    "Poser deux poutres bout à bout",
                     Goal::AtLeast(area(322, 128, 371, 135), Material::Rock, 180),
                     &[Tip::Point, Tip::Aim, Tip::Fire],
                 ),

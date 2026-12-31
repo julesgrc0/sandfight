@@ -14,7 +14,7 @@ const fn walker(x: i32, hp: i32, ticks: u32) -> Actor {
 const GRENADE: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Grenade),
     title: "Au fond du trou",
-    hint: "Mèche à 3 secondes, viser à 50 degrés et lâcher à la moitié de la jauge",
+    hint: "Mèche à 3 secondes, viser à 50 degrés et lâcher à 50 %",
     steps: &[step(
         "Lancer la grenade dans la fosse, sur la cible",
         Goal::Destroy,
@@ -29,7 +29,7 @@ const GRENADE: Mission = Mission {
 const FRAG: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::FragGrenade),
     title: "Éclats",
-    hint: "Mèche à 1 seconde, viser à 15 degrés et lâcher aux deux tiers de la jauge",
+    hint: "Mèche à 1 seconde, viser à 15 degrés et lâcher à 67 %",
     steps: &[step(
         "Toucher les trois cibles d'un seul éclatement",
         Goal::Destroy,
@@ -43,7 +43,7 @@ const FRAG: Mission = Mission {
 const BLESSED: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::BlessedGrenade),
     title: "Bénédiction",
-    hint: "Mèche à 3 secondes, viser à 15 degrés et lâcher aux deux tiers de la jauge",
+    hint: "Mèche à 3 secondes, viser à 15 degrés et lâcher à 67 %",
     steps: &[step(
         "Balayer les trois cibles d'un seul coup",
         Goal::Destroy,
@@ -57,7 +57,7 @@ const BLESSED: Mission = Mission {
 const BANANA: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Banana),
     title: "Le régime",
-    hint: "Mèche à 3 secondes, viser à 50 degrés et lâcher à la moitié de la jauge",
+    hint: "Mèche à 3 secondes, viser à 50 degrés et lâcher à 50 %",
     steps: &[step(
         "Toucher les deux cibles avec un seul régime",
         Goal::Destroy,
@@ -112,7 +112,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         GRENADE,
         Mission {
             title: "Trou étroit",
-            hint: "Mèche à 3 secondes, viser à 35 degrés et lâcher à la moitié de la jauge",
+            hint: "Mèche à 3 secondes, viser à 35 degrés et lâcher à 50 %",
             relief: &[(356, 130), (357, 158), (381, 158), (382, 130)],
             others: &[target(369, 0, 20)],
             par: shots(1),
@@ -125,14 +125,18 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Sous le toit",
-            hint: "Mèche à 3 secondes, viser à 65 degrés et lâcher aux trois quarts de la jauge",
+            hint: "Mèche à 3 secondes, viser à 65 degrés et lâcher à 75 %",
             ammo: 2,
             relief: &[(0, 130)],
             landmark: area(350, 60, 398, 130),
             others: &[target(378, 112, 20)],
             blocks: &[rock(350, 104, 380, 108), rock(392, 60, 398, 131)],
             par: shots(1),
-            steps: &[step("Rebondir sous le toit", Goal::Destroy, THROW)],
+            steps: &[step(
+                "Faire rebondir la grenade sous le toit",
+                Goal::Destroy,
+                THROW,
+            )],
             ..GRENADE
         },
     ),
@@ -140,7 +144,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         FRAG,
         Mission {
             title: "Deux étages",
-            hint: "Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher aux deux tiers de la jauge",
+            hint: "Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher à 67 %",
             start: spot(310, 0),
             others: &[target(350, 0, 8), target(374, 90, 8), target(400, 0, 8)],
             blocks: &[rock(366, 104, 384, 107)],
@@ -154,7 +158,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Sous l'abri",
-            hint: "Mèche à 1 seconde, viser à 10 degrés et lâcher aux deux tiers de la jauge",
+            hint: "Mèche à 1 seconde, viser à 10 degrés et lâcher à 67 %",
             ammo: 1,
             landmark: area(350, 98, 400, 130),
             others: &[
@@ -172,7 +176,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         BLESSED,
         Mission {
             title: "À bonne distance",
-            hint: "Mèche à 1 seconde, viser à 65 degrés et lâcher aux trois quarts de la jauge",
+            hint: "Mèche à 1 seconde, viser à 65 degrés et lâcher à 75 %",
             unhurt: true,
             steps: &[step(
                 "Lancer par-dessus le mur sans se blesser",
@@ -187,7 +191,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "La crypte",
-            hint: "Mèche à 3 secondes, viser à 5 degrés et lâcher à pleine jauge",
+            hint: "Mèche à 3 secondes, viser à 5 degrés et lâcher à 100 %",
             unhurt: true,
             ammo: 1,
             landmark: area(360, 130, 430, 168),
@@ -199,7 +203,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
             blocks: &[hole(354, 144, 428, 164), hole(354, 130, 372, 144)],
             par: seconds(15),
             steps: &[step(
-                "Remplir la crypte sans se blesser",
+                "Toucher les trois cibles de la crypte",
                 Goal::Destroy,
                 THROW,
             )],
@@ -210,7 +214,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         BANANA,
         Mission {
             title: "Les marches",
-            hint: "Mèche à 3 secondes, viser à 30 degrés et lâcher aux deux tiers de la jauge",
+            hint: "Mèche à 3 secondes, viser à 30 degrés et lâcher à 67 %",
             steps: &[step(
                 "Arroser les trois cibles étagées sur les marches",
                 Goal::Destroy,
@@ -231,7 +235,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Des deux côtés",
-            hint: "Mèche à 2 secondes, viser à 10 degrés et lâcher aux deux tiers de la jauge",
+            hint: "Mèche à 2 secondes, viser à 10 degrés et lâcher à 67 %",
             ammo: 1,
             landmark: area(385, 96, 390, 130),
             start: spot(280, 0),
@@ -273,7 +277,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
             blocks: &[rock(262, 104, 362, 108), rock(356, 108, 362, 131)],
             par: seconds(15),
             steps: &[step(
-                "Miner le couloir, puis ressortir",
+                "Miner le fond du couloir, puis ressortir",
                 Goal::Destroy,
                 APPROACH,
             )],

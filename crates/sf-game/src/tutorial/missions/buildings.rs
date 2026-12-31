@@ -87,7 +87,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             },
             Mission {
                 title: "Tourelle ennemie",
-                hint: "Tirer deux roquettes à 40 degrés, lâchées aux deux tiers de la jauge",
+                hint: "Tirer deux roquettes à 40 degrés, lâchées à 67 %",
                 steps: &[step(
                     "Détruire la tourelle ennemie à la roquette",
                     Goal::See(Signal::BuildingWrecked, Some(area(388, 118, 398, 129))),
@@ -127,7 +127,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             ..STAIRS
         },
         Mission {
-            title: "Au-dessus de la lave",
+            title: "Pas à pas",
             hint: "Désigner le bord de la fosse de lave, puis monter les marches",
             landmark: area(304, 90, 372, 159),
             steps: &[
@@ -295,7 +295,11 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             title: "Double attaque",
             hint: "Poser la défense un peu à gauche de soi, puis laisser venir les deux attaques",
             landmark: area(262, 100, 326, 129),
-            steps: &[step("Parer les deux attaques", Goal::Outlast, POINT)],
+            steps: &[step(
+                "Défendre : deux attaques arrivent",
+                Goal::Outlast,
+                POINT,
+            )],
             ammo: 1,
             health: Some(35),
             blocks: &[rock(294, 122, 310, 129)],
@@ -373,7 +377,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     levels(
         Mission {
             title: "La soufflerie",
-            hint: "Poser la soufflerie derrière soi, puis tirer à 30 degrés aux deux tiers de la jauge",
+            hint: "Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %",
             landmark: area(272, 90, 436, 129),
             steps: &[step(
                 "Toucher la cible hors de portée grâce au souffle",

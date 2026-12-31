@@ -62,6 +62,7 @@ fn wrap<'a>(
             (kept, index + 1)
         })
         .filter(|&(end, _)| end > 0 && measure(&text[..end]) <= max_width)
+        .filter(|&(_, resume)| !text[resume..].starts_with('%'))
         .last()?;
     let rest = text[resume..].trim_start();
     if rest.is_empty() {
@@ -116,6 +117,13 @@ mod tests {
         assert_eq!(wrapped.first, "Lance-");
         assert_eq!(wrapped.second.as_deref(), Some("grenades"));
         assert!(wrapped.is_whole());
+    }
+
+    #[test]
+    fn a_percent_sign_stays_with_its_figure() {
+        let wrapped = fit_text("Viser à 50 % ici", 10 * 6, 2, chars);
+        assert_eq!(wrapped.first, "Viser à");
+        assert_eq!(wrapped.second.as_deref(), Some("50 % ici"));
     }
 
     #[test]

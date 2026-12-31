@@ -97,7 +97,7 @@ fn the_figures_rounded_in_the_hints_still_win() {
         pupil.shoot(-20);
     });
     won(WeaponKind::Clone, Level::Easy, |pupil| {
-        pupil.hold(Buttons::FIRE, 90);
+        pupil.hold(Buttons::FIRE, 86);
         pupil.wait(1);
     });
     won(WeaponKind::Clone, Level::Hard, |pupil| {
@@ -105,7 +105,7 @@ fn the_figures_rounded_in_the_hints_still_win() {
         pupil.wait(60);
         pupil.hold(Buttons::RIGHT, 2);
         pupil.wait(5);
-        pupil.hold(Buttons::FIRE, 90);
+        pupil.hold(Buttons::FIRE, 81);
         pupil.wait(1);
     });
 }

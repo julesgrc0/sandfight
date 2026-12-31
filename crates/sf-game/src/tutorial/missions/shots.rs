@@ -8,7 +8,7 @@ const GUIDED: &[Tip] = &[Tip::Point, Tip::Aim, Tip::Fire];
 const ROCKET: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Rocket),
     title: "Tir en cloche",
-    hint: "Tirer à 25 degrés à pleine jauge, puis à 10 degrés aux deux tiers de la jauge",
+    hint: "Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %",
     steps: &[step(
         "Abattre la cible proche et celle de la colline",
         Goal::Destroy,
@@ -57,7 +57,7 @@ const SALVO: Mission = Mission {
 const HOMING: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::HomingMissile),
     title: "Tête chercheuse",
-    hint: "Désigner la cible, puis tirer à 70 degrés à pleine jauge",
+    hint: "Désigner la cible, puis tirer à 70 degrés à 100 %",
     steps: &[step(
         "Désigner la cible, puis tirer par-dessus le mur",
         Goal::Destroy,
@@ -90,7 +90,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
         ROCKET,
         Mission {
             title: "Par-dessus la butte",
-            hint: "Viser à 45 degrés et lâcher aux trois quarts de la jauge",
+            hint: "Viser à 45 degrés et lâcher à 75 %",
             landmark: area(315, 70, 434, 130),
             others: &[target(420, 0, 5)],
             relief: &[(0, 130), (315, 130), (330, 112), (345, 112), (360, 130)],
@@ -105,7 +105,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Contre le vent",
-            hint: "Tirer à 10 degrés à pleine jauge, puis à 15 degrés à pleine jauge au tour suivant",
+            hint: "Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant",
             wind: 6,
             ammo: 3,
             others: &[target(370, 0, 20), target(420, 0, 20)],
@@ -191,7 +191,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
         [
             Mission {
                 title: "Grêle",
-                hint: "Viser à 20 degrés et lâcher aux deux tiers de la jauge",
+                hint: "Viser à 20 degrés et lâcher à 67 %",
                 steps: &[step(
                     "Toucher les trois cibles groupées",
                     Goal::Destroy,
@@ -203,7 +203,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
             },
             Mission {
                 title: "Derrière la butte",
-                hint: "Viser à 45 degrés et lâcher aux deux tiers de la jauge",
+                hint: "Viser à 45 degrés et lâcher à 67 %",
                 steps: &[step(
                     "Arroser les deux cibles derrière la butte",
                     Goal::Destroy,
@@ -217,7 +217,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
             },
             Mission {
                 title: "Averse dispersée",
-                hint: "Tirer à 40 degrés aux trois quarts de la jauge, puis à 15 degrés à pleine jauge",
+                hint: "Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %",
                 steps: &[step(
                     "Abattre les trois, malgré le vent",
                     Goal::Destroy,
@@ -235,7 +235,7 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
         HOMING,
         Mission {
             title: "Entre deux murs",
-            hint: "Désigner la cible et tirer à 70 degrés à pleine jauge : le missile se faufile",
+            hint: "Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile",
             landmark: area(330, 52, 392, 130),
             others: &[target(420, 0, 30)],
             blocks: &[rock(330, 92, 340, 131), rock(380, 52, 392, 108)],
@@ -249,13 +249,17 @@ pub(super) static SHOTS: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             title: "Plongée en grotte",
-            hint: "Désigner la cible, puis tirer à 85 degrés aux deux tiers de la jauge",
+            hint: "Désigner la cible, puis tirer à 85 degrés à 67 %",
             ammo: 2,
             landmark: area(366, 110, 436, 166),
             others: &[target(420, 150, 30)],
             blocks: &[hole(366, 140, 432, 162), hole(366, 130, 396, 140)],
             par: shots(1),
-            steps: &[step("Désigner, puis plonger dedans", Goal::Destroy, GUIDED)],
+            steps: &[step(
+                "Désigner, puis plonger dans la grotte",
+                Goal::Destroy,
+                GUIDED,
+            )],
             ..HOMING
         },
     ),

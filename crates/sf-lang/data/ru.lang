@@ -262,6 +262,9 @@ Au suivant !
 Au tour de {0}
 Ход: {0}
 
+Pas à pas
+Шаг за шагом
+
 Au-dessus de la lave
 Над лавой
 
@@ -2398,8 +2401,8 @@ Cibles perchées
 Combler le fossé de lave avec du sable
 Засыпать ров с лавой песком
 
-Contourner le socle pour gagner la grotte
-Обойти коренную породу к пещере
+Contourner la roche noire vers la grotte
+Обойти чёрную скалу к пещере
 
 Contre le vent
 Против ветра
@@ -2410,8 +2413,8 @@ Courant dans l'eau
 Couvrir le grand vide avec deux murs
 Закрыть широкий провал двумя стенами
 
-Creuser droit vers la grotte, sous ses pieds
-Копать прямо к пещере под ногами
+Creuser jusqu'à la grotte marquée
+Копать до отмеченной пещеры
 
 Creuser vers le bas pour broyer la cible
 Копать вниз и размолоть цель
@@ -2512,8 +2515,8 @@ Désigner chaque cible derrière la falaise et tirer : les missiles passent au-d
 Désigner la cible de gauche : le souffle emporte toute la forteresse
 Отметить левую цель: взрыв снесёт всю крепость
 
-Désigner, puis plonger dedans
-Отметить и нырнуть
+Désigner, puis plonger dans la grotte
+Отметить и нырнуть в пещеру
 
 Désigner la cible du milieu : le feu couvre les trois
 Отметить среднюю цель: огонь накроет все три
@@ -2521,8 +2524,8 @@ Désigner la cible du milieu : le feu couvre les trois
 Désigner la cible du milieu : une frappe couvre les trois
 Отметить среднюю цель: один удар накроет три
 
-Désigner la cible et tirer à 70 degrés à pleine jauge : le missile se faufile
-Отметить цель и стрелять под 70 градусов на полную: ракета пролезет
+Désigner la cible et tirer à 70 degrés à 100 % : le missile se faufile
+Отметить цель и стрелять под 70 градусов на 100%: ракета пролезет
 
 Désigner la cible, puis passer entre les deux murs
 Отметить цель и пройти между двумя стенами
@@ -2530,11 +2533,11 @@ Désigner la cible, puis passer entre les deux murs
 Désigner la cible, puis tirer par-dessus le mur
 Отметить цель и стрелять поверх стены
 
-Désigner la cible, puis tirer à 70 degrés à pleine jauge
-Отметить цель, 70 градусов на полной шкале
+Désigner la cible, puis tirer à 70 degrés à 100 %
+Отметить цель, 70 градусов на 100%
 
-Désigner la cible, puis tirer à 85 degrés aux deux tiers de la jauge
-Отметить цель, 85 градусов и две трети шкалы
+Désigner la cible, puis tirer à 85 degrés à 67 %
+Отметить цель, 85 градусов на 67%
 
 Désigner la salle du haut, puis au tour suivant le sol de la salle basse
 Отметить верхнюю комнату, затем пол нижней
@@ -2584,8 +2587,8 @@ Désigner les cibles au fond de la cuvette
 Désigner les trois cibles derrière la montagne
 Отметить три цели за горой
 
-Frapper en comptant le vent
-Удар с учётом ветра
+Frapper les trois cibles malgré le vent
+Поразить три цели вопреки ветру
 
 Détruire la cible au canon
 Уничтожить цель из пушки
@@ -2707,8 +2710,8 @@ Haut plafond
 Hors de la fosse
 Из рва
 
-Une cible dans chaque fosse
-По цели в каждый ров
+Pousser une cible dans chaque fosse
+Столкнуть по цели в каждую яму
 
 L'escalade
 Восхождение
@@ -2734,8 +2737,8 @@ Lancer par-dessus le mur sans se blesser
 Lancer par-dessus le mur sur la cabane
 Бросить через стену в хижину
 
-Lancer à 10 degrés aux deux tiers, puis 10 degrés vers le bas à pleine jauge, et traverser
-Бросок 10 градусов на две трети, потом 10 вниз на полную, и идти
+Lancer à 10 degrés à 67 %, puis 10 degrés vers le bas à 100 %, et traverser
+Бросок 10 градусов на 67%, потом 10 вниз на 100%, и идти
 
 Le bon choix
 Верный выбор
@@ -2779,8 +2782,8 @@ Lâcher le mouton et le faire exploser près de la cible, après environ 8 secon
 Lâcher le mouton, puis le faire exploser quand il arrive à hauteur de la cible
 Выпустить овцу и взорвать, когда поравняется с целью
 
-Maintenir le tir presque jusqu'au bout de la jauge, puis relâcher
-Держать выстрел почти до конца шкалы и отпустить
+Maintenir le tir jusqu'à 95 % de la jauge, puis relâcher
+Держать выстрел до 95% шкалы и отпустить
 
 Mettre le feu à la cabane et à son occupant
 Поджечь хижину и её жильца
@@ -2818,38 +2821,38 @@ Monter à bord, baisser le canon de 5 degrés et tirer
 Monter à bord, lancer le forage et garder le cap vers la droite
 Сесть, включить бур и держать вправо
 
-Mèche à 1 seconde, viser à 15 degrés et lâcher aux deux tiers de la jauge
-Запал 1 секунда, угол 15 градусов, отпустить на двух третях
+Mèche à 1 seconde, viser à 15 degrés et lâcher à 67 %
+Запал 1 секунда, угол 15 градусов, отпустить на 67%
 
-Mèche à 1 seconde, viser à 10 degrés et lâcher aux deux tiers de la jauge
-Запал 1 секунда, угол 10 градусов, отпустить на двух третях
+Mèche à 1 seconde, viser à 10 degrés et lâcher à 67 %
+Запал 1 секунда, угол 10 градусов, отпустить на 67%
 
-Mèche à 1 seconde, viser à 65 degrés et lâcher aux trois quarts de la jauge
-Запал 1 секунда, угол 65 градусов, отпустить на трёх четвертях
+Mèche à 1 seconde, viser à 65 degrés et lâcher à 75 %
+Запал 1 секунда, угол 65 градусов, отпустить на 75%
 
-Mèche à 3 secondes, viser à 65 degrés et lâcher aux trois quarts de la jauge
-Запал 3 секунды, угол 65 градусов, отпустить на трёх четвертях
+Mèche à 3 secondes, viser à 65 degrés et lâcher à 75 %
+Запал 3 секунды, угол 65 градусов, отпустить на 75%
 
-Mèche à 2 secondes, viser à 10 degrés et lâcher aux deux tiers de la jauge
-Запал 2 секунды, угол 10 градусов, отпустить на двух третях
+Mèche à 2 secondes, viser à 10 degrés et lâcher à 67 %
+Запал 2 секунды, угол 10 градусов, отпустить на 67%
 
-Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher aux deux tiers de la jauge
-Запал 3 секунды, 5 градусов вниз, отпустить на двух третях
+Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher à 67 %
+Запал 3 секунды, 5 градусов вниз, отпустить на 67%
 
-Mèche à 3 secondes, viser à 15 degrés et lâcher aux deux tiers de la jauge
-Запал 3 секунды, угол 15 градусов, отпустить на двух третях
+Mèche à 3 secondes, viser à 15 degrés et lâcher à 67 %
+Запал 3 секунды, угол 15 градусов, отпустить на 67%
 
-Mèche à 3 secondes, viser à 30 degrés et lâcher aux deux tiers de la jauge
-Запал 3 секунды, угол 30 градусов, отпустить на двух третях
+Mèche à 3 secondes, viser à 30 degrés et lâcher à 67 %
+Запал 3 секунды, угол 30 градусов, отпустить на 67%
 
-Mèche à 3 secondes, viser à 35 degrés et lâcher à la moitié de la jauge
-Запал 3 секунды, угол 35 градусов, отпустить на половине
+Mèche à 3 secondes, viser à 35 degrés et lâcher à 50 %
+Запал 3 секунды, угол 35 градусов, отпустить на 50%
 
-Mèche à 3 secondes, viser à 5 degrés et lâcher à pleine jauge
-Запал 3 секунды, угол 5 градусов, отпустить на полной
+Mèche à 3 secondes, viser à 5 degrés et lâcher à 100 %
+Запал 3 секунды, угол 5 градусов, отпустить на 100%
 
-Mèche à 3 secondes, viser à 50 degrés et lâcher à la moitié de la jauge
-Запал 3 секунды, угол 50 градусов, отпустить на половине
+Mèche à 3 secondes, viser à 50 degrés et lâcher à 50 %
+Запал 3 секунды, угол 50 градусов, отпустить на 50%
 
 Ouvrir le sol à l'acide
 Вскрыть пол кислотой
@@ -2905,11 +2908,11 @@ Plongée en grotte
 Pluie de bombes
 Град бомб
 
-Miner le couloir, puis ressortir
-Заложить в коридоре и выйти
+Miner le fond du couloir, puis ressortir
+Заминировать тупик и выйти
 
-Deux poutres bout à bout
-Две балки подряд
+Poser deux poutres bout à bout
+Положить две балки встык
 
 Poser la dynamite dans la fosse, puis sauter dehors
 Заложить динамит во рву и выпрыгнуть
@@ -2941,8 +2944,8 @@ Poser la seconde mine plus loin, puis reculer
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Вентилятор позади, к краю и прыгнуть вправо
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés aux deux tiers de la jauge
-Вентилятор позади, выстрел 30 градусов на две трети
+Poser la soufflerie derrière soi, puis tirer à 30 degrés à 67 %
+Вентилятор позади, выстрел 30 градусов на 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
 Поставить теслу у кромки воды, чтобы достать цель
@@ -2965,14 +2968,14 @@ Poser un escalier par-dessus la lave
 Empiler deux escaliers
 Две лестницы друг на друга
 
-Un mur en marche sur la falaise
-Стена-ступень к утёсу
+Poser un mur pour grimper la falaise
+Поставить стену и влезть на обрыв
 
 Poser un mur sur le vide, au-dessus de la lave
 Поставить стену над провалом, над лавой
 
-Parer les deux attaques
-Отбить обе атаки
+Défendre : deux attaques arrivent
+Оборона: будет две атаки
 
 Poser une poutre en marche vers la rive haute
 Поставить балку ступенькой к высокому берегу
@@ -2989,8 +2992,8 @@ Premier obus
 Premier vol
 Первый полёт
 
-Grand élan à la longue corde
-Большой замах на канате
+Franchir le vide d'un grand élan
+Перелететь пропасть одним махом
 
 Quitter le navire et courir à l'abri
 Покинуть корабль и бежать в укрытие
@@ -3001,8 +3004,8 @@ Raser la forteresse d'une seule bombe
 Raser les étages enterrés avec deux bombes
 Снести подземные этажи двумя бомбами
 
-Rebondir sous le toit
-Отскоком под крышу
+Faire rebondir la grenade sous le toit
+Отбить гранату под крышу
 
 Reculer et attendre que le marcheur passe
 Отойти и ждать, пока пройдёт ходок
@@ -3028,14 +3031,14 @@ Rejoindre l'instructeur dans la salle close
 Rejouer le tour avec un autre tir
 Повторить ход с другим выстрелом
 
-Relâcher aux deux tiers de la jauge : le clone s'arrête contre la cible
-Отпустить на двух третях: клон встанет у цели
+Relâcher à 67 % : le clone s'arrête contre la cible
+Отпустить на 67%: клон встанет у цели
 
 Remplir de glace le cadre au-dessus de la pierre
 Заполнить льдом рамку над камнем
 
-Remplir la crypte sans se blesser
-Заполнить склеп и не пораниться
+Toucher les trois cibles de la crypte
+Задеть три цели в склепе
 
 Renvoyer la roquette avec la soufflerie
 Вернуть ракету вентилятором
@@ -3043,8 +3046,8 @@ Renvoyer la roquette avec la soufflerie
 Retour à l'envoyeur
 Назад отправителю
 
-Revenir au puits de gauche, se tourner à droite, puis relâcher presque à fond
-Вернуться к левому колодцу, повернуть вправо, отпустить почти полную
+Revenir au puits de gauche, se tourner à droite, puis relâcher à 90 %
+Вернуться к левому колодцу, повернуть вправо, отпустить на 90%
 
 Ronger le sol épais sous la cible
 Разъесть толстый пол под целью
@@ -3103,8 +3106,8 @@ Sur la butte
 Tir croisé
 Перекрёстный огонь
 
-Tirer deux roquettes à 40 degrés, lâchées aux deux tiers de la jauge
-Две ракеты под 40 градусов, две трети шкалы
+Tirer deux roquettes à 40 degrés, lâchées à 67 %
+Две ракеты под 40 градусов, на 67%
 
 Tirer par-dessus la falaise depuis le bassin
 Стрелять через утёс из бассейна
@@ -3112,26 +3115,26 @@ Tirer par-dessus la falaise depuis le bassin
 Tirer une première roquette d'essai
 Выпустить первую пробную ракету
 
-Tirer à 10 degrés à pleine jauge, puis à 15 degrés à pleine jauge au tour suivant
-10 градусов на полную, затем 15 градусов на полную
+Tirer à 10 degrés à 100 %, puis à 15 degrés à 100 % au tour suivant
+10 градусов на 100%, затем 15 градусов на 100%
 
 Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
 15 градусов по первой цели, 45 по самой высокой
 
-Tirer à 15 degrés à pleine jauge à chaque essai, puis choisir le futur gagnant
-Каждый раз 15 градусов на полную, затем выбрать лучшее будущее
+Tirer à 15 degrés à 100 % à chaque essai, puis choisir le futur gagnant
+Каждый раз 15 градусов на 100%, затем выбрать лучшее будущее
 
-Tirer à 20 degrés aux trois quarts de la jauge, puis choisir le futur qui touche
-20 градусов, три четверти, затем выбрать будущее с попаданием
+Tirer à 20 degrés à 75 %, puis choisir le futur qui touche
+20 градусов, на 75%, затем выбрать будущее с попаданием
 
-Tirer à 25 degrés à pleine jauge, puis à 10 degrés aux deux tiers de la jauge
-25 градусов на полную, затем 10 градусов на две трети
+Tirer à 25 degrés à 100 %, puis à 10 degrés à 67 %
+25 градусов на 100%, затем 10 градусов на 67%
 
-Tirer à 30 degrés aux trois quarts de la jauge à chaque essai, puis choisir
-30 градусов, три четверти, каждый раз, затем выбрать
+Tirer à 30 degrés à 75 % à chaque essai, puis choisir
+30 градусов, на 75%, каждый раз, затем выбрать
 
-Tirer à 40 degrés aux trois quarts de la jauge, puis à 15 degrés à pleine jauge
-40 градусов на три четверти, затем 15 на полную
+Tirer à 40 degrés à 75 %, puis à 15 degrés à 100 %
+40 градусов на 75%, затем 15 на 100%
 
 Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
 50 градусов, отцепиться в полёте, снова 60 и отцепиться
@@ -3253,44 +3256,44 @@ Viser 20 degrés vers le bas : un seul rayon traverse les deux salles
 Viser juste dans la petite salle close
 Целиться точно в маленькую закрытую комнату
 
-Viser à 10 degrés et lâcher aux deux tiers de la jauge
-Угол 10 градусов, отпустить на двух третях шкалы
+Viser à 10 degrés et lâcher à 67 %
+Угол 10 градусов, отпустить на 67%
 
-Viser à 10 degrés et lâcher à pleine jauge
-Угол 10 градусов, отпустить на полной
+Viser à 10 degrés et lâcher à 100 %
+Угол 10 градусов, отпустить на 100%
 
-Viser à 15 degrés et lâcher aux trois quarts : le sol fond et la cible tombe
-Угол 15 градусов, три четверти: пол растает
+Viser à 15 degrés et lâcher à 75 % : le sol fond et la cible tombe
+Угол 15 градусов, на 75%: пол растает
 
-Viser à 15 degrés et lâcher à pleine jauge
-Угол 15 градусов, отпустить на полной
+Viser à 15 degrés et lâcher à 100 %
+Угол 15 градусов, отпустить на 100%
 
-Viser à 20 degrés et lâcher aux deux tiers de la jauge
-Угол 20 градусов, отпустить на двух третях
+Viser à 20 degrés et lâcher à 67 %
+Угол 20 градусов, отпустить на 67%
 
-Viser à 25 degrés aux deux tiers de la jauge, puis à 10 degrés à pleine jauge
-Угол 25 градусов на две трети, затем 10 на полную
+Viser à 25 degrés à 67 %, puis à 10 degrés à 100 %
+Угол 25 градусов на 67%, затем 10 на 100%
 
-Viser à 30 degrés, lâcher aux deux tiers de la jauge, puis courir en face
-Угол 30 градусов, две трети, затем бегом на ту сторону
+Viser à 30 degrés, lâcher à 67 %, puis courir en face
+Угол 30 градусов, на 67%, затем бегом на ту сторону
 
-Viser à 30 degrés, lâcher à la moitié de la jauge, puis traverser en sautant
-Угол 30 градусов, половина, затем перейти прыжками
+Viser à 30 degrés, lâcher à 50 %, puis traverser en sautant
+Угол 30 градусов, на 50%, затем перейти прыжками
 
-Viser à 35 degrés, lâcher aux deux tiers : le rocher partage l'eau, puis courir
-Угол 35 градусов, две трети: скала разделит воду, затем бежать
+Viser à 35 degrés, lâcher à 67 % : le rocher partage l'eau, puis courir
+Угол 35 градусов, на 67%: скала разделит воду, затем бежать
 
-Viser à 45 degrés et lâcher aux deux tiers de la jauge
-Угол 45 градусов, отпустить на двух третях
+Viser à 45 degrés et lâcher à 67 %
+Угол 45 градусов, отпустить на 67%
 
-Viser à 45 degrés et lâcher aux trois quarts de la jauge
-Угол 45 градусов, отпустить на трёх четвертях
+Viser à 45 degrés et lâcher à 75 %
+Угол 45 градусов, отпустить на 75%
 
-Viser à 55 degrés et lâcher aux trois quarts de la jauge
-Угол 55 градусов, отпустить на трёх четвертях
+Viser à 55 degrés et lâcher à 75 %
+Угол 55 градусов, отпустить на 75%
 
-Viser à 60 degrés et lâcher aux deux tiers de la jauge
-Угол 60 градусов, отпустить на двух третях
+Viser à 60 degrés et lâcher à 67 %
+Угол 60 градусов, отпустить на 67%
 
 Viser à plat et garder le tir enfoncé jusqu'à la chute de la cible
 Ровный прицел, стрелять, пока цель не падёт
