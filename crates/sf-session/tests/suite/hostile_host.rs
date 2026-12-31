@@ -1,6 +1,6 @@
 use crate::support::{test_identity, test_key};
 use sf_game::mapgen::generate_scene;
-use sf_game::{Game, GameSettings, MapSize, TerrainMode};
+use sf_game::{Game, GameSettings, MapSize, Skyline, TerrainMode};
 use sf_net::{MemoryNetwork, MemoryTransport, Transport, compress};
 use sf_session::{ClientPhase, ClientSession, LobbyPlayer, Message, delta, encode};
 use sf_sim::{Material, World};
@@ -234,6 +234,46 @@ fn the_busiest_map_is_accepted_and_a_longer_one_is_not() {
         ClientPhase::Playing
     );
     assert!(drawn_match(compress(&vec![1; limit + 1])).refused());
+}
+
+fn shaped() -> GameSettings {
+    GameSettings {
+        terrain: TerrainMode::Shaped,
+        ..generated()
+    }
+    .sanitized()
+}
+
+fn shaped_match(map: Option<Vec<u8>>) -> Hostile {
+    let mut hostile = Hostile::in_lobby(shaped());
+    hostile.send(&Message::MatchStart {
+        index: 1,
+        player_count: 2,
+        seed: SEED,
+        map,
+    });
+    hostile
+}
+
+#[test]
+fn a_truncated_or_out_of_bounds_skyline_is_refused() {
+    let line = Skyline::flat(&shaped()).encode();
+    assert_eq!(
+        *shaped_match(Some(compress(&line))).client.phase(),
+        ClientPhase::Playing
+    );
+    let mut sky = line.clone();
+    sky[..2].fill(0);
+    let long = [line.clone(), vec![0, 0]].concat();
+    for map in [
+        None,
+        Some(compress(&line[2..])),
+        Some(compress(&sky)),
+        Some(compress(&long)),
+        Some(line),
+    ] {
+        assert!(shaped_match(map).refused());
+    }
 }
 
 #[test]

@@ -7,7 +7,7 @@ use sf_game::{GameSettings, ZoneData};
 use sf_net::PeerId;
 use sf_profile::Name;
 
-pub const PROTOCOL_VERSION: u16 = 19;
+pub const PROTOCOL_VERSION: u16 = 20;
 pub const SKIN_BYTES: usize = 5;
 pub type SkinCode = [u8; SKIN_BYTES];
 pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;

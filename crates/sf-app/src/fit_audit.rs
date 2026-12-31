@@ -16,7 +16,7 @@ use crate::language::LanguageChoice;
 use crate::layout::safe_area;
 use crate::layout::{
     Insets, PAD, PanelView, Rect, SCROLLBAR_HIT, SWATCH_INSET, SWATCH_MARGIN,
-    fitted_material_label, layout, material_label_rect, ui_scale,
+    fitted_material_label, layout, material_label_rect, skyline_layout, ui_scale,
 };
 use crate::lesson_layout::{LessonTools, SAMPLE, lesson_screen, tool_text};
 use crate::map_preview::fitted;
@@ -869,11 +869,12 @@ impl Audit {
     ) {
         let screen = self.screen;
         let scale = metrics.scale;
-        let drawn = setup.settings.terrain == TerrainMode::Drawn;
+        let drawn = setup.settings.terrain.is_handmade();
         let content = SetupContent {
             tab: setup.tab,
             lobby,
-            drawn,
+            map_fields: setup.map_fields().len(),
+            full_width_fields: setup.full_width_fields(),
             tabs: SetupTab::ALL.map(|tab| self.width(tr(tab.label()))),
             seats: setup.seats.len(),
         };
@@ -1163,6 +1164,40 @@ fn every_blast_prompt_fits() {
             if width as f32 > room {
                 audit.fail(format!("{what}: {legend} ({room}, {width})"));
             }
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn every_skyline_panel_label_fits() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        for (screen, coarse) in [
+            ((800, 600), false),
+            ((1280, 720), false),
+            ((844, 390), true),
+            ((740, 360), true),
+            ((667, 375), true),
+            ((568, 320), true),
+        ] {
+            let layout = skyline_layout(screen, coarse, PanelView::default());
+            audit.scale = layout.scale;
+            let panel = layout.skyline();
+            let what = format!("{screen:?} skyline");
+            let lines = (panel.hint.h / (audit.font.height() as i32 * layout.scale)) as usize;
+            audit.check_lines(
+                &what,
+                tr("Tracez l'horizon de votre zone"),
+                panel.hint.w,
+                lines,
+            );
+            let metrics = MenuMetrics {
+                scale: layout.scale,
+                coarse,
+            };
+            audit.face(metrics, &what, tr("Au hasard"), &panel.reshape, true);
+            audit.face(metrics, &what, tr("Effacer"), &panel.level, true);
         }
     });
     audit.assert_clean();

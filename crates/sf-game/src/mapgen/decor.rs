@@ -134,7 +134,8 @@ fn tree_site_fits(
         return false;
     }
     let (highest, lowest) = terrain.span_surface(x - 1, x + trunk);
-    lowest - highest <= SITE_SLOPE
+    highest >= terrain.ceiling
+        && lowest - highest <= SITE_SLOPE
         && (x..x + trunk).all(|column| canvas.get(column, terrain.surface_at(column)) == ground)
 }
 
