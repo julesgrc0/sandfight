@@ -54,7 +54,11 @@ pub(super) fn render_sprite(
 fn is_vehicle_sprite(id: SpriteId) -> bool {
     matches!(
         id,
-        SpriteId::TankBody | SpriteId::TankTurret | SpriteId::HelicopterBody | SpriteId::BorerBody
+        SpriteId::TankBody
+            | SpriteId::TankTurret
+            | SpriteId::HelicopterBody
+            | SpriteId::BorerBody
+            | SpriteId::SubmarineBody
     )
 }
 
@@ -460,6 +464,10 @@ impl BattleView {
             scale,
             colors.text_dim,
         );
+        if vehicle.kind == sf_game::VehicleKind::Submarine {
+            let under = card.y + 2 * ui.text_size(scale);
+            self.draw_missile_stock(d, vehicle.rounds, (text_x, under), scale);
+        }
     }
 
     pub fn hatch_bodies(

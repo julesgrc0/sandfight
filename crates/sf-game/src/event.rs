@@ -195,6 +195,9 @@ pub enum GameEvent {
         vehicle: u8,
         amount: i32,
     },
+    SelfDestructArmed {
+        vehicle: u8,
+    },
     VehicleDestroyed {
         vehicle: u8,
         x: i32,

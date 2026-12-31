@@ -57,6 +57,7 @@ fn shown(exhibit: Exhibit, events: &[GameEvent]) -> bool {
         Exhibit::Vehicle(VehicleKind::Tank) => shot,
         Exhibit::Vehicle(VehicleKind::Helicopter) => shot && flight,
         Exhibit::Vehicle(VehicleKind::Borer) => bored,
+        Exhibit::Vehicle(VehicleKind::Submarine) => shot && flight,
         Exhibit::Landing => flew(events, FlyoverKind::Transport),
         Exhibit::Supply => flew(events, FlyoverKind::Supply),
         Exhibit::Hauler => flew(events, FlyoverKind::Hauler),

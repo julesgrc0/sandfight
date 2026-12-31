@@ -8,12 +8,14 @@ use crate::rope::hook_point;
 use crate::settings::{CrateRate, GameSettings, MapSize, TerrainMode};
 use crate::time_split::TimeStage;
 use crate::trajectory::aim_trajectory;
+use crate::tuning::SUBMARINE_WATERLINE;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, DRILL_IDLE_TICKS, POWER_TICKS, TANK_AIM_MAX, TANK_AIM_MIN,
     UNIT_HEIGHT, UNIT_WIDTH,
 };
 use crate::unit::{Facing, Unit};
 use crate::vehicle::VehicleKind;
+use crate::vehicle::submarine::berths;
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{Angle, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
@@ -61,10 +63,15 @@ const TELEPORT_HEIGHT: i32 = 2 * UNIT_HEIGHT;
 const TELEPORT_ASIDE: i32 = 20;
 const BUILD_OFFSETS: [i32; 8] = [14, 18, 22, 28, 34, 40, -14, -22];
 const REAR_BUILD_OFFSETS: [i32; 8] = [-14, -18, -22, -28, 14, 18, 22, 28];
-const VEHICLES: [VehicleKind; 3] = [
+const QUAY_BEFORE_MIDDLE: i32 = 80;
+const QUAY_HEIGHT: i32 = 10;
+const HARBOUR_DEPTH: i32 = 50;
+const CRUISE_TICKS: u32 = 300;
+const VEHICLES: [VehicleKind; 4] = [
     VehicleKind::Tank,
     VehicleKind::Helicopter,
     VehicleKind::Borer,
+    VehicleKind::Submarine,
 ];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -240,6 +247,64 @@ fn spawns(exhibit: Exhibit, world: &World) -> Vec<IVec2> {
         .unwrap_or_default()
 }
 
+fn quay_edge(width: i32) -> i32 {
+    width / 2 - QUAY_BEFORE_MIDDLE
+}
+
+fn harbour(settings: &GameSettings, seed: u64) -> World {
+    let (width, height) = settings.grid_size();
+    let mut world = World::new(width, height, seed);
+    let surface = height * 2 / 3;
+    let bed = surface + HARBOUR_DEPTH;
+    for y in surface - QUAY_HEIGHT..height {
+        for x in 0..width {
+            let material = if y >= bed || x >= quay_edge(width) {
+                Material::Rock
+            } else if y >= surface {
+                Material::Water
+            } else {
+                Material::Empty
+            };
+            world.place(x, y, material);
+        }
+    }
+    world
+}
+
+fn quayside(world: &World) -> Vec<IVec2> {
+    let x = quay_edge(world.width()) + 2;
+    vec![
+        IVec2 { x, y: 0 },
+        IVec2 {
+            x: x + RANGED_DISTANCE,
+            y: 0,
+        },
+    ]
+}
+
+fn moor(game: &mut Game) {
+    let pilot = unit(game, SHOOTER).rect();
+    let width = VehicleKind::Submarine.size().0;
+    let Some(x) = berths(game.world())
+        .into_iter()
+        .filter(|&x| x + width <= pilot.min_x)
+        .max()
+    else {
+        return;
+    };
+    let Some(surface) =
+        (0..game.world().height()).find(|&y| game.world().material(x, y) == Material::Water)
+    else {
+        return;
+    };
+    let exposed = VehicleKind::Submarine.size().1 - SUBMARINE_WATERLINE;
+    let top_left = IVec2 {
+        x,
+        y: surface - exposed,
+    };
+    game.add_vehicle(VehicleKind::Submarine, top_left);
+}
+
 fn unit(game: &Game, id: u8) -> &Unit {
     &game.units()[usize::from(id)]
 }
@@ -351,9 +416,15 @@ impl Showcase {
         if exhibit == Exhibit::Landing {
             settings.units_per_player = LANDING_UNITS;
         }
-        let world = generate(&settings, PLAYERS, seed);
+        let harboured = exhibit == Exhibit::Vehicle(VehicleKind::Submarine);
+        let world = if harboured {
+            harbour(&settings, seed)
+        } else {
+            generate(&settings, PLAYERS, seed)
+        };
         let spawns = match exhibit {
             Exhibit::Landing => Vec::new(),
+            _ if harboured => quayside(&world),
             _ => spawns(exhibit, &world),
         };
         let mut game = Game::with_spawns(settings, PLAYERS, &world, seed, &spawns);
@@ -611,7 +682,11 @@ fn park(game: &mut Game, kind: VehicleKind) {
 }
 
 fn vehicle_script(game: &mut Game, kind: VehicleKind) -> Vec<Cue> {
-    park(game, kind);
+    if kind == VehicleKind::Submarine {
+        moor(game);
+    } else {
+        park(game, kind);
+    }
     let mut cues = vec![
         Cue::Hold(Buttons::empty(), 1),
         Cue::Wait(Until::Parked),
@@ -646,6 +721,15 @@ fn vehicle_script(game: &mut Game, kind: VehicleKind) -> Vec<Cue> {
             cues.push(Cue::Hold(digging | Buttons::UP, DIVE_TICKS));
             cues.push(Cue::Hold(Buttons::empty(), 1));
             cues.push(Cue::Wait(Until::Parked));
+            press(&mut cues, Buttons::BACKFLIP);
+        }
+        VehicleKind::Submarine => {
+            let enemy = unit(game, TARGET).center();
+            cues.push(Cue::Hold(Buttons::DOWN | Buttons::LEFT, VEHICLE_TICKS));
+            cues.push(Cue::Hold(Buttons::UP | Buttons::RIGHT, VEHICLE_TICKS));
+            cues.push(Cue::Send(Command::SetTarget(enemy)));
+            press(&mut cues, Buttons::FIRE);
+            cues.push(Cue::Hold(Buttons::empty(), CRUISE_TICKS));
             press(&mut cues, Buttons::BACKFLIP);
         }
     }
