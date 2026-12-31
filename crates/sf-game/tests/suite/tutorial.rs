@@ -26,33 +26,31 @@ fn subjects() -> impl Iterator<Item = Subject> {
 #[test]
 fn rockets_hit_both_targets() {
     steady(WeaponKind::Rocket, Level::Easy, |pupil| {
-        pupil.throw(45, 41);
+        pupil.throw(25, 90);
         pupil.next_turn();
-        pupil.throw(45, 76);
+        pupil.throw(10, 60);
     });
 }
 
 #[test]
 fn a_grenade_drops_in_the_hole() {
     steady(WeaponKind::Grenade, Level::Easy, |pupil| {
-        pupil.throw(40, 49);
+        pupil.fused(3, 50, 45);
     });
 }
 
 #[test]
 fn one_turn_of_rifle_drops_both_targets() {
     steady(WeaponKind::Rifle, Level::Easy, |pupil| {
-        pupil.aim(16);
-        pupil.fire();
-        pupil.aim(19);
-        pupil.fire();
+        pupil.shoot(0);
+        pupil.shoot(10);
     });
 }
 
 #[test]
 fn dynamite_needs_a_quick_retreat() {
     steady(WeaponKind::Dynamite, Level::Easy, |pupil| {
-        pupil.walk_to(328);
+        pupil.walk_to(331);
         pupil.fire();
         pupil.retreat(Buttons::LEFT);
     });
@@ -81,21 +79,21 @@ fn the_drill_opens_the_way_to_the_cave() {
 #[test]
 fn an_airstrike_reaches_behind_the_mountain() {
     steady(WeaponKind::Airstrike, Level::Easy, |pupil| {
-        pupil.point(438, 125);
+        pupil.point(430, 125);
     });
 }
 
 #[test]
 fn sand_buries_the_target() {
     steady(WeaponKind::SandBomb, Level::Easy, |pupil| {
-        pupil.throw(45, 51);
+        pupil.throw(10, 60);
     });
 }
 
 #[test]
 fn water_builds_a_way_over_the_lava() {
     steady(WeaponKind::WaterBomb, Level::Easy, |pupil| {
-        pupil.throw(45, 49);
+        pupil.throw(30, 60);
         pupil.reach(1);
         pupil.next_turn();
         pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
@@ -105,14 +103,14 @@ fn water_builds_a_way_over_the_lava() {
 #[test]
 fn lava_burns_the_hut_and_its_guest() {
     steady(WeaponKind::LavaCocktail, Level::Easy, |pupil| {
-        pupil.throw(50, 65);
+        pupil.throw(10, 90);
     });
 }
 
 #[test]
 fn acid_melts_the_bridge_away() {
     steady(WeaponKind::AcidFlask, Level::Easy, |pupil| {
-        pupil.throw(45, 56);
+        pupil.throw(15, 68);
     });
 }
 
@@ -126,7 +124,7 @@ fn the_teleporter_enters_a_closed_room() {
 #[test]
 fn a_mine_waits_for_the_walker() {
     steady(WeaponKind::Mine, Level::Easy, |pupil| {
-        pupil.walk_to(372);
+        pupil.walk_to(354);
         pupil.fire();
         pupil.reach(1);
         pupil.hold(Buttons::LEFT, pupil.timed(170));
@@ -136,19 +134,18 @@ fn a_mine_waits_for_the_walker() {
 #[test]
 fn a_wall_bridges_the_gap() {
     steady(WeaponKind::RockWall, Level::Easy, |pupil| {
-        pupil.walk_to(316);
-        pupil.fire();
+        pupil.walk_to(309);
+        pupil.shoot(10);
         pupil.reach(1);
         pupil.next_turn();
-        pupil.hold(Buttons::RIGHT | Buttons::JUMP, 1);
-        pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+        pupil.hop_right();
     });
 }
 
 #[test]
 fn a_punch_sends_the_target_into_the_lava() {
     steady(WeaponKind::Fist, Level::Easy, |pupil| {
-        pupil.walk_to(338);
+        pupil.walk_to(340);
         pupil.fire();
     });
 }
@@ -156,9 +153,8 @@ fn a_punch_sends_the_target_into_the_lava() {
 #[test]
 fn a_bat_swing_sends_the_target_into_the_lava() {
     steady(WeaponKind::Bat, Level::Easy, |pupil| {
-        pupil.walk_to(338);
-        pupil.aim(20);
-        pupil.fire();
+        pupil.walk_to(340);
+        pupil.shoot(5);
     });
 }
 
@@ -172,14 +168,14 @@ fn a_burst_riddles_the_target() {
 #[test]
 fn a_salvo_sweeps_the_grouped_targets() {
     steady(WeaponKind::GrenadeLauncher, Level::Easy, |pupil| {
-        pupil.throw(35, 60);
+        pupil.throw(20, 60);
     });
 }
 
 #[test]
 fn a_salvo_clears_the_mound() {
     steady(WeaponKind::GrenadeLauncher, Level::Medium, |pupil| {
-        pupil.throw(45, 59);
+        pupil.throw(45, 60);
     });
 }
 
@@ -187,9 +183,9 @@ fn a_salvo_clears_the_mound() {
 fn two_salvos_reach_the_scattered_targets() {
     steady(WeaponKind::GrenadeLauncher, Level::Hard, |pupil| {
         assert_eq!(pupil.course.game().wind(), -6);
-        pupil.throw(25, 50);
+        pupil.throw(40, 68);
         pupil.next_turn();
-        pupil.throw(25, 73);
+        pupil.throw(15, 90);
     });
 }
 
@@ -215,12 +211,11 @@ fn a_girder_bridges_the_gap() {
 #[test]
 fn the_rope_swings_over_the_lava() {
     steady(WeaponKind::Grapple, Level::Easy, |pupil| {
-        pupil.walk_to(322);
-        pupil.aim(50);
-        pupil.fire();
-        pupil.hold(Buttons::RIGHT, pupil.timed(44));
+        pupil.walk_to(320);
+        pupil.shoot(55);
+        pupil.hold(Buttons::RIGHT, pupil.timed(75));
         pupil.hold(Buttons::JUMP, 1);
-        pupil.hold(Buttons::RIGHT, 40);
+        pupil.hold(Buttons::RIGHT, 200);
     });
 }
 
@@ -241,22 +236,21 @@ fn the_pill_offers_two_futures() {
 #[test]
 fn one_atomic_bomb_razes_the_fortress() {
     steady(WeaponKind::AtomicBomb, Level::Easy, |pupil| {
-        pupil.point(442, 100);
+        pupil.point(426, 100);
     });
 }
 
 #[test]
 fn one_ray_crosses_both_rooms() {
     steady(WeaponKind::XRay, Level::Easy, |pupil| {
-        pupil.aim(-22);
-        pupil.fire();
+        pupil.shoot(-20);
     });
 }
 
 #[test]
 fn a_clone_walks_to_the_end_of_the_tunnel() {
     steady(WeaponKind::Clone, Level::Easy, |pupil| {
-        pupil.hold(Buttons::FIRE, pupil.timed(80));
+        pupil.hold(Buttons::FIRE, pupil.timed(86));
         pupil.wait(1);
     });
 }
@@ -264,7 +258,7 @@ fn a_clone_walks_to_the_end_of_the_tunnel() {
 #[test]
 fn one_frag_grenade_covers_the_three_targets() {
     steady(WeaponKind::FragGrenade, Level::Easy, |pupil| {
-        pupil.throw(26, 50);
+        pupil.fused(1, 15, 60);
     });
 }
 
@@ -345,7 +339,7 @@ fn work_progresses_up_to_its_goal() {
 #[test]
 fn a_finished_mission_has_no_marks_left() {
     steady(WeaponKind::Grenade, Level::Easy, |pupil| {
-        pupil.throw(40, 49);
+        pupil.fused(3, 50, 45);
         pupil.wins();
         assert!(pupil.course.marks().is_empty());
         assert_eq!(pupil.course.progress(), None);
@@ -472,21 +466,21 @@ fn walking_on_the_mine_without_the_bubble_loses() {
 #[test]
 fn a_blessed_grenade_sweeps_the_three_targets() {
     steady(WeaponKind::BlessedGrenade, Level::Easy, |pupil| {
-        pupil.throw(45, 51);
+        pupil.fused(3, 15, 60);
     });
 }
 
 #[test]
 fn a_bunch_of_bananas_reaches_both_targets() {
     steady(WeaponKind::Banana, Level::Easy, |pupil| {
-        pupil.throw(45, 45);
+        pupil.fused(3, 50, 45);
     });
 }
 
 #[test]
 fn napalm_scorches_the_three_targets() {
     steady(WeaponKind::Napalm, Level::Easy, |pupil| {
-        pupil.point(380, 128);
+        pupil.point(379, 128);
     });
 }
 
@@ -519,7 +513,7 @@ fn a_sheep_left_alone_runs_past_the_target() {
 fn the_missile_goes_round_the_wall() {
     steady(WeaponKind::HomingMissile, Level::Easy, |pupil| {
         pupil.mark_first_target();
-        pupil.throw(75, 80);
+        pupil.throw(70, 90);
     });
 }
 

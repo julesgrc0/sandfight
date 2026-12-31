@@ -24,8 +24,8 @@ const GRENADE: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Grenade),
     title: "Au fond du trou",
     steps: &[step("Lancer la grenade dans le trou", Goal::Destroy, THROW)],
-    others: &[target(371, 0, 20)],
-    relief: &[(354, 130), (355, 158), (387, 158), (388, 130)],
+    others: &[target(362, 0, 20)],
+    relief: &[(345, 130), (346, 158), (378, 158), (379, 130)],
     par: shots(1),
     ..PLAIN
 };
@@ -43,7 +43,7 @@ const BLESSED: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::BlessedGrenade),
     title: "Bénédiction",
     steps: &[step("Balayer les trois cibles", Goal::Destroy, THROW)],
-    others: &[target(372, 0, 30), target(390, 0, 30), target(408, 0, 30)],
+    others: &[target(364, 0, 8), target(380, 0, 8), target(396, 0, 8)],
     par: shots(1),
     ..PLAIN
 };
@@ -52,6 +52,7 @@ const BANANA: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Banana),
     title: "Le régime",
     steps: &[step("Toucher les deux cibles", Goal::Destroy, THROW)],
+    start: spot(292, 0),
     others: &[target(372, 0, 10), target(408, 0, 10)],
     par: shots(1),
     ..PLAIN
@@ -86,7 +87,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
     levels(
         GRENADE,
         Mission {
-            relief: &[(362, 130), (363, 158), (379, 158), (380, 130)],
+            relief: &[(356, 130), (357, 158), (381, 158), (382, 130)],
             others: &[target(369, 0, 20)],
             par: shots(1),
             ..GRENADE
@@ -95,8 +96,8 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
             ammo: 2,
             relief: &[(0, 130)],
             landmark: area(350, 60, 398, 130),
-            others: &[target(362, 0, 20)],
-            blocks: &[rock(346, 104, 376, 108), rock(392, 60, 398, 131)],
+            others: &[target(366, 0, 20)],
+            blocks: &[rock(350, 104, 380, 108), rock(392, 60, 398, 131)],
             par: shots(1),
             ..GRENADE
         },
@@ -104,6 +105,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
     levels(
         FRAG,
         Mission {
+            start: spot(310, 0),
             others: &[target(350, 0, 8), target(374, 90, 8), target(400, 0, 8)],
             blocks: &[rock(366, 104, 384, 107)],
             par: shots(1),
@@ -137,9 +139,9 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
             ammo: 1,
             landmark: area(360, 130, 430, 168),
             others: &[
-                target(380, 150, 30),
-                target(398, 150, 30),
-                target(416, 150, 30),
+                target(368, 150, 15),
+                target(384, 150, 15),
+                target(400, 150, 15),
             ],
             blocks: &[hole(354, 144, 428, 164), hole(354, 130, 372, 144)],
             par: seconds(15),
@@ -150,6 +152,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         BANANA,
         Mission {
             steps: &[step("Toucher les trois cibles", Goal::Destroy, THROW)],
+            start: spot(300, 0),
             others: &[target(352, 0, 10), target(380, 0, 10), target(410, 0, 10)],
             relief: &[
                 (366, 130),
@@ -165,7 +168,8 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         Mission {
             ammo: 1,
             landmark: area(385, 96, 390, 130),
-            others: &[target(354, 0, 10), target(420, 0, 10)],
+            start: spot(280, 0),
+            others: &[target(358, 0, 10), target(400, 0, 10)],
             blocks: &[rock(385, 96, 390, 131)],
             par: seconds(15),
             ..BANANA
@@ -199,7 +203,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
         },
         Mission {
             ammo: 1,
-            others: &[walker(440, 30, 600)],
+            others: &[walker(420, 26, 600)],
             par: seconds(15),
             ..MINE
         },

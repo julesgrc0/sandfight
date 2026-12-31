@@ -23,7 +23,7 @@ const AIRSTRIKE: Mission = Mission {
     title: "Derrière la montagne",
     steps: &[step("Désigner les trois cibles", Goal::Destroy, POINT)],
     start: spot(287, 0),
-    others: &[target(418, 0, 15), target(434, 0, 15), target(450, 0, 15)],
+    others: &[target(414, 0, 8), target(430, 0, 8), target(446, 0, 8)],
     relief: &[(305, 130), (345, 62), (365, 62), (405, 130)],
     par: shots(1),
     ..PLAIN
@@ -174,9 +174,9 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
             ammo: 1,
             unhurt: true,
             others: &[
-                target(424, 116, 80),
-                target(442, 92, 80),
-                target(460, 116, 80),
+                target(424, 116, 60),
+                target(442, 92, 60),
+                target(460, 116, 60),
             ],
             start: spot(394, 0),
             landmark: area(344, 90, 472, 130),
@@ -215,7 +215,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
         CLONE,
         Mission {
             landmark: area(322, 92, 440, 129),
-            others: &[target(368, 118, 30)],
+            others: &[target(368, 118, 8)],
             relief: &[(321, 130), (322, 92), (442, 92), (450, 130)],
             blocks: &[hole(322, 117, 440, 129)],
             par: shots(1),
@@ -224,7 +224,7 @@ pub(super) static SUPPORT: [(Subject, [Mission; 3]); 6] = [
         Mission {
             ammo: 1,
             landmark: area(300, 118, 430, 154),
-            others: &[target(372, 142, 30)],
+            others: &[target(372, 142, 8)],
             relief: FLAT,
             blocks: &[hole(286, 130, 295, 153), hole(296, 142, 430, 153)],
             par: seconds(15),

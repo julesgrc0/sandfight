@@ -19,14 +19,14 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
-            others: &[target(375, 0, 8)],
+            others: &[target(345, 0, 4)],
             relief: &[
-                (358, 130),
-                (372, 144),
-                (373, 162),
-                (381, 162),
-                (382, 144),
-                (396, 130),
+                (327, 130),
+                (341, 144),
+                (342, 162),
+                (348, 162),
+                (349, 144),
+                (363, 130),
             ],
             par: seconds(15),
             ..PLAIN
@@ -34,18 +34,18 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::SandBomb),
             title: "Enseveli",
-            landmark: area(364, 96, 390, 129),
+            landmark: area(354, 108, 380, 129),
             steps: &[step(
                 "Enterrer la cible dans le puits",
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
             ammo: 3,
-            others: &[target(375, 0, 8)],
+            others: &[target(365, 0, 4)],
             blocks: &[
-                rock(364, 108, 390, 129),
-                rock(364, 96, 367, 107),
-                rock(387, 96, 390, 107),
+                rock(354, 116, 380, 129),
+                rock(354, 108, 357, 115),
+                rock(377, 108, 380, 115),
             ],
             par: seconds(15),
             ..PLAIN
@@ -232,6 +232,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 Goal::Destroy,
                 AIM_AND_FIRE,
             )],
+            start: spot(296, 0),
             others: &[target(376, 118, 6)],
             relief: &[(366, 130), (367, 170), (385, 170), (386, 130)],
             blocks: &[
@@ -252,6 +253,7 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 AIM_AND_FIRE,
             )],
             ammo: 3,
+            start: spot(277, 0),
             others: &[target(400, 118, 6)],
             relief: &[(390, 130), (391, 170), (409, 170), (410, 130)],
             blocks: &[

@@ -1,4 +1,5 @@
 use crate::pupil::{Pupil, steady};
+use crate::tutorial_levels_support::walk_jumping_to;
 use sf_game::tutorial::{Course, Defeat, Level, Outcome, Subject};
 use sf_game::{Buttons, Command, Facing, Phase, WeaponCategory, WeaponKind};
 
@@ -38,16 +39,16 @@ fn every_material_lesson_fits_the_frame() {
 #[test]
 fn a_rocket_arcs_over_the_hill() {
     steady(WeaponKind::Rocket, Level::Medium, |pupil| {
-        pupil.throw(56, 71);
+        pupil.throw(45, 68);
     });
 }
 
 #[test]
 fn two_rockets_fight_the_wind() {
     steady(WeaponKind::Rocket, Level::Hard, |pupil| {
-        pupil.throw(8, 79);
+        pupil.throw(10, 90);
         pupil.next_turn();
-        pupil.throw(20, 82);
+        pupil.throw(15, 90);
     });
 }
 
@@ -63,18 +64,18 @@ fn the_easy_rockets_miss_in_the_wind() {
 #[test]
 fn the_rifle_climbs_the_pillars() {
     steady(WeaponKind::Rifle, Level::Medium, |pupil| {
-        pupil.shoot(16);
-        pupil.shoot(28);
+        pupil.shoot(15);
+        pupil.shoot(45);
     });
 }
 
 #[test]
 fn the_rifle_threads_the_loophole() {
     steady(WeaponKind::Rifle, Level::Hard, |pupil| {
-        pupil.shoot(-4);
+        pupil.shoot(0);
         pupil.shoot(30);
         pupil.next_turn();
-        pupil.shoot(9);
+        pupil.shoot(10);
     });
 }
 
@@ -100,8 +101,8 @@ fn the_machine_gun_reaches_past_the_cover() {
 fn one_burst_sweeps_from_the_ground_to_the_ledge() {
     steady(WeaponKind::MachineGun, Level::Hard, |pupil| {
         pupil.aim(0);
-        pupil.hold(Buttons::FIRE, pupil.timed(56));
-        let top = 38 + pupil.slip.degrees;
+        pupil.hold(Buttons::FIRE, pupil.timed(60));
+        let top = 35 + pupil.slip.degrees;
         pupil.until(Buttons::FIRE | Buttons::UP, |course| {
             course.pupil().aim_degrees >= top
         });
@@ -123,7 +124,7 @@ fn a_burst_held_at_one_angle_cannot_take_both_targets() {
 fn the_missile_weaves_between_two_walls() {
     steady(WeaponKind::HomingMissile, Level::Medium, |pupil| {
         pupil.mark_first_target();
-        pupil.throw(68, 85);
+        pupil.throw(70, 90);
     });
 }
 
@@ -131,7 +132,7 @@ fn the_missile_weaves_between_two_walls() {
 fn the_missile_dives_into_the_cave() {
     steady(WeaponKind::HomingMissile, Level::Hard, |pupil| {
         pupil.mark_first_target();
-        pupil.throw(48, 51);
+        pupil.throw(85, 60);
     });
 }
 
@@ -146,7 +147,7 @@ fn the_easy_missile_stays_outside_the_cave() {
 #[test]
 fn one_ray_crosses_three_rooms() {
     steady(WeaponKind::XRay, Level::Medium, |pupil| {
-        pupil.shoot(-23);
+        pupil.shoot(-20);
     });
 }
 
@@ -168,28 +169,28 @@ fn the_easy_ray_misses_from_the_start() {
 #[test]
 fn a_timed_grenade_fits_the_narrow_hole() {
     steady(WeaponKind::Grenade, Level::Medium, |pupil| {
-        pupil.fused(4, 22, 60);
+        pupil.fused(3, 35, 45);
     });
 }
 
 #[test]
 fn a_grenade_bounces_back_under_the_roof() {
     steady(WeaponKind::Grenade, Level::Hard, |pupil| {
-        pupil.fused(3, 50, 72);
+        pupil.fused(1, 70, 68);
     });
 }
 
 #[test]
-fn the_roof_grenade_flies_past_the_far_wall_first() {
+fn the_roof_grenade_rolls_past_the_target() {
     let mut pupil = Pupil::hard(WeaponKind::Grenade);
-    pupil.fused(3, 50, 72);
+    pupil.fused(1, 70, 68);
     let mut furthest = 0;
     for _ in 0..900 {
         let grenade = pupil.course.game().projectiles().first();
         furthest = furthest.max(grenade.map_or(0, |one| one.pos.x.floor()));
         pupil.wait(1);
     }
-    assert!(furthest >= 385, "{furthest}");
+    assert!(furthest >= 366, "{furthest}");
     pupil.wins();
 }
 
@@ -203,14 +204,14 @@ fn the_easy_grenade_stays_on_the_roof() {
 #[test]
 fn frags_reach_both_floors() {
     steady(WeaponKind::FragGrenade, Level::Medium, |pupil| {
-        pupil.fused(3, 32, 40);
+        pupil.fused(3, -5, 60);
     });
 }
 
 #[test]
 fn frags_slip_under_the_roof() {
     steady(WeaponKind::FragGrenade, Level::Hard, |pupil| {
-        pupil.fused(3, 50, 57);
+        pupil.fused(1, 60, 60);
     });
 }
 
@@ -224,14 +225,14 @@ fn the_easy_frag_grenade_does_not_get_under() {
 #[test]
 fn a_blessing_behind_the_wall_leaves_the_pupil_safe() {
     steady(WeaponKind::BlessedGrenade, Level::Medium, |pupil| {
-        pupil.fused(3, 46, 58);
+        pupil.fused(1, 65, 68);
     });
 }
 
 #[test]
 fn a_blessing_fills_the_cave() {
     steady(WeaponKind::BlessedGrenade, Level::Hard, |pupil| {
-        pupil.fused(3, 22, 46);
+        pupil.fused(3, 5, 90);
     });
 }
 
@@ -245,14 +246,14 @@ fn the_easy_blessing_is_not_enough_for_the_cave() {
 #[test]
 fn bananas_climb_the_stairs() {
     steady(WeaponKind::Banana, Level::Medium, |pupil| {
-        pupil.fused(3, 38, 59);
+        pupil.fused(3, 30, 60);
     });
 }
 
 #[test]
 fn bananas_rain_on_both_sides_of_the_wall() {
     steady(WeaponKind::Banana, Level::Hard, |pupil| {
-        pupil.fused(1, 40, 48);
+        pupil.fused(2, 10, 60);
     });
 }
 
@@ -266,7 +267,7 @@ fn the_easy_banana_stops_short_of_the_far_side() {
 #[test]
 fn dynamite_in_the_pit_is_fled_with_jumps() {
     steady(WeaponKind::Dynamite, Level::Medium, |pupil| {
-        pupil.walk_to(336);
+        pupil.walk_to(337);
         pupil.fire();
         pupil.leap_away();
     });
@@ -318,7 +319,7 @@ fn two_mines_wait_for_two_walkers() {
 #[test]
 fn a_single_mine_catches_the_fast_walker() {
     steady(WeaponKind::Mine, Level::Hard, |pupil| {
-        pupil.walk_to(378);
+        pupil.walk_to(372);
         pupil.fire();
         pupil.reach(1);
         pupil.hold(Buttons::LEFT, pupil.timed(170));
@@ -328,17 +329,17 @@ fn a_single_mine_catches_the_fast_walker() {
 #[test]
 fn a_misplaced_single_mine_ends_the_lesson() {
     let mut pupil = Pupil::hard(WeaponKind::Mine);
-    pupil.walk_to(372);
+    pupil.walk_to(330);
     pupil.fire();
     pupil.hold(Buttons::LEFT, pupil.timed(170));
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
-    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Stuck)));
 }
 
 #[test]
 fn sand_buries_the_target_on_the_platform() {
     steady(WeaponKind::SandBomb, Level::Medium, |pupil| {
-        pupil.throw(47, 64);
+        pupil.throw(60, 60);
     });
 }
 
@@ -364,7 +365,7 @@ fn the_easy_sand_throw_does_not_fill_the_pit() {
 #[test]
 fn water_crusts_the_wider_lava() {
     steady(WeaponKind::WaterBomb, Level::Medium, |pupil| {
-        pupil.throw(20, 79);
+        pupil.throw(30, 45);
         pupil.next_turn();
         pupil.hop_right();
     });
@@ -373,7 +374,7 @@ fn water_crusts_the_wider_lava() {
 #[test]
 fn one_well_placed_splash_cools_both_basins() {
     steady(WeaponKind::WaterBomb, Level::Hard, |pupil| {
-        pupil.throw(32, 64);
+        pupil.throw(35, 60);
         pupil.next_turn();
         pupil.hop_right();
     });
@@ -413,14 +414,14 @@ fn the_easy_cocktail_is_not_enough_for_two_huts() {
 #[test]
 fn acid_eats_the_thick_bridge() {
     steady(WeaponKind::AcidFlask, Level::Medium, |pupil| {
-        pupil.throw(11, 91);
+        pupil.throw(15, 90);
     });
 }
 
 #[test]
 fn acid_melts_through_the_ceiling() {
     steady(WeaponKind::AcidFlask, Level::Hard, |pupil| {
-        pupil.throw(8, 82);
+        pupil.throw(45, 60);
     });
 }
 
@@ -467,7 +468,7 @@ fn the_easy_wall_does_not_reach_the_top() {
 #[test]
 fn a_leaning_girder_climbs_to_the_far_bank() {
     steady(WeaponKind::Girder, Level::Medium, |pupil| {
-        pupil.point(324, 117);
+        pupil.point(331, 125);
         pupil.next_turn();
         pupil.hop_right();
     });
@@ -476,9 +477,9 @@ fn a_leaning_girder_climbs_to_the_far_bank() {
 #[test]
 fn two_girders_chain_over_the_lava() {
     steady(WeaponKind::Girder, Level::Hard, |pupil| {
-        pupil.point(336, 132);
+        pupil.point(330, 132);
         pupil.next_turn();
-        pupil.point(348, 129);
+        pupil.point(355, 132);
         pupil.next_turn();
         pupil.hop_right();
     });
@@ -504,16 +505,16 @@ fn climb_to(pupil: &mut Pupil, x: i32) {
 #[test]
 fn stairs_reach_the_ledge() {
     steady(WeaponKind::Stairs, Level::Easy, |pupil| {
-        lay_stairs(pupil, 304, 129);
+        lay_stairs(pupil, 299, 129);
         pupil.next_turn();
-        climb_to(pupil, 350);
+        walk_jumping_to(pupil, 350);
     });
 }
 
 #[test]
 fn stairs_cross_over_the_lava() {
     steady(WeaponKind::Stairs, Level::Medium, |pupil| {
-        lay_stairs(pupil, 304, 129);
+        lay_stairs(pupil, 302, 129);
         pupil.next_turn();
         climb_to(pupil, 350);
     });
@@ -522,9 +523,9 @@ fn stairs_cross_over_the_lava() {
 #[test]
 fn two_stairs_chain_to_the_high_ledge() {
     steady(WeaponKind::Stairs, Level::Hard, |pupil| {
-        lay_stairs(pupil, 292, 129);
+        lay_stairs(pupil, 287, 129);
         pupil.next_turn();
-        lay_stairs(pupil, 328, 105);
+        lay_stairs(pupil, 326, 105);
         pupil.next_turn();
         climb_to(pupil, 374);
     });

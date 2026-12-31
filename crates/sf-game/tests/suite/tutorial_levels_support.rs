@@ -15,13 +15,13 @@ fn release_and_blow_after(pupil: &mut Pupil, ticks: u32) {
     pupil.fire();
 }
 
-fn walk_jumping_to(pupil: &mut Pupil, x: i32) {
+pub(crate) fn walk_jumping_to(pupil: &mut Pupil, x: i32) {
     let x = pupil.spot(x);
     for tick in 0..600 {
         if pupil.x() >= x {
             break;
         }
-        let jump = if tick % 45 == 0 {
+        let jump = if tick % 60 == 0 {
             Buttons::JUMP
         } else {
             Buttons::empty()
@@ -89,14 +89,14 @@ fn every_tool_lesson_fits_the_frame() {
 #[test]
 fn two_strikes_clear_the_bowl() {
     steady(WeaponKind::Airstrike, Level::Medium, |pupil| {
-        call_twice(pupil, 400, 424, 125);
+        call_twice(pupil, 390, 422, 125);
     });
 }
 
 #[test]
 fn one_strike_allows_for_the_wind() {
     steady(WeaponKind::Airstrike, Level::Hard, |pupil| {
-        pupil.point(420, 125);
+        pupil.point(419, 125);
     });
 }
 
@@ -117,7 +117,7 @@ fn napalm_runs_over_the_slope() {
 #[test]
 fn napalm_against_the_wind() {
     steady(WeaponKind::Napalm, Level::Hard, |pupil| {
-        pupil.point(372, 105);
+        pupil.point(369, 105);
     });
 }
 
@@ -131,14 +131,14 @@ fn the_easy_napalm_misses_the_slope() {
 #[test]
 fn two_bombs_open_the_deep_fortress() {
     steady(WeaponKind::AtomicBomb, Level::Medium, |pupil| {
-        call_twice(pupil, 432, 472, 100);
+        call_twice(pupil, 420, 422, 100);
     });
 }
 
 #[test]
 fn the_bomb_is_called_before_taking_shelter() {
     steady(WeaponKind::AtomicBomb, Level::Hard, |pupil| {
-        pupil.point(441, 100);
+        pupil.point(442, 100);
         pupil.retreat(Buttons::LEFT);
     });
 }
@@ -190,7 +190,7 @@ fn a_measured_clone_stops_at_the_target() {
 #[test]
 fn the_clone_takes_the_lower_way() {
     steady(WeaponKind::Clone, Level::Hard, |pupil| {
-        pupil.walk_to(286);
+        pupil.walk_to(288);
         pupil.wait(60);
         pupil.hold(Buttons::RIGHT, 2);
         pupil.wait(5);
@@ -218,7 +218,7 @@ fn the_bubble_crosses_two_mines() {
 #[test]
 fn the_bubble_jumps_to_the_ledge() {
     steady(WeaponKind::Bubble, Level::Hard, |pupil| {
-        pupil.walk_to(308);
+        pupil.walk_to(302);
         bubble_and_run(pupil, 60);
     });
 }
@@ -251,7 +251,7 @@ fn a_bubble_left_unused_ends_the_lesson() {
 #[test]
 fn a_punch_from_the_ledge() {
     steady(WeaponKind::Fist, Level::Medium, |pupil| {
-        walk_jumping_to(pupil, 337);
+        walk_jumping_to(pupil, 338);
         pupil.fire();
     });
 }
@@ -282,7 +282,7 @@ fn the_easy_punch_leaves_one_standing() {
 #[test]
 fn the_bat_lofts_over_the_wall() {
     steady(WeaponKind::Bat, Level::Medium, |pupil| {
-        face_and_swing(pupil, 320, 45);
+        face_and_swing(pupil, 319, 55);
     });
 }
 
@@ -310,7 +310,7 @@ fn the_gallery_bends_around_the_bedrock() {
 #[test]
 fn the_gallery_passes_under_the_lava() {
     steady(WeaponKind::Drill, Level::Hard, |pupil| {
-        dig_down_then(pupil, 314, 160, Buttons::RIGHT);
+        dig_down_then(pupil, 306, 170, Buttons::RIGHT);
     });
 }
 
@@ -374,7 +374,7 @@ fn the_teleporter_visits_two_rooms() {
         pupil.next_turn();
         assert_eq!(pupil.course.step(), 1);
         assert_eq!(pupil.course.game().phase(), Phase::Action);
-        pupil.point(341, 156);
+        pupil.point(342, 154);
     });
 }
 

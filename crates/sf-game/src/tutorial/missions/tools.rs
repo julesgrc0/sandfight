@@ -271,11 +271,11 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             steps: &[step(
                 "Rejoindre l'instructeur enfermé",
-                Goal::Reach(area(406, 110, 420, 122)),
+                Goal::Reach(area(400, 106, 428, 122)),
                 POINT,
             )],
-            others: &[guide(414, 110)],
-            blocks: &[hole(406, 110, 420, 122)],
+            others: &[guide(420, 110)],
+            blocks: &[hole(400, 106, 428, 122)],
             par: seconds(15),
             ..TELEPORTER
         },
@@ -285,17 +285,17 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             steps: &[
                 step(
                     "Rejoindre l'instructeur enfermé",
-                    Goal::Reach(area(406, 110, 420, 122)),
+                    Goal::Reach(area(400, 106, 428, 122)),
                     POINT,
                 ),
                 step(
                     "Rejoindre l'instructeur",
-                    Goal::Reach(area(338, 146, 352, 158)),
+                    Goal::Reach(area(330, 142, 358, 158)),
                     POINT,
                 ),
             ],
-            others: &[guide(414, 110), guide(346, 148)],
-            blocks: &[hole(406, 110, 420, 122), hole(338, 146, 352, 158)],
+            others: &[guide(420, 110), guide(350, 148)],
+            blocks: &[hole(400, 106, 428, 122), hole(330, 142, 358, 158)],
             par: seconds(15),
             ..TELEPORTER
         },
