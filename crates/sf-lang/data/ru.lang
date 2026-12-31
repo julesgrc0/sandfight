@@ -673,9 +673,6 @@ Désactivée
 Désactivées
 Выкл
 
-Descendre
-Выйти
-
 description de connexion trop grosse
 слишком большое описание соединения
 
@@ -1345,9 +1342,6 @@ Missions
 Monde
 Мир
 
-Monter
-Сесть
-
 Monter, descendre
 Вверх, вниз
 
@@ -1803,9 +1797,6 @@ Se balancer
 
 Se déplacer
 Ходить
-
-Se poser
-Сесть
 
 Se protéger
 Защититься
@@ -3303,4 +3294,10 @@ Voler jusqu'à la zone, au-dessus de la lave
 
 {0} tirs
 Выстрелов: {0}
+
+Entrer
+Сесть
+
+Sortir
+Выйти
 

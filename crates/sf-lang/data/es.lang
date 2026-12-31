@@ -673,9 +673,6 @@ No
 Désactivées
 No
 
-Descendre
-Bajar
-
 description de connexion trop grosse
 descripción de conexión demasiado grande
 
@@ -1345,9 +1342,6 @@ Misiones
 Monde
 Mundo
 
-Monter
-Subir
-
 Monter, descendre
 Subir, bajar
 
@@ -1803,9 +1797,6 @@ Balancearse
 
 Se déplacer
 Moverse
-
-Se poser
-Aterrizar
 
 Se protéger
 Protegerse
@@ -3303,4 +3294,10 @@ A buena distancia
 
 {0} tirs
 {0} disparos
+
+Entrer
+Subir
+
+Sortir
+Salir
 

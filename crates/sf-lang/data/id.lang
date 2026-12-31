@@ -673,9 +673,6 @@ Mati
 Désactivées
 Mati
 
-Descendre
-Turun
-
 description de connexion trop grosse
 deskripsi koneksi terlalu besar
 
@@ -1345,9 +1342,6 @@ Misi
 Monde
 Dunia
 
-Monter
-Naik
-
 Monter, descendre
 Naik, turun
 
@@ -1803,9 +1797,6 @@ Berayun
 
 Se déplacer
 Bergerak
-
-Se poser
-Mendarat
 
 Se protéger
 Berlindung
@@ -3303,4 +3294,10 @@ Di jarak aman
 
 {0} tirs
 {0} tembakan
+
+Entrer
+Masuk
+
+Sortir
+Keluar
 
