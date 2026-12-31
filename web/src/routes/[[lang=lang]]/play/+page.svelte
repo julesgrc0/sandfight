@@ -20,6 +20,7 @@
 		islandGap,
 		lockScroll,
 		lockViewport,
+		reachableInsets,
 		renewCover,
 		splitLiftedTouches
 	} from '#lib/play/mobile.ts';
@@ -209,8 +210,10 @@
 			raise: (lift) => raiseStage(lift, turn)
 		});
 		window.sandfightText = text.bridge;
-		window.sandfightSafeArea = () =>
-			turn ? turnSafeArea(safeArea.read(), turn.scale) : safeArea.read();
+		window.sandfightSafeArea = () => {
+			if (turn) return turnSafeArea(safeArea.read(), turn.scale);
+			return coarse.matches ? reachableInsets(readView()) : safeArea.read();
+		};
 		window.Module = {
 			canvas,
 			print: (text: string) => console.log(text),
