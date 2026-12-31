@@ -2,7 +2,6 @@ use crate::hotseat::{HotSeatBuild, LocalMatch};
 use crate::resume::{Kept, KeptMatch, Play, keepable, waits_for_shot};
 use crate::screens::{Screen, SkinTarget};
 use crate::setup::{LocalSetup, MAX_SEATS, Seat, SetupField, SetupTab};
-use crate::tutorial_layout::TutorialTab;
 use sf_core::IVec2;
 use sf_game::tutorial::{Level, Subject};
 use sf_game::{BotLevel, Landform, MapSize, Phase, TerrainMode, TickInput, WeaponKind};
@@ -37,7 +36,7 @@ fn kept(screen: Screen) -> Kept {
         setup: setup(humans(), TerrainMode::Drawn),
         join_code: "ABCDEF".to_string(),
         join_name: "Zoé".to_string(),
-        tutorial_tab: Some(TutorialTab::Elements),
+        tutorial_offset: 420,
         build: None,
         game: None,
     }
@@ -115,7 +114,7 @@ fn every_kept_screen_survives_the_round_trip() {
         assert_eq!(revival.setup, state.setup);
         assert_eq!(revival.join_code, "ABCDEF");
         assert_eq!(revival.join_name, "Zoé");
-        assert_eq!(revival.tutorial_tab, Some(TutorialTab::Elements));
+        assert_eq!(revival.tutorial_offset, 420);
     }
 }
 

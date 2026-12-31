@@ -8,6 +8,7 @@ mod vehicles;
 
 use super::level::{Level, Subject};
 use super::mission::{Actor, Goal, Mission, Role, Spot, Step, Tip};
+use super::stars::Par;
 use crate::mapgen::arena::Block;
 use crate::weapon::WeaponKind;
 use sf_core::IRect;
@@ -73,6 +74,20 @@ const fn water(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Block {
     Block::new(area(min_x, min_y, max_x, max_y), Material::Water)
 }
 
+const fn shots(three: u8) -> Par {
+    Par::Shots {
+        three,
+        two: three + 1,
+    }
+}
+
+const fn seconds(three: u16) -> Par {
+    Par::Seconds {
+        three,
+        two: 2 * three,
+    }
+}
+
 const PLAIN: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Rocket),
     title: "",
@@ -83,6 +98,7 @@ const PLAIN: Mission = Mission {
     turns: None,
     wind: 0,
     seconds: 180,
+    par: seconds(15),
     vehicle: None,
     also: None,
     health: None,

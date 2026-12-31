@@ -55,7 +55,7 @@ impl App {
             setup: self.setup.clone(),
             join_code: self.join_code.clone(),
             join_name: self.join_name.clone(),
-            tutorial_tab: self.tutorial_tab,
+            tutorial_offset: self.tutorial_scroll.offset(),
             build,
             game,
         })
@@ -101,7 +101,7 @@ impl App {
                 }
             }
         }
-        self.tutorial_tab = revival.tutorial_tab;
+        self.tutorial_scroll = PageScroll::at(revival.tutorial_offset);
         match revival.screen {
             Screen::Skins(target, _) => self.begin_skin_edit(target),
             Screen::Settings(_) => self.key_names = read_layout(&self.rl),

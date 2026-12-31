@@ -1,5 +1,5 @@
 use sf_core::IVec2;
-use sf_game::tutorial::{Course, Defeat, Level, Outcome, PUPIL, Subject};
+use sf_game::tutorial::{Course, Defeat, Level, MAX_STARS, Outcome, PUPIL, Subject};
 use sf_game::{Buttons, Command, Facing, Phase, TickInput, WeaponCategory, WeaponKind};
 
 const PATIENCE: u32 = 3000;
@@ -158,6 +158,7 @@ impl Pupil {
     pub(crate) fn wins(&mut self) {
         self.until(Buttons::empty(), |course| course.outcome().is_some());
         assert_eq!(self.course.outcome(), Some(Outcome::Won));
+        assert_eq!(self.course.stars(), MAX_STARS);
     }
 
     pub(crate) fn is_not_won(&mut self) {

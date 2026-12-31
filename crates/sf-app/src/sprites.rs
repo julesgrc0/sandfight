@@ -461,6 +461,14 @@ impl UnitTracker {
             .is_some_and(|until| tick < *until)
     }
 
+    pub fn still_seconds(&self, unit: u8, tick: u64) -> f32 {
+        let moved = self
+            .moving_until
+            .get(usize::from(unit))
+            .map_or(0, |until| until.saturating_sub(MOVING_TICKS));
+        tick.saturating_sub(moved) as f32 / TICKS_PER_SECOND as f32
+    }
+
     pub fn is_moving(&self, unit: u8, tick: u64) -> bool {
         self.moving_until
             .get(usize::from(unit))
