@@ -128,9 +128,9 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
             hint: "Mèche à 3 secondes, viser à 65 degrés et lâcher à 75 %",
             ammo: 2,
             relief: &[(0, 130)],
-            landmark: area(350, 60, 398, 130),
-            others: &[target(378, 112, 20)],
-            blocks: &[rock(350, 104, 380, 108), rock(392, 60, 398, 131)],
+            landmark: area(350, 60, 400, 130),
+            others: &[target(376, 112, 20)],
+            blocks: &[rock(358, 104, 382, 108), rock(394, 60, 400, 131)],
             par: shots(1),
             steps: &[step(
                 "Faire rebondir la grenade sous le toit",
@@ -273,8 +273,7 @@ pub(super) static EXPLOSIVES: [(Subject, [Mission; 3]); 6] = [
             ammo: 1,
             landmark: area(262, 104, 362, 130),
             others: &[target(346, 112, 40)],
-            start: spot(280, 112),
-            blocks: &[rock(262, 104, 362, 108), rock(356, 108, 362, 131)],
+            blocks: &[rock(296, 104, 362, 108), rock(356, 108, 362, 131)],
             par: seconds(15),
             steps: &[step(
                 "Miner le fond du couloir, puis ressortir",
