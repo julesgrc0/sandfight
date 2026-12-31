@@ -379,7 +379,9 @@ flowchart LR
 L'image se compose du fond vers l'interface ; les effets visuels ne changent jamais la simulation.
 ```mermaid
 flowchart LR
-    Ciel["Ciel, îles, mer"] --> Nuages["Nuages, météo"] --> Monde["Texture du monde"] --> Decor["Décor riche"] --> Scene["Unités, projectiles, effets"] --> HUD["HUD, tactile"] --> Voile
+    Ciel["Ciel, îles, mer"] --> Nuages["Nuages, météo"] --> Monde["Texture du monde"] --> Decor["Décor riche"] --> Scene["Unités, projectiles, effets"] --> Nombres["Nombres du monde"] --> HUD["HUD, tactile"] --> Voile
+    Evenements["Événements du jeu"] -->|event_fx.rs| Effets["Effets datés : staging.rs"] --> Scene
+    Engins["Véhicules et avions"] -->|engine_fx.rs| Scene
 ```
 Le fond du menu est une carte vivante (`home/cycle.rs`).
 ```mermaid
@@ -388,7 +390,12 @@ flowchart LR
 ```
 - Un repeint partiel du terrain doit égaler un repeint complet (testé).
 - Web et mobile : finir un mode shader par `apply()`, pour garder le shader `highp`.
-- Voir une image sans fenêtre : compétence `sandfight-visuel`.
+- Particules sur Aucune : zéro grain. Inclinaison : char et foreuse 42 degrés (25 sur le vide), hélicoptère 12.
+
+### Nombres du monde
+Les nombres ne se chevauchent pas : un nombre gêné monte juste au-dessus de ce qui le bloque (`battle_view/labels.rs`).
+- Ordre de pose : unité active, unités, marcheurs, engins, bâtiments ; le triangle actif réserve sa place.
+- Les nombres de dégâts suivent leur cible.
 
 ## Langues
 La clé d'un texte est sa version française (`sf-lang`).
