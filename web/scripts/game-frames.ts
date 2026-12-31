@@ -12,6 +12,15 @@ export type OpenOptions = {
 	settings?: object;
 	capture?: Size;
 	viewport?: Size;
+	pads?: boolean;
+};
+export type Pad = {
+	name: string;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	idle: boolean;
 };
 export type SceneState = {
 	frame: number;
@@ -38,6 +47,7 @@ declare global {
 	interface Window {
 		__clock: Clock;
 		sandfightScene?: SceneState;
+		sandfightPads?: Pad[];
 	}
 }
 
@@ -180,6 +190,7 @@ export class GamePage {
 		});
 		await page.addInitScript(virtualClock, CLOCK_DATE);
 		await page.addInitScript(stayWindowed);
+		if (options.pads) await page.addInitScript(() => void (window.sandfightPads = []));
 		if (options.settings) {
 			await page.addInitScript(
 				(text) => localStorage.setItem('sandfight.settings', text),
@@ -216,6 +227,15 @@ export class GamePage {
 			if (canvas.width === size.width && canvas.height === size.height) return;
 		}
 		throw new Error(`la page ne prend pas la taille ${size.width}x${size.height}`);
+	}
+
+	async inset(sides: Record<string, number>): Promise<void> {
+		await this.page.evaluate((entries) => {
+			for (const [side, value] of Object.entries(entries)) {
+				document.documentElement.style.setProperty(`--sf-safe-${side}`, `${value}px`);
+			}
+		}, sides);
+		await this.step(30);
 	}
 
 	async shot(name: string): Promise<Shot> {
@@ -289,12 +309,17 @@ export class GamePage {
 	}
 
 	async press(x: number, y: number): Promise<void> {
-		if (!this.session) throw new Error("la page n'est pas tactile");
-		await this.session.send('Input.dispatchTouchEvent', {
-			type: 'touchStart',
-			touchPoints: [{ x, y }]
-		});
+		await this.fingers('touchStart', [{ x, y }]);
 		await this.step(3);
+	}
+
+	async fingers(type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[]) {
+		if (!this.session) throw new Error("la page n'est pas tactile");
+		await this.session.send('Input.dispatchTouchEvent', { type, touchPoints });
+	}
+
+	pads(): Promise<Pad[]> {
+		return this.page.evaluate(() => window.sandfightPads ?? []);
 	}
 
 	async instantTap(x: number, y: number): Promise<void> {
@@ -320,8 +345,7 @@ export class GamePage {
 	}
 
 	async lift(): Promise<void> {
-		if (!this.session) throw new Error("la page n'est pas tactile");
-		await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await this.fingers('touchEnd', []);
 	}
 
 	async touch(x: number, y: number): Promise<void> {

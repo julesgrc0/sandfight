@@ -283,6 +283,18 @@ impl App {
                 }),
             )
             .pause_requested();
+        #[cfg(target_os = "emscripten")]
+        crate::web::publish_pads(|| {
+            let panel = plan.scene.as_ref().map(|scene| &scene.panel);
+            crate::pad_report::pad_report(
+                pad,
+                blocked.as_ref(),
+                [
+                    ("indice", panel.and_then(|panel| panel.bulb)),
+                    ("pause-panneau", panel.and_then(|panel| panel.pause)),
+                ],
+            )
+        });
         if ending {
             *input = FrameInput::default();
         }

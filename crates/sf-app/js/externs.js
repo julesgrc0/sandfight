@@ -1,6 +1,9 @@
 var localStorage;
 var sessionStorage;
 var Asyncify;
+window.sandfightPads;
+var sfPad = {};
+sfPad.idle;
 window.sandfightText = {};
 window.sandfightText.show = function (fields) {};
 window.sandfightText.hide = function () {};

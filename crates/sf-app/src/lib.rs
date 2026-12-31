@@ -82,6 +82,8 @@ pub mod net_backend;
 pub mod online;
 pub mod pad_clearance;
 pub mod pad_needs;
+#[cfg(any(test, target_os = "emscripten"))]
+pub mod pad_report;
 pub mod page_scroll;
 pub mod parachute;
 pub mod particles;
