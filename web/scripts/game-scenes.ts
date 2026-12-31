@@ -53,7 +53,7 @@ const DRAWN_BUTTON = { x: 877, y: 98 };
 const DRAWING_ROW = { x: 1060, y: 628 };
 const SHAPED_CHOICE = { x: 1060, y: 570 };
 const READY_BUTTON = { x: 639, y: 393 };
-const SHAPE_DONE_BUTTON = { x: 174, y: 370 };
+const SHAPE_DONE_BUTTON = { x: 174, y: 202 };
 const SHAPE_LINE: Point[] = [
 	{ x: 500, y: 300 },
 	{ x: 580, y: 200 },
@@ -68,7 +68,7 @@ const PHONE_DRAWN_BUTTON = { x: 294, y: 142 };
 const PHONE_DRAWING_ROW = { x: 607, y: 194 };
 const PHONE_SHAPED_CHOICE = { x: 619, y: 310 };
 const PHONE_READY_BUTTON = { x: 421, y: 227 };
-const PHONE_SHAPE_DONE_BUTTON = { x: 166, y: 362 };
+const PHONE_SHAPE_DONE_BUTTON = { x: 166, y: 268 };
 const PHONE_SHAPE_LINE: Point[] = [
 	{ x: 440, y: 200 },
 	{ x: 490, y: 130 },
@@ -78,7 +78,6 @@ const PHONE_SHAPE_LINE: Point[] = [
 	{ x: 700, y: 140 },
 	{ x: 756, y: 200 }
 ];
-const PHONE_PANEL_SCROLL: Point[] = [340, 260, 180, 100, 40].map((y) => ({ x: 170, y }));
 
 const SHOT_FRAMES = 1;
 const HOME_FRAMES = 150;
@@ -342,8 +341,6 @@ export const scenes: Record<string, (run: SceneRun) => Promise<void>> = {
 		const trace = await page.shot('forme-tactile-trace');
 		expectNewScreen('forme tactile', settings, trace, MATCH_SHARE);
 		await run.keep(trace);
-		await page.swipe(PHONE_PANEL_SCROLL);
-		await page.step(60);
 		await touch(page, PHONE_SHAPE_DONE_BUTTON);
 		run.count(await page.step(MATCH_START_FRAMES));
 		const map = await page.shot('forme-tactile-carte');
