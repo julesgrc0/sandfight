@@ -16,7 +16,11 @@ const DIVE: &[Tip] = &[Tip::Move, Tip::Board, Tip::Fly, Tip::Point, Tip::Fire];
 const ESCAPE: &[Tip] = &[Tip::Move, Tip::Board, Tip::Leave];
 
 const fn board() -> Step {
-    step("Monter à bord", Goal::See(Signal::Boarded, None), BOARD)
+    step(
+        "Entrer dans le véhicule",
+        Goal::See(Signal::Boarded, None),
+        BOARD,
+    )
 }
 
 const TANK: Mission = Mission {
@@ -53,7 +57,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
         [
             Mission {
                 title: "Premier obus",
-                hint: "Monter à bord, baisser le canon de 5 degrés et tirer",
+                hint: "Entrer, baisser le canon de 5 degrés et tirer",
                 steps: &[
                     board(),
                     step("Détruire la cible au canon", Goal::Destroy, SHELL),
@@ -163,7 +167,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
         [
             Mission {
                 title: "Percer la butte",
-                hint: "Monter à bord, lancer le forage et garder le cap vers la droite",
+                hint: "Entrer, lancer le forage et garder le cap vers la droite",
                 steps: &[
                     board(),
                     step(
@@ -278,7 +282,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
                     ),
                     step("Frapper les cibles du bassin", Goal::Destroy, DIVE),
                     step(
-                        "Quitter le navire et courir à l'abri",
+                        "Sortir du navire et courir à l'abri",
                         Goal::See(Signal::Scuttled, Some(area(340, 108, 392, 132))),
                         ESCAPE,
                     ),

@@ -6,6 +6,7 @@ use crate::draw_stats;
 use crate::effects::Struck;
 use crate::idle;
 use crate::interp::pixel_offset;
+use crate::layout::{PAD, Rect as ViewRect};
 use crate::parachute::{sway, sway_ticks};
 use crate::shot_fx::{Muzzle, vehicle_muzzle};
 use crate::sprite_atlas::Sprite;
@@ -329,6 +330,52 @@ fn spinning(vehicle: &Vehicle) -> bool {
             vehicle.motion,
             VehicleMotion::Flying | VehicleMotion::Landing
         )
+}
+
+pub fn dropped_span(kind: VehicleKind, width_of: impl Fn(SpriteId) -> i32) -> (i32, i32) {
+    let part = |id, left: i32| (left, left + width_of(id));
+    let parts = match kind {
+        VehicleKind::Tank => vec![
+            part(SpriteId::TankBarrel, TANK_BARREL_MOUNT.0),
+            part(SpriteId::TankBody, TANK_BODY_AT.0),
+            part(SpriteId::TankTurret, TANK_TURRET_AT.0),
+        ],
+        VehicleKind::Borer => vec![
+            part(SpriteId::BorerBody, TANK_BODY_AT.0),
+            part(SpriteId::BorerHead, BORER_HEAD_MOUNT.0),
+        ],
+        VehicleKind::Helicopter => vec![
+            part(SpriteId::HelicopterBody, HELICOPTER_BODY_AT.0),
+            part(SpriteId::HelicopterTail, HELICOPTER_TAIL_AT.0),
+            part(SpriteId::HelicopterRotor, HELICOPTER_ROTOR_AT.0),
+        ],
+        VehicleKind::Submarine => vec![
+            part(SpriteId::SubmarineBody, SUBMARINE_BODY_AT.0),
+            part(SpriteId::SubmarinePropeller, SUBMARINE_PROPELLER_AT.0),
+        ],
+    };
+    parts
+        .into_iter()
+        .fold((i32::MAX, i32::MIN), |(left, right), (from, to)| {
+            (left.min(from), right.max(to))
+        })
+}
+
+pub fn ridden_icon_places(
+    kind: VehicleKind,
+    card: &ViewRect,
+    scale: i32,
+    width_of: impl Fn(SpriteId) -> i32,
+) -> ((i32, i32), i32) {
+    let (width, height) = kind.size();
+    let (left, right) = dropped_span(kind, width_of);
+    let drawn = (right - left) * scale;
+    let column = card.w.max(drawn);
+    let origin = (
+        card.x + (column - drawn) / 2 - (width / 2 + left) * scale,
+        card.y + (card.h - height * scale) / 2,
+    );
+    (origin, card.x + column + PAD * scale)
 }
 
 fn rig_of(kind: VehicleKind, origin: (i32, i32), zoom: f32) -> Rig {
@@ -758,6 +805,33 @@ fn draw_bubbles(d: &mut impl RaylibDraw, rig: Rig, tick: u64, thrust: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ridden_vehicle_keeps_to_its_column_before_the_text() {
+        let catalog = sf_assets::Catalog::load();
+        let width_of = |id: SpriteId| catalog.sprite(id).width as i32 / id.density();
+        let kinds = [
+            VehicleKind::Tank,
+            VehicleKind::Helicopter,
+            VehicleKind::Borer,
+            VehicleKind::Submarine,
+        ];
+        for kind in kinds {
+            for scale in 1..=4 {
+                let card = ViewRect {
+                    x: 4 * scale,
+                    y: 100,
+                    w: 28 * scale,
+                    h: 28 * scale,
+                };
+                let (origin, text_x) = ridden_icon_places(kind, &card, scale, width_of);
+                let (left, right) = dropped_span(kind, width_of);
+                let pivot = origin.0 + kind.size().0 / 2 * scale;
+                assert!(pivot + left * scale >= card.x, "{kind:?} {scale}");
+                assert!(pivot + right * scale + 3 <= text_x, "{kind:?} {scale}");
+            }
+        }
+    }
     #[test]
     fn the_exhaust_leaves_the_rear_of_the_drawn_hull() {
         let mut game = crate::test_game::game_in_action();
