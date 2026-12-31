@@ -60,12 +60,13 @@ impl Game {
             self.land_shots(index);
             let building = &self.buildings[index];
             let stirred = fighting && self.stirred(building, before);
+            let paused = self.in_closing_pause();
             let building = &mut self.buildings[index];
             building.clock = building.clock.saturating_sub(1);
             building.alert = if stirred {
                 TURRET_ALERT_TICKS
             } else {
-                building.alert.saturating_sub(1)
+                building.alert.saturating_sub(u32::from(!paused))
             };
             if fighting && building.alert > 0 && building.charges > 0 {
                 self.track(index);

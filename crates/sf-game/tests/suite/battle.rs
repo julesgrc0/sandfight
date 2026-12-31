@@ -1,9 +1,10 @@
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{Fx, IRect, IVec2, Rng};
-use sf_game::tuning::{POWER_TICKS, RESOLVE_MIN_TICKS, TICKS_PER_SECOND};
+use sf_game::showcase::{Exhibit, Showcase};
+use sf_game::tuning::{CALM_TICKS, POWER_TICKS, RESOLVE_MIN_TICKS, TICKS_PER_SECOND};
 use sf_game::{
-    Buttons, Command, Game, GameEvent, GameSettings, Motion, Phase, TickInput, WeaponKind,
-    drop_positions,
+    Buttons, Command, CrateRate, Game, GameEvent, GameSettings, Motion, Phase, TickInput,
+    WeaponKind, drop_positions,
 };
 use sf_sim::{Material, World};
 
@@ -404,4 +405,127 @@ fn the_aim_points_straight_ahead_at_the_start_of_a_turn() {
     }
     assert_eq!(game.active_unit(), Some(first));
     assert_eq!(game.units()[usize::from(first)].aim_degrees, 0);
+}
+
+const EXHIBIT_SEEDS: [u64; 3] = [1, 7, 23];
+const EXHIBIT_TICK_LIMIT: u32 = 12_000;
+
+fn shortest_pause(weapon: WeaponKind, seed: u64) -> Option<u32> {
+    let (mut game, mut showcase) = Showcase::open(Exhibit::Weapon(weapon), seed);
+    let mut blast = None;
+    let mut shortest = None;
+    for tick in 0..EXHIBIT_TICK_LIMIT {
+        if showcase.finished() && blast.is_none() {
+            return shortest;
+        }
+        let input = showcase.input(&mut game);
+        game.step(&input);
+        for event in game.drain_events() {
+            match event {
+                GameEvent::Explosion { .. } => blast = Some(tick),
+                GameEvent::TurnStarted { .. } | GameEvent::RoundOver { .. } => {
+                    if let Some(at) = blast.take() {
+                        shortest = Some(shortest.unwrap_or(u32::MAX).min(tick - at));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    panic!("{weapon:?} seed {seed}: the turn never ended");
+}
+
+#[test]
+fn every_weapon_leaves_the_last_blast_to_be_seen() {
+    let mut rushed = Vec::new();
+    let mut measured = 0;
+    for exhibit in Exhibit::all() {
+        let Exhibit::Weapon(weapon) = exhibit else {
+            continue;
+        };
+        for seed in EXHIBIT_SEEDS {
+            let Some(pause) = shortest_pause(weapon, seed) else {
+                continue;
+            };
+            measured += 1;
+            if pause < CALM_TICKS {
+                rushed.push(format!("{weapon:?} seed {seed}: {pause}"));
+            }
+        }
+    }
+    assert!(measured > 0);
+    assert!(rushed.is_empty(), "{rushed:?}");
+}
+
+#[test]
+fn an_early_impact_does_not_lengthen_the_resolution() {
+    let settings = GameSettings {
+        crates: CrateRate::Off,
+        ..calm_settings()
+    };
+    let mut game = Game::new(settings, 2, &flat_map(), 1);
+    to_phase(&mut game, Phase::Action);
+    fire_rocket(&mut game, 20);
+    to_phase(&mut game, Phase::Resolve);
+    assert!(game.projectiles().is_empty());
+    let mut resolve_ticks = 0;
+    while game.phase() == Phase::Resolve {
+        resolve_ticks += 1;
+        game.step(&idle());
+        assert!(resolve_ticks <= RESOLVE_MIN_TICKS);
+    }
+    assert_eq!(resolve_ticks, RESOLVE_MIN_TICKS);
+}
+
+#[test]
+fn the_atomic_bomb_that_wins_the_round_stays_in_view() {
+    let settings = GameSettings {
+        units_per_player: 1,
+        ammo: [1; WeaponKind::COUNT],
+        ..calm_settings()
+    };
+    let mut game = Game::new(settings, 2, &flat_map(), 1);
+    to_phase(&mut game, Phase::Action);
+    let shooter = game.active_unit().expect("active unit");
+    let victim = game.units()[usize::from(1 - shooter)].center();
+    game.step(&with_commands(vec![
+        Command::SelectWeapon(WeaponKind::AtomicBomb),
+        Command::SetTarget(victim),
+    ]));
+    game.step(&held(Buttons::FIRE));
+    game.drain_events();
+    let mut blast = None;
+    for tick in 0..2_000 {
+        game.step(&idle());
+        for event in game.drain_events() {
+            match event {
+                GameEvent::Explosion { .. } => blast = Some(tick),
+                GameEvent::RoundOver { .. } => {
+                    let pause = tick - blast.expect("an explosion");
+                    assert!(pause >= CALM_TICKS, "{pause}");
+                    return;
+                }
+                _ => {}
+            }
+        }
+    }
+    panic!("the round never ended: {:?}", game.phase());
+}
+
+#[test]
+fn a_save_taken_during_the_pause_resumes_the_same_game() {
+    let mut game = action_game();
+    fire_rocket(&mut game, 20);
+    assert!(step_until(&mut game, 120, |game| game
+        .projectiles()
+        .is_empty()));
+    for _ in 0..CALM_TICKS / 2 {
+        game.step(&idle());
+    }
+    let mut loaded = Game::load(&game.save()).expect("load");
+    for _ in 0..10 {
+        game.step(&idle());
+        loaded.step(&idle());
+    }
+    assert_eq!(loaded.checksum(), game.checksum());
 }

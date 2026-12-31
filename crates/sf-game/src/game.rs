@@ -27,12 +27,12 @@ use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
     ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, BANANA_PIECE_DAMAGE,
     BANANA_PIECE_KNOCKBACK, BANANA_PIECE_RADIUS, BANANA_PIECES, BLESSING_TICKS,
-    BURST_INTERVAL_TICKS, BURST_SPREAD_TENTHS, CRUISE_DAMAGE, CRUISE_RADIUS, DROP_MAX_TICKS,
-    DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GIRDER_UNFOLD_TICKS, GRAPPLE_RETREAT_TICKS,
-    LAUNCH_OFFSET, LAUNCHER_SALVO, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS,
-    NAPALM_OIL_RADIUS, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS,
-    RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK,
-    SHARD_RADIUS, SHEEP_TICKS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
+    BURST_INTERVAL_TICKS, BURST_SPREAD_TENTHS, CALM_TICKS, CRUISE_DAMAGE, CRUISE_RADIUS,
+    DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GIRDER_UNFOLD_TICKS,
+    GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET, LAUNCHER_SALVO, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED,
+    NAPALM_FIRE_RADIUS, NAPALM_OIL_RADIUS, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
+    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE,
+    SHARD_KNOCKBACK, SHARD_RADIUS, SHEEP_TICKS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
     SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX,
 };
 use crate::unit::{Air, Facing, Motion, Unit, UnitControl, step_unit_in};
@@ -76,6 +76,7 @@ pub struct Game {
     pub(crate) phase: Phase,
     pub(crate) phase_elapsed: u32,
     pub(crate) phase_limit: u32,
+    pub(crate) calm: u32,
     pub(crate) units: Vec<Unit>,
     pub(crate) projectiles: Vec<Projectile>,
     #[serde(skip)]
@@ -247,6 +248,7 @@ impl Game {
             phase: Phase::Settle,
             phase_elapsed: 0,
             phase_limit: SETTLE_MAX_TICKS,
+            calm: 0,
             units: Vec::new(),
             projectiles: Vec::new(),
             events: Vec::new(),
@@ -306,6 +308,7 @@ impl Game {
             self.tick += 1;
             return;
         }
+        self.calm = (self.calm + 1).min(CALM_TICKS);
         self.world.clear_bodies();
         {
             let mut part = sf_profile::phase(Name::Units);
@@ -337,6 +340,7 @@ impl Game {
         self.wreck_vehicles();
         self.wreck_buildings();
         self.drop_broken_holds();
+        self.watch_motion();
         self.advance_phase();
         self.open_time_split();
         self.previous_buttons = input.buttons;
@@ -1266,6 +1270,7 @@ impl Game {
         by: Option<u8>,
     ) {
         self.disturb_objects(at, radius);
+        self.calm = 0;
         self.events.push(GameEvent::Explosion {
             x: at.x,
             y: at.y,
@@ -1372,10 +1377,24 @@ impl Game {
             .is_some_and(|id| !self.units[usize::from(id)].alive)
     }
 
+    pub(crate) fn hasten_calm(&mut self) {
+        if self.calm > 0 {
+            self.calm = CALM_TICKS;
+        }
+    }
+
+    fn watch_motion(&mut self) {
+        if self.in_motion() || self.crates.iter().any(|supply| !supply.grounded) {
+            self.calm = 0;
+        }
+    }
+
+    pub(crate) fn in_closing_pause(&self) -> bool {
+        self.phase == Phase::Resolve && self.phase_elapsed >= RESOLVE_MIN_TICKS && self.calm > 1
+    }
+
     fn resolved(&self) -> bool {
-        self.phase_elapsed >= RESOLVE_MIN_TICKS
-            && !self.in_motion()
-            && self.crates.iter().all(|supply| supply.grounded)
+        self.phase_elapsed >= RESOLVE_MIN_TICKS && self.calm >= CALM_TICKS
     }
 
     pub(crate) fn in_motion(&self) -> bool {
