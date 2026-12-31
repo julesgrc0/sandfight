@@ -34,6 +34,7 @@ mod objects;
 mod outside;
 mod profile;
 mod projectile;
+mod pupil;
 mod rope;
 mod save_reference;
 mod seasons;

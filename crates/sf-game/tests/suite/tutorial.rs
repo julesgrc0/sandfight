@@ -1,3 +1,4 @@
+use crate::pupil::{Pupil, steady};
 use sf_core::{IRect, IVec2};
 use sf_game::tutorial::{
     Course, Defeat, Level, MAX_STARS, MarkKind, Mission, Outcome, PUPIL, Par, Subject, Tip,
@@ -22,159 +23,44 @@ fn subjects() -> impl Iterator<Item = Subject> {
         .chain(vehicles.into_iter().map(Subject::Vehicle))
 }
 
-struct Pupil {
-    course: Course,
-}
-
-impl Pupil {
-    fn facing(weapon: WeaponKind) -> Pupil {
-        Pupil {
-            course: easy(weapon),
-        }
-    }
-
-    fn at(weapon: WeaponKind, level: Level) -> Pupil {
-        Pupil {
-            course: Course::new(Subject::Weapon(weapon), level),
-        }
-    }
-
-    fn x(&self) -> i32 {
-        self.course.pupil().rect().min_x
-    }
-
-    fn hold(&mut self, buttons: Buttons, ticks: u32) {
-        for _ in 0..ticks {
-            self.course.tick(TickInput {
-                buttons,
-                commands: Vec::new(),
-            });
-        }
-    }
-
-    fn wait(&mut self, ticks: u32) {
-        self.hold(Buttons::empty(), ticks);
-    }
-
-    fn order(&mut self, command: Command) {
-        self.course.tick(TickInput {
-            buttons: Buttons::empty(),
-            commands: vec![command],
-        });
-    }
-
-    fn until(&mut self, buttons: Buttons, done: impl Fn(&Course) -> bool) {
-        for _ in 0..PATIENCE {
-            if done(&self.course) {
-                return;
-            }
-            self.hold(buttons, 1);
-        }
-        panic!(
-            "{:?} waited too long at step {}, x {}, phase {:?}",
-            self.course.mission().subject,
-            self.course.step(),
-            self.x(),
-            self.course.game().phase()
-        );
-    }
-
-    fn walk_to(&mut self, x: i32) {
-        let buttons = if self.x() < x {
-            Buttons::RIGHT
-        } else {
-            Buttons::LEFT
-        };
-        self.until(buttons, |course| {
-            let now = course.pupil().rect().min_x;
-            if buttons == Buttons::RIGHT {
-                now >= x
-            } else {
-                now <= x
-            }
-        });
-    }
-
-    fn aim(&mut self, degrees: i32) {
-        let buttons = if self.course.pupil().aim_degrees < degrees {
-            Buttons::UP
-        } else {
-            Buttons::DOWN
-        };
-        self.until(buttons, |course| course.pupil().aim_degrees == degrees);
-    }
-
-    fn fire(&mut self) {
-        self.hold(Buttons::FIRE, 1);
-        self.wait(1);
-    }
-
-    fn throw(&mut self, degrees: i32, power: u32) {
-        self.aim(degrees);
-        self.hold(Buttons::FIRE, power);
-        self.wait(1);
-    }
-
-    fn next_turn(&mut self) {
-        self.until(Buttons::empty(), |course| {
-            course.game().phase() != Phase::Action
-        });
-        self.until(Buttons::empty(), |course| {
-            course.game().phase() == Phase::Action && course.game().active_player() == Some(PUPIL)
-        });
-    }
-
-    fn reach(&mut self, step: usize) {
-        self.until(Buttons::empty(), |course| course.step() >= step);
-    }
-
-    fn wins(&mut self) {
-        self.until(Buttons::empty(), |course| course.outcome().is_some());
-        assert_eq!(self.course.outcome(), Some(Outcome::Won));
-        assert_eq!(self.course.stars(), MAX_STARS);
-    }
-}
-
 #[test]
 fn rockets_hit_both_targets() {
-    let mut pupil = Pupil::facing(WeaponKind::Rocket);
-    pupil.throw(45, 41);
-    pupil.next_turn();
-    pupil.throw(45, 76);
-    pupil.wins();
+    steady(WeaponKind::Rocket, Level::Easy, |pupil| {
+        pupil.throw(45, 41);
+        pupil.next_turn();
+        pupil.throw(45, 76);
+    });
 }
 
 #[test]
 fn a_grenade_drops_in_the_hole() {
-    let mut pupil = Pupil::facing(WeaponKind::Grenade);
-    pupil.throw(40, 49);
-    pupil.wins();
+    steady(WeaponKind::Grenade, Level::Easy, |pupil| {
+        pupil.throw(40, 49);
+    });
 }
 
 #[test]
 fn one_turn_of_rifle_drops_both_targets() {
-    let mut pupil = Pupil::facing(WeaponKind::Rifle);
-    pupil.aim(16);
-    pupil.fire();
-    pupil.aim(19);
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Rifle, Level::Easy, |pupil| {
+        pupil.aim(16);
+        pupil.fire();
+        pupil.aim(19);
+        pupil.fire();
+    });
 }
 
 #[test]
 fn dynamite_needs_a_quick_retreat() {
-    let mut pupil = Pupil::facing(WeaponKind::Dynamite);
-    pupil.walk_to(328);
-    pupil.fire();
-    pupil.until(Buttons::LEFT, |course| {
-        course.game().phase() != Phase::Retreat
+    steady(WeaponKind::Dynamite, Level::Easy, |pupil| {
+        pupil.walk_to(328);
+        pupil.fire();
+        pupil.retreat(Buttons::LEFT);
     });
-    pupil.wins();
 }
 
 #[test]
 fn staying_next_to_the_dynamite_loses() {
-    let mut pupil = Pupil::facing(WeaponKind::Dynamite);
+    let mut pupil = Pupil::at(WeaponKind::Dynamite, Level::Easy);
     pupil.walk_to(328);
     pupil.fire();
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
@@ -183,130 +69,128 @@ fn staying_next_to_the_dynamite_loses() {
 
 #[test]
 fn the_drill_opens_the_way_to_the_cave() {
-    let mut pupil = Pupil::facing(WeaponKind::Drill);
-    pupil.walk_to(340);
-    pupil.fire();
-    pupil.until(Buttons::FIRE | Buttons::DOWN, |course| {
-        course.outcome().is_some()
+    steady(WeaponKind::Drill, Level::Easy, |pupil| {
+        pupil.walk_to(340);
+        pupil.fire();
+        pupil.until(Buttons::FIRE | Buttons::DOWN, |course| {
+            course.outcome().is_some()
+        });
     });
-    pupil.wins();
 }
 
 #[test]
 fn an_airstrike_reaches_behind_the_mountain() {
-    let mut pupil = Pupil::facing(WeaponKind::Airstrike);
-    pupil.order(Command::SetTarget(IVec2 { x: 438, y: 125 }));
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Airstrike, Level::Easy, |pupil| {
+        pupil.point(438, 125);
+    });
 }
 
 #[test]
 fn sand_buries_the_target() {
-    let mut pupil = Pupil::facing(WeaponKind::SandBomb);
-    pupil.throw(45, 51);
-    pupil.wins();
+    steady(WeaponKind::SandBomb, Level::Easy, |pupil| {
+        pupil.throw(45, 51);
+    });
 }
 
 #[test]
 fn water_builds_a_way_over_the_lava() {
-    let mut pupil = Pupil::facing(WeaponKind::WaterBomb);
-    pupil.throw(45, 49);
-    pupil.reach(1);
-    pupil.next_turn();
-    pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
-    pupil.wins();
+    steady(WeaponKind::WaterBomb, Level::Easy, |pupil| {
+        pupil.throw(45, 49);
+        pupil.reach(1);
+        pupil.next_turn();
+        pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    });
 }
 
 #[test]
 fn lava_burns_the_hut_and_its_guest() {
-    let mut pupil = Pupil::facing(WeaponKind::LavaCocktail);
-    pupil.throw(50, 65);
-    pupil.wins();
+    steady(WeaponKind::LavaCocktail, Level::Easy, |pupil| {
+        pupil.throw(50, 65);
+    });
 }
 
 #[test]
 fn acid_melts_the_bridge_away() {
-    let mut pupil = Pupil::facing(WeaponKind::AcidFlask);
-    pupil.throw(45, 56);
-    pupil.wins();
+    steady(WeaponKind::AcidFlask, Level::Easy, |pupil| {
+        pupil.throw(45, 56);
+    });
 }
 
 #[test]
 fn the_teleporter_enters_a_closed_room() {
-    let mut pupil = Pupil::facing(WeaponKind::Teleporter);
-    pupil.order(Command::SetTarget(IVec2 { x: 405, y: 124 }));
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Teleporter, Level::Easy, |pupil| {
+        pupil.point(405, 124);
+    });
 }
 
 #[test]
 fn a_mine_waits_for_the_walker() {
-    let mut pupil = Pupil::facing(WeaponKind::Mine);
-    pupil.walk_to(372);
-    pupil.fire();
-    pupil.reach(1);
-    pupil.hold(Buttons::LEFT, 170);
-    pupil.wins();
+    steady(WeaponKind::Mine, Level::Easy, |pupil| {
+        pupil.walk_to(372);
+        pupil.fire();
+        pupil.reach(1);
+        pupil.hold(Buttons::LEFT, pupil.timed(170));
+    });
 }
 
 #[test]
 fn a_wall_bridges_the_gap() {
-    let mut pupil = Pupil::facing(WeaponKind::RockWall);
-    pupil.walk_to(316);
-    pupil.fire();
-    pupil.reach(1);
-    pupil.next_turn();
-    pupil.hold(Buttons::RIGHT | Buttons::JUMP, 1);
-    pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
-    pupil.wins();
+    steady(WeaponKind::RockWall, Level::Easy, |pupil| {
+        pupil.walk_to(316);
+        pupil.fire();
+        pupil.reach(1);
+        pupil.next_turn();
+        pupil.hold(Buttons::RIGHT | Buttons::JUMP, 1);
+        pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    });
 }
 
 #[test]
 fn a_punch_sends_the_target_into_the_lava() {
-    let mut pupil = Pupil::facing(WeaponKind::Fist);
-    pupil.walk_to(338);
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Fist, Level::Easy, |pupil| {
+        pupil.walk_to(338);
+        pupil.fire();
+    });
 }
 
 #[test]
 fn a_bat_swing_sends_the_target_into_the_lava() {
-    let mut pupil = Pupil::facing(WeaponKind::Bat);
-    pupil.walk_to(338);
-    pupil.aim(20);
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Bat, Level::Easy, |pupil| {
+        pupil.walk_to(338);
+        pupil.aim(20);
+        pupil.fire();
+    });
 }
 
 #[test]
 fn a_burst_riddles_the_target() {
-    let mut pupil = Pupil::facing(WeaponKind::MachineGun);
-    pupil.hold(Buttons::FIRE, 160);
-    pupil.wins();
+    steady(WeaponKind::MachineGun, Level::Easy, |pupil| {
+        pupil.hold(Buttons::FIRE, pupil.timed(160));
+    });
 }
 
 #[test]
 fn a_salvo_sweeps_the_grouped_targets() {
-    let mut pupil = Pupil::facing(WeaponKind::GrenadeLauncher);
-    pupil.throw(35, 60);
-    pupil.wins();
+    steady(WeaponKind::GrenadeLauncher, Level::Easy, |pupil| {
+        pupil.throw(35, 60);
+    });
 }
 
 #[test]
 fn a_salvo_clears_the_mound() {
-    let mut pupil = Pupil::at(WeaponKind::GrenadeLauncher, Level::Medium);
-    pupil.throw(45, 59);
-    pupil.wins();
+    steady(WeaponKind::GrenadeLauncher, Level::Medium, |pupil| {
+        pupil.throw(45, 59);
+    });
 }
 
 #[test]
 fn two_salvos_reach_the_scattered_targets() {
-    let mut pupil = Pupil::at(WeaponKind::GrenadeLauncher, Level::Hard);
-    assert_eq!(pupil.course.game().wind(), -6);
-    pupil.throw(25, 50);
-    pupil.next_turn();
-    pupil.throw(25, 73);
-    pupil.wins();
+    steady(WeaponKind::GrenadeLauncher, Level::Hard, |pupil| {
+        assert_eq!(pupil.course.game().wind(), -6);
+        pupil.throw(25, 50);
+        pupil.next_turn();
+        pupil.throw(25, 73);
+    });
 }
 
 #[test]
@@ -320,70 +204,68 @@ fn the_burst_mission_asks_to_hold_the_trigger() {
 
 #[test]
 fn a_girder_bridges_the_gap() {
-    let mut pupil = Pupil::facing(WeaponKind::Girder);
-    pupil.order(Command::SetTarget(IVec2 { x: 335, y: 132 }));
-    pupil.fire();
-    pupil.reach(1);
-    pupil.next_turn();
-    pupil.walk_to(366);
-    pupil.wins();
+    steady(WeaponKind::Girder, Level::Easy, |pupil| {
+        pupil.point(335, 132);
+        pupil.reach(1);
+        pupil.next_turn();
+        pupil.walk_to(366);
+    });
 }
 
 #[test]
 fn the_rope_swings_over_the_lava() {
-    let mut pupil = Pupil::facing(WeaponKind::Grapple);
-    pupil.walk_to(322);
-    pupil.aim(50);
-    pupil.fire();
-    pupil.hold(Buttons::RIGHT, 44);
-    pupil.hold(Buttons::JUMP, 1);
-    pupil.hold(Buttons::RIGHT, 40);
-    pupil.wins();
+    steady(WeaponKind::Grapple, Level::Easy, |pupil| {
+        pupil.walk_to(322);
+        pupil.aim(50);
+        pupil.fire();
+        pupil.hold(Buttons::RIGHT, pupil.timed(44));
+        pupil.hold(Buttons::JUMP, 1);
+        pupil.hold(Buttons::RIGHT, 40);
+    });
 }
 
 #[test]
 fn the_pill_offers_two_futures() {
-    let mut pupil = Pupil::facing(WeaponKind::TimePill);
-    pupil.fire();
-    pupil.reach(1);
-    pupil.throw(45, 40);
-    pupil.reach(2);
-    pupil.throw(45, 55);
-    pupil.reach(3);
-    pupil.wait(30);
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::TimePill, Level::Easy, |pupil| {
+        pupil.fire();
+        pupil.reach(1);
+        pupil.throw(45, 40);
+        pupil.reach(2);
+        pupil.throw(45, 55);
+        pupil.reach(3);
+        pupil.wait(30);
+        pupil.fire();
+    });
 }
 
 #[test]
 fn one_atomic_bomb_razes_the_fortress() {
-    let mut pupil = Pupil::facing(WeaponKind::AtomicBomb);
-    pupil.order(Command::SetTarget(IVec2 { x: 442, y: 100 }));
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::AtomicBomb, Level::Easy, |pupil| {
+        pupil.point(442, 100);
+    });
 }
 
 #[test]
 fn one_ray_crosses_both_rooms() {
-    let mut pupil = Pupil::facing(WeaponKind::XRay);
-    pupil.aim(-22);
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::XRay, Level::Easy, |pupil| {
+        pupil.aim(-22);
+        pupil.fire();
+    });
 }
 
 #[test]
 fn a_clone_walks_to_the_end_of_the_tunnel() {
-    let mut pupil = Pupil::facing(WeaponKind::Clone);
-    pupil.hold(Buttons::FIRE, 80);
-    pupil.wait(1);
-    pupil.wins();
+    steady(WeaponKind::Clone, Level::Easy, |pupil| {
+        pupil.hold(Buttons::FIRE, pupil.timed(80));
+        pupil.wait(1);
+    });
 }
 
 #[test]
 fn one_frag_grenade_covers_the_three_targets() {
-    let mut pupil = Pupil::facing(WeaponKind::FragGrenade);
-    pupil.throw(26, 50);
-    pupil.wins();
+    steady(WeaponKind::FragGrenade, Level::Easy, |pupil| {
+        pupil.throw(26, 50);
+    });
 }
 
 #[test]
@@ -417,7 +299,7 @@ fn missions_start_at_rest_on_the_pupils_turn() {
 #[test]
 fn nothing_is_won_without_acting() {
     for weapon in WeaponKind::ALL {
-        let mut pupil = Pupil::facing(weapon);
+        let mut pupil = Pupil::at(weapon, Level::Easy);
         pupil.wait(300);
         pupil.order(Command::SkipTurn);
         pupil.next_turn();
@@ -440,7 +322,7 @@ fn each_goal_shows_where_to_act() {
 
 #[test]
 fn a_fallen_target_counts_and_loses_its_mark() {
-    let mut pupil = Pupil::facing(WeaponKind::Rocket);
+    let mut pupil = Pupil::at(WeaponKind::Rocket, Level::Easy);
     assert_eq!(pupil.course.progress(), Some((0, 2)));
     pupil.throw(45, 41);
     pupil.next_turn();
@@ -450,7 +332,7 @@ fn a_fallen_target_counts_and_loses_its_mark() {
 
 #[test]
 fn work_progresses_up_to_its_goal() {
-    let mut pupil = Pupil::facing(WeaponKind::RockWall);
+    let mut pupil = Pupil::at(WeaponKind::RockWall, Level::Easy);
     let (done, wanted) = pupil.course.progress().expect("a wall to build");
     assert_eq!(done, 0);
     pupil.walk_to(316);
@@ -462,20 +344,21 @@ fn work_progresses_up_to_its_goal() {
 
 #[test]
 fn a_finished_mission_has_no_marks_left() {
-    let mut pupil = Pupil::facing(WeaponKind::Grenade);
-    pupil.throw(40, 49);
-    pupil.wins();
-    assert!(pupil.course.marks().is_empty());
-    assert_eq!(pupil.course.progress(), None);
-    assert_eq!(pupil.course.ended_ticks(), 0);
-    pupil.wait(500);
-    assert_eq!(pupil.course.ended_ticks(), 500);
-    assert_eq!(pupil.course.outcome(), Some(Outcome::Won));
+    steady(WeaponKind::Grenade, Level::Easy, |pupil| {
+        pupil.throw(40, 49);
+        pupil.wins();
+        assert!(pupil.course.marks().is_empty());
+        assert_eq!(pupil.course.progress(), None);
+        assert_eq!(pupil.course.ended_ticks(), 0);
+        pupil.wait(500);
+        assert_eq!(pupil.course.ended_ticks(), 500);
+        assert_eq!(pupil.course.outcome(), Some(Outcome::Won));
+    });
 }
 
 #[test]
 fn motionless_targets_never_take_a_turn() {
-    let mut pupil = Pupil::facing(WeaponKind::FragGrenade);
+    let mut pupil = Pupil::at(WeaponKind::FragGrenade, Level::Easy);
     pupil.order(Command::SkipTurn);
     for _ in 0..PATIENCE {
         assert_eq!(pupil.course.game().active_player(), Some(PUPIL));
@@ -486,7 +369,7 @@ fn motionless_targets_never_take_a_turn() {
 
 #[test]
 fn the_grapple_comes_back_after_a_swing() {
-    let mut pupil = Pupil::facing(WeaponKind::Grapple);
+    let mut pupil = Pupil::at(WeaponKind::Grapple, Level::Easy);
     pupil.walk_to(300);
     pupil.aim(60);
     pupil.fire();
@@ -502,14 +385,14 @@ fn the_grapple_comes_back_after_a_swing() {
 
 #[test]
 fn a_dead_pupil_loses() {
-    let mut pupil = Pupil::facing(WeaponKind::RockWall);
+    let mut pupil = Pupil::at(WeaponKind::RockWall, Level::Easy);
     pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Dead)));
 }
 
 #[test]
 fn hints_follow_the_drill() {
-    let mut pupil = Pupil::facing(WeaponKind::Drill);
+    let mut pupil = Pupil::at(WeaponKind::Drill, Level::Easy);
     assert_eq!(pupil.course.tips(), [Tip::Fire]);
     pupil.fire();
     assert_eq!(pupil.course.tips(), [Tip::Dig]);
@@ -517,7 +400,7 @@ fn hints_follow_the_drill() {
 
 #[test]
 fn hints_change_on_the_rope() {
-    let mut pupil = Pupil::facing(WeaponKind::Grapple);
+    let mut pupil = Pupil::at(WeaponKind::Grapple, Level::Easy);
     assert_eq!(pupil.course.tips(), [Tip::Aim, Tip::Fire]);
     pupil.walk_to(300);
     pupil.aim(60);
@@ -527,7 +410,7 @@ fn hints_change_on_the_rope() {
 
 #[test]
 fn the_pill_is_swallowed_before_any_aim() {
-    let mut pupil = Pupil::facing(WeaponKind::TimePill);
+    let mut pupil = Pupil::at(WeaponKind::TimePill, Level::Easy);
     assert_eq!(pupil.course.tips(), [Tip::Fire]);
     pupil.fire();
     pupil.reach(1);
@@ -537,7 +420,7 @@ fn the_pill_is_swallowed_before_any_aim() {
 
 #[test]
 fn hints_wait_for_the_end_of_the_shot() {
-    let mut pupil = Pupil::facing(WeaponKind::Dynamite);
+    let mut pupil = Pupil::at(WeaponKind::Dynamite, Level::Easy);
     assert_eq!(pupil.course.tips(), [Tip::Move, Tip::Fire]);
     pupil.fire();
     assert_eq!(pupil.course.tips(), [Tip::Move]);
@@ -569,62 +452,56 @@ fn the_stage_shows_every_actor_and_every_goal() {
 
 #[test]
 fn the_bubble_holds_against_the_armed_mine() {
-    let mut pupil = Pupil::facing(WeaponKind::Bubble);
-    assert_eq!(pupil.course.game().mines().len(), 1);
-    pupil.fire();
-    assert_eq!(pupil.course.outcome(), None);
-    pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
-    pupil.wins();
-    assert!(pupil.course.game().mines().is_empty());
+    steady(WeaponKind::Bubble, Level::Easy, |pupil| {
+        assert_eq!(pupil.course.game().mines().len(), 1);
+        pupil.fire();
+        assert_eq!(pupil.course.outcome(), None);
+        pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+        pupil.wins();
+        assert!(pupil.course.game().mines().is_empty());
+    });
 }
 
 #[test]
 fn walking_on_the_mine_without_the_bubble_loses() {
-    let mut pupil = Pupil::facing(WeaponKind::Bubble);
+    let mut pupil = Pupil::at(WeaponKind::Bubble, Level::Easy);
     pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Hurt)));
 }
 
 #[test]
 fn a_blessed_grenade_sweeps_the_three_targets() {
-    let mut pupil = Pupil::facing(WeaponKind::BlessedGrenade);
-    pupil.throw(45, 51);
-    pupil.wins();
+    steady(WeaponKind::BlessedGrenade, Level::Easy, |pupil| {
+        pupil.throw(45, 51);
+    });
 }
 
 #[test]
 fn a_bunch_of_bananas_reaches_both_targets() {
-    let mut pupil = Pupil::facing(WeaponKind::Banana);
-    pupil.throw(45, 45);
-    pupil.wins();
+    steady(WeaponKind::Banana, Level::Easy, |pupil| {
+        pupil.throw(45, 45);
+    });
 }
 
 #[test]
 fn napalm_scorches_the_three_targets() {
-    let mut pupil = Pupil::facing(WeaponKind::Napalm);
-    pupil.order(Command::SetTarget(IVec2 { x: 380, y: 128 }));
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Napalm, Level::Easy, |pupil| {
+        pupil.point(380, 128);
+    });
 }
 
 fn release_the_sheep() -> Pupil {
-    let mut pupil = Pupil::facing(WeaponKind::Sheep);
+    let mut pupil = Pupil::at(WeaponKind::Sheep, Level::Easy);
     pupil.fire();
     pupil
 }
 
 #[test]
 fn the_sheep_is_blown_up_beside_the_target() {
-    let mut pupil = release_the_sheep();
-    pupil.until(Buttons::empty(), |course| {
-        course
-            .game()
-            .walkers()
-            .iter()
-            .any(|sheep| sheep.body.center().x >= 381)
+    steady(WeaponKind::Sheep, Level::Easy, |pupil| {
+        pupil.fire();
+        pupil.blow_the_sheep_at(381);
     });
-    pupil.fire();
-    pupil.wins();
 }
 
 #[test]
@@ -640,11 +517,10 @@ fn a_sheep_left_alone_runs_past_the_target() {
 
 #[test]
 fn the_missile_goes_round_the_wall() {
-    let mut pupil = Pupil::facing(WeaponKind::HomingMissile);
-    let target = pupil.course.game().units()[1].center();
-    pupil.order(Command::SetTarget(target));
-    pupil.throw(75, 80);
-    pupil.wins();
+    steady(WeaponKind::HomingMissile, Level::Easy, |pupil| {
+        pupil.mark_first_target();
+        pupil.throw(75, 80);
+    });
 }
 
 #[test]
@@ -735,32 +611,31 @@ fn a_walking_sheep_is_waited_for_before_losing() {
 
 #[test]
 fn a_turret_catches_the_walker() {
-    let mut pupil = Pupil::facing(WeaponKind::Turret);
-    pupil.order(Command::SetTarget(IVec2 { x: 330, y: 129 }));
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Turret, Level::Easy, |pupil| {
+        pupil.point(330, 129);
+    });
 }
 
 #[test]
 fn one_turret_covers_both_walkers() {
-    let mut pupil = Pupil::at(WeaponKind::Turret, Level::Medium);
-    pupil.order(Command::SetTarget(IVec2 {
-        x: 280 + 30,
-        y: 129,
-    }));
-    pupil.fire();
-    pupil.wins();
+    steady(WeaponKind::Turret, Level::Medium, |pupil| {
+        pupil.order(Command::SetTarget(IVec2 {
+            x: 280 + 30,
+            y: 129,
+        }));
+        pupil.fire();
+    });
 }
 
 #[test]
 fn two_rockets_wreck_the_enemy_turret() {
-    let mut pupil = Pupil::at(WeaponKind::Turret, Level::Hard);
-    pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
-    pupil.throw(50, 54);
-    pupil.next_turn();
-    pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
-    pupil.throw(50, 54);
-    pupil.wins();
+    steady(WeaponKind::Turret, Level::Hard, |pupil| {
+        pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
+        pupil.throw(50, 54);
+        pupil.next_turn();
+        pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
+        pupil.throw(50, 54);
+    });
 }
 
 #[test]
@@ -792,12 +667,11 @@ fn time_stars_follow_their_limits() {
 
 #[test]
 fn a_level_won_slowly_is_worth_one_star() {
-    let mut pupil = Pupil::facing(WeaponKind::Teleporter);
+    let mut pupil = Pupil::at(WeaponKind::Teleporter, Level::Easy);
     assert_eq!(pupil.course.stars(), MAX_STARS);
     pupil.wait(6000);
     assert_eq!(pupil.course.stars(), 1);
-    pupil.order(Command::SetTarget(IVec2 { x: 405, y: 124 }));
-    pupil.fire();
+    pupil.point(405, 124);
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Won));
     assert_eq!(pupil.course.stars(), 1);
@@ -805,17 +679,17 @@ fn a_level_won_slowly_is_worth_one_star() {
 
 #[test]
 fn a_won_level_keeps_its_stars() {
-    let mut pupil = Pupil::facing(WeaponKind::Teleporter);
-    pupil.order(Command::SetTarget(IVec2 { x: 405, y: 124 }));
-    pupil.fire();
-    pupil.wins();
-    pupil.wait(6000);
-    assert_eq!(pupil.course.stars(), MAX_STARS);
+    steady(WeaponKind::Teleporter, Level::Easy, |pupil| {
+        pupil.point(405, 124);
+        pupil.wins();
+        pupil.wait(6000);
+        assert_eq!(pupil.course.stars(), MAX_STARS);
+    });
 }
 
 #[test]
 fn a_lost_level_is_worth_no_star() {
-    let mut pupil = Pupil::facing(WeaponKind::Dynamite);
+    let mut pupil = Pupil::at(WeaponKind::Dynamite, Level::Easy);
     pupil.walk_to(328);
     pupil.fire();
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());

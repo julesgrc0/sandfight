@@ -1,3 +1,4 @@
+use crate::pupil::{Slip, every_slip};
 use sf_game::tutorial::{Course, Defeat, Level, MAX_STARS, Mission, Outcome, PUPIL, Subject, Tip};
 use sf_game::{Buttons, Command, Phase, TickInput, Vehicle, VehicleKind, WeaponKind};
 
@@ -6,12 +7,18 @@ const KINDS: [VehicleKind; 2] = [VehicleKind::Tank, VehicleKind::Helicopter];
 
 struct Driver {
     course: Course,
+    slip: Slip,
 }
 
 impl Driver {
     fn new(kind: VehicleKind, level: Level) -> Driver {
+        Driver::slipping(kind, level, Slip::default())
+    }
+
+    fn slipping(kind: VehicleKind, level: Level, slip: Slip) -> Driver {
         Driver {
             course: Course::new(Subject::Vehicle(kind), level),
+            slip,
         }
     }
 
@@ -39,7 +46,7 @@ impl Driver {
 
     fn until(&mut self, buttons: Buttons, done: impl Fn(&Course) -> bool) {
         for _ in 0..PATIENCE {
-            if done(&self.course) {
+            if done(&self.course) || self.course.outcome().is_some() {
                 return;
             }
             self.hold(buttons, 1);
@@ -72,15 +79,17 @@ impl Driver {
     }
 
     fn roll_to(&mut self, x: i32) {
+        let x = x + self.slip.cells;
         self.until(Buttons::RIGHT, |course| {
             course.game().vehicles()[0].rect().min_x >= x
         });
     }
 
     fn aim(&mut self, tenths: i32) {
+        let tenths = tenths + 10 * self.slip.degrees;
         for _ in 0..PATIENCE {
             let now = self.vehicle().aim_tenths;
-            if now == tenths {
+            if now == tenths || self.course.outcome().is_some() {
                 return;
             }
             let buttons = if now < tenths {
@@ -110,12 +119,14 @@ impl Driver {
     }
 
     fn climb_to(&mut self, row: i32) {
+        let row = row + self.slip.cells;
         self.until(Buttons::UP, |course| {
             course.game().vehicles()[0].rect().min_y <= row
         });
     }
 
     fn cross_to(&mut self, x: i32) {
+        let x = x + self.slip.cells;
         let buttons = if self.at() < x {
             Buttons::RIGHT
         } else {
@@ -136,7 +147,7 @@ impl Driver {
         self.cross_to(under - 14);
         for _ in 0..PATIENCE {
             let unit = &self.course.game().units()[target];
-            if !unit.alive {
+            if !unit.alive || self.course.outcome().is_some() {
                 return;
             }
             let gap = unit.center().x - self.vehicle().center().x;
@@ -161,69 +172,78 @@ impl Driver {
     }
 }
 
+fn steady(kind: VehicleKind, level: Level, solve: impl Fn(&mut Driver)) {
+    every_slip(Subject::Vehicle(kind), level, |slip| {
+        let mut driver = Driver::slipping(kind, level, slip);
+        solve(&mut driver);
+        driver.wins();
+    });
+}
+
 #[test]
 fn the_tank_shells_its_first_target() {
-    let mut driver = Driver::new(VehicleKind::Tank, Level::Easy);
-    driver.board();
-    driver.shell(-30);
-    driver.wins();
+    steady(VehicleKind::Tank, Level::Easy, |driver| {
+        driver.board();
+        driver.shell(-30);
+    });
 }
 
 #[test]
 fn the_tank_climbs_the_low_wall_then_shells_two_targets() {
-    let mut driver = Driver::new(VehicleKind::Tank, Level::Medium);
-    driver.board();
-    driver.roll_to(316);
-    driver.until(Buttons::empty(), |course| course.step() >= 2);
-    driver.shell(-40);
-    driver.next_turn();
-    driver.hold(Buttons::empty(), 5);
-    driver.shell(-60);
-    driver.next_turn();
-    driver.wins();
+    steady(VehicleKind::Tank, Level::Medium, |driver| {
+        driver.board();
+        driver.roll_to(316);
+        driver.until(Buttons::empty(), |course| course.step() >= 2);
+        driver.shell(-40);
+        driver.next_turn();
+        driver.hold(Buttons::empty(), 5);
+        driver.shell(-60);
+        driver.next_turn();
+    });
 }
 
 #[test]
 fn the_tank_tops_the_hill_to_reach_the_hidden_target() {
-    let mut driver = Driver::new(VehicleKind::Tank, Level::Hard);
-    driver.board();
-    driver.roll_to(295);
-    driver.shell(-100);
-    driver.wins();
-    assert_eq!(driver.course.pupil().hp, 100);
+    steady(VehicleKind::Tank, Level::Hard, |driver| {
+        driver.board();
+        driver.roll_to(295);
+        driver.shell(-100);
+        driver.wins();
+        assert_eq!(driver.course.pupil().hp, 100);
+    });
 }
 
 #[test]
 fn the_helicopter_reaches_the_zone_in_flight() {
-    let mut driver = Driver::new(VehicleKind::Helicopter, Level::Easy);
-    driver.board();
-    driver.climb_to(70);
-    driver.until(Buttons::RIGHT, |course| course.outcome().is_some());
-    driver.wins();
+    steady(VehicleKind::Helicopter, Level::Easy, |driver| {
+        driver.board();
+        driver.climb_to(70);
+        driver.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    });
 }
 
 #[test]
 fn the_helicopter_threads_the_pass_and_strafes_the_target() {
-    let mut driver = Driver::new(VehicleKind::Helicopter, Level::Medium);
-    driver.board();
-    driver.climb_to(92);
-    driver.until(Buttons::RIGHT, |course| course.step() >= 2);
-    driver.strafe(1);
-    driver.wins();
+    steady(VehicleKind::Helicopter, Level::Medium, |driver| {
+        driver.board();
+        driver.climb_to(92);
+        driver.until(Buttons::RIGHT, |course| course.step() >= 2);
+        driver.strafe(1);
+    });
 }
 
 #[test]
 fn one_flight_strafes_both_sides_of_the_mountain_and_lands() {
-    let mut driver = Driver::new(VehicleKind::Helicopter, Level::Hard);
-    driver.board();
-    driver.climb_to(80);
-    driver.strafe(1);
-    driver.climb_to(50);
-    driver.strafe(2);
-    driver.climb_to(70);
-    driver.cross_to(360);
-    driver.land();
-    driver.wins();
+    steady(VehicleKind::Helicopter, Level::Hard, |driver| {
+        driver.board();
+        driver.climb_to(80);
+        driver.strafe(1);
+        driver.climb_to(50);
+        driver.strafe(2);
+        driver.climb_to(70);
+        driver.cross_to(360);
+        driver.land();
+    });
 }
 
 #[test]
