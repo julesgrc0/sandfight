@@ -8,16 +8,20 @@ const LINK_STEPS: i32 = 2;
 const LINK_ROWS: i32 = 3;
 const UNSAMPLED_CELLS: usize = 32;
 const CURRENT_SWAY: f32 = 1.5;
-const GLOW_ALPHA: f32 = 0.45;
+const GLOW_ALPHA: f32 = 0.35;
+pub(crate) const GLOW_CELLS: f32 = 3.0;
+pub(crate) const WATER_HALO: f32 = 2.2;
+pub(crate) const WATER_CORE: f32 = 0.9;
 const GLOW_BEATS_PER_SECOND: f32 = 4.0;
 const GLOW_BEAT_DEPTH: f32 = 0.25;
 const FADE_SHARE: f32 = 0.25;
 const BURST_RARITY: u32 = 3;
 const LEAP_RARITY: u32 = 6;
-const PLUNGE_RARITY: u32 = 24;
+const PLUNGE_RARITY: u32 = 8;
 const LEAP_CELLS: (u32, u32) = (3, 4);
-const PLUNGE_CELLS: (u32, u32) = (2, 3);
-const MAX_SPARKS: usize = 16;
+const PLUNGE_CELLS: (u32, u32) = (3, 4);
+const UNKNOWN_FLOOR_CELLS: i32 = 5;
+const MAX_SPARKS: usize = 24;
 
 type Point = (f32, f32);
 
@@ -38,6 +42,7 @@ pub(crate) struct Stroke {
 
 struct Sheet {
     cells: Vec<IVec2>,
+    depths: Vec<i32>,
     origin: usize,
 }
 
@@ -47,12 +52,21 @@ pub(crate) struct LiveCharge {
 }
 
 impl LiveCharge {
-    pub(crate) fn new(cells: &[IVec2], tower: Option<Point>) -> LiveCharge {
+    pub(crate) fn new(
+        cells: &[IVec2],
+        tower: Option<Point>,
+        depth: impl Fn(IVec2) -> i32,
+    ) -> LiveCharge {
         let sheets = sheets(cells)
             .into_iter()
             .map(|cells| {
                 let origin = tower.map_or(cells.len() / 2, |tower| nearest(&cells, tower));
-                Sheet { cells, origin }
+                let depths = cells.iter().map(|&cell| depth(cell)).collect();
+                Sheet {
+                    cells,
+                    depths,
+                    origin,
+                }
             })
             .collect();
         LiveCharge { sheets, age: 0.0 }
@@ -166,10 +180,16 @@ fn current(out: &mut Vec<Stroke>, sheet: &Sheet, line: &[Point], age: f32, seed:
     }
 }
 
-fn spark_height(draw: u32) -> Option<f32> {
+fn spark_height(draw: u32, depth: i32) -> Option<f32> {
     let pick = draw >> 8;
     if draw.is_multiple_of(PLUNGE_RARITY) {
-        Some((PLUNGE_CELLS.0 + pick % PLUNGE_CELLS.1) as f32)
+        let floor = if depth > 0 {
+            depth
+        } else {
+            UNKNOWN_FLOOR_CELLS
+        };
+        let length = (PLUNGE_CELLS.0 + pick % PLUNGE_CELLS.1) as i32;
+        Some(length.min(floor) as f32)
     } else if (draw % LEAP_RARITY) == 1 {
         Some(-((LEAP_CELLS.0 + pick % LEAP_CELLS.1) as f32))
     } else {
@@ -186,7 +206,7 @@ fn sparks(out: &mut Vec<Stroke>, sheet: &Sheet, age: f32, seed: u32, left: &mut 
         .max()
         .unwrap_or(0);
     let front = farthest as f32 * (age / SPREAD_SECONDS).min(1.0);
-    for cell in &sheet.cells {
+    for (cell, &depth) in sheet.cells.iter().zip(&sheet.depths) {
         if *left == 0 {
             return;
         }
@@ -194,7 +214,7 @@ fn sparks(out: &mut Vec<Stroke>, sheet: &Sheet, age: f32, seed: u32, left: &mut 
             continue;
         }
         let draw = hash32(seed, cell.x as u32, cell.y as u32);
-        let Some(height) = spark_height(draw) else {
+        let Some(height) = spark_height(draw, depth) else {
             continue;
         };
         *left -= 1;
@@ -252,7 +272,7 @@ mod tests {
     }
 
     fn charged(cells: &[IVec2], age: f32) -> LiveCharge {
-        let mut charge = LiveCharge::new(cells, Some((0.0, 0.0)));
+        let mut charge = LiveCharge::new(cells, Some((0.0, 0.0)), |_| 0);
         charge.age = age;
         charge
     }
@@ -297,7 +317,7 @@ mod tests {
         let spread = strokes(&charged(&cells, SPREAD_SECONDS), 1, true);
         assert_eq!(of(&spread, Part::Current).count(), cells.len() - 1);
         assert_eq!(reach(&spread), 61.0);
-        let mut middle = LiveCharge::new(&cells, None);
+        let mut middle = LiveCharge::new(&cells, None, |_| 0);
         middle.age = 0.05;
         let started = strokes(&middle, 1, true);
         assert!(of(&started, Part::Current).all(|stroke| (stroke.to.0 - 30.0).abs() < 8.0));
@@ -319,7 +339,7 @@ mod tests {
             for arc in of(&all, Part::Spark).collect::<Vec<_>>().chunks(2) {
                 let height = arc[1].to.1 - 30.0;
                 assert!(
-                    (-6.0..=-3.0).contains(&height) || (2.0..=4.0).contains(&height),
+                    (-6.0..=-3.0).contains(&height) || (3.0..=5.0).contains(&height),
                     "{height}"
                 );
             }
@@ -331,7 +351,7 @@ mod tests {
             .map(|stroke| stroke.to.1 - 30.0)
             .collect();
         assert!(heights.iter().any(|&height| height <= -3.0));
-        assert!(heights.iter().any(|&height| height >= 2.0));
+        assert!(heights.iter().any(|&height| height >= 3.0));
     }
 
     #[test]
@@ -344,6 +364,49 @@ mod tests {
         let alive = |age| strokes(&charged(&cells, age), 0, true)[0].alpha;
         assert_ne!(alive(0.1), alive(0.2));
         assert!(alive(LIVE_WATER_SECONDS - 0.05) < alive(1.0) / 3.0);
+    }
+
+    fn plunges(depth: i32) -> Vec<f32> {
+        let cells = pool(0, 60, 30);
+        (0..100)
+            .flat_map(|seed| {
+                let mut charge = LiveCharge::new(&cells, None, |_| depth);
+                charge.age = SPREAD_SECONDS;
+                strokes(&charge, seed, true)
+            })
+            .filter(|stroke| stroke.part == Part::Spark && stroke.to.1 > 30.0)
+            .map(|stroke| stroke.to.1 - 30.0)
+            .collect()
+    }
+
+    #[test]
+    fn the_plunging_sparks_stop_at_the_floor_of_the_pool() {
+        for (depth, shallowest, deepest) in [(0, 1.5, 5.0), (2, 1.0, 2.0), (6, 1.5, 6.0)] {
+            let lengths = plunges(depth);
+            assert!(
+                lengths.iter().all(|&y| y >= shallowest && y <= deepest),
+                "{depth}"
+            );
+            assert!(lengths.contains(&deepest), "{depth}");
+        }
+    }
+
+    #[test]
+    fn electrified_water_stands_out() {
+        let cells = pool(0, 60, 30);
+        let still = strokes(&charged(&cells, 0.1), 0, false);
+        assert!(of(&still, Part::Glow).all(|stroke| stroke.alpha == 0.35));
+        assert_eq!((GLOW_CELLS, WATER_HALO, WATER_CORE), (3.0, 2.2, 0.9));
+        let most = (0..100)
+            .map(|seed| {
+                of(
+                    &strokes(&charged(&cells, SPREAD_SECONDS), seed, true),
+                    Part::Spark,
+                )
+                .count()
+            })
+            .max();
+        assert!(most > Some(2 * 16) && most <= Some(2 * 24), "{most:?}");
     }
 
     #[test]

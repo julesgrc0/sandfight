@@ -4,7 +4,7 @@ use crate::effects::{Discharge, DischargeEnd};
 use crate::gfx::{color, draw_segment, faded};
 use crate::graphics::ParticleLevel;
 use crate::lightning::{arc_points, arc_seed, within_zone};
-use crate::live_water::{Part, strokes};
+use crate::live_water::{GLOW_CELLS, Part, WATER_CORE, WATER_HALO, strokes};
 use crate::particles::{DUST_COLORS, Grain, Particles};
 use crate::shot_fx::SMOKE_COLORS;
 use crate::theme::theme;
@@ -27,6 +27,7 @@ const DASH_THICKNESS: f32 = 0.6;
 const LASER_ALPHA: (f32, f32) = (0.25, 0.8);
 const REACH_ALPHA: (f32, f32) = (0.2, 0.6);
 const ELECTRIC_BLUE: char = 'v';
+const GLOW_WHITE: char = 'w';
 const RETICLE_HALF: (f32, f32) = (13.0, 7.0);
 const HUNT_RETICLE_HALF: f32 = 5.0;
 const RETICLE_ARM: f32 = 3.0;
@@ -41,7 +42,6 @@ const DISCHARGE_CORE: f32 = 1.1;
 const CHARGE_ARCS: f32 = 4.0;
 const CHARGE_RADIUS: (f32, f32) = (4.0, 9.0);
 const CHARGE_REACH: f32 = 0.85;
-const GLOW_CELLS: f32 = 2.0;
 const MISSILE_THICKNESS: f32 = 2.4;
 const MISSILE_LENGTH: f32 = 5.0;
 const MISSILE_LOB: f32 = 0.6;
@@ -840,7 +840,7 @@ fn draw_live_water<D: RaylibDraw, F: Fn(Point) -> Vector2>(
     canvas: &mut Canvas<D, F>,
     frame: &WorldFrame,
 ) {
-    let Some(blue) = palette_color(ELECTRIC_BLUE) else {
+    let Some(white) = palette_color(GLOW_WHITE) else {
         return;
     };
     let seed = arc_seed(frame.game.tick(), frame.animations);
@@ -848,10 +848,13 @@ fn draw_live_water<D: RaylibDraw, F: Fn(Point) -> Vector2>(
         for stroke in strokes(charge, seed, frame.animations) {
             match stroke.part {
                 Part::Glow => {
-                    let tint = color(faded(blue, stroke.alpha));
+                    let tint = color(faded(white, stroke.alpha));
                     canvas.line(stroke.from, stroke.to, GLOW_CELLS, tint);
                 }
-                Part::Current | Part::Spark => {
+                Part::Current => {
+                    canvas.arc(&[stroke.from, stroke.to], WATER_HALO, WATER_CORE);
+                }
+                Part::Spark => {
                     canvas.arc(&[stroke.from, stroke.to], ARC_HALO, ARC_CORE);
                 }
             }

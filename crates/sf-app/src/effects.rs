@@ -542,8 +542,13 @@ impl Effects {
         self.discharges.iter()
     }
 
-    pub fn charge_water(&mut self, cells: &[IVec2], tower: Option<(f32, f32)>) {
-        self.live_water.push(LiveCharge::new(cells, tower));
+    pub fn charge_water(
+        &mut self,
+        cells: &[IVec2],
+        tower: Option<(f32, f32)>,
+        depth: impl Fn(IVec2) -> i32,
+    ) {
+        self.live_water.push(LiveCharge::new(cells, tower, depth));
     }
 
     pub(crate) fn live_water(&self) -> impl Iterator<Item = &LiveCharge> {
@@ -1108,10 +1113,10 @@ mod tests {
     #[test]
     fn electrified_water_sparks_for_as_long_as_a_shock() {
         let mut effects = Effects::new();
-        effects.charge_water(&[IVec2 { x: 3, y: 4 }], None);
+        effects.charge_water(&[IVec2 { x: 3, y: 4 }], None, |_| 0);
         effects.advance(LIVE_WATER_SECONDS - 0.1);
         assert_eq!(effects.live_water().count(), 1);
-        effects.charge_water(&[IVec2 { x: 90, y: 4 }], Some((90.0, 0.0)));
+        effects.charge_water(&[IVec2 { x: 90, y: 4 }], Some((90.0, 0.0)), |_| 0);
         assert_eq!(effects.live_water().count(), 2);
         effects.advance(0.2);
         assert_eq!(effects.live_water().count(), 1);

@@ -29,6 +29,7 @@ const HIT_RING_RADIUS: i32 = 3;
 const DISCHARGE_SPARKS: u32 = 12;
 const WATER_SPARK_POINTS: usize = 6;
 const WATER_SPARKS: u32 = 3;
+const WATER_DEPTH_SEEN: i32 = 6;
 const FORT_DUST_REACH: i32 = FORT_WIDTH / 2;
 const HEAVY_BULLET_STRENGTH: f32 = 1.0;
 const LIGHT_BULLET_STRENGTH: f32 = 0.4;
@@ -52,6 +53,15 @@ fn building_anchor(game: &Game, events: &[GameEvent], id: u8) -> Option<(i32, i3
 
 fn cell_center(cell: IVec2) -> (f32, f32) {
     (cell.x as f32 + 0.5, cell.y as f32 + 0.5)
+}
+
+fn water_depth(world: &World, top: IVec2) -> i32 {
+    (0..WATER_DEPTH_SEEN)
+        .take_while(|&down| {
+            world.in_bounds(top.x, top.y + down)
+                && world.material(top.x, top.y + down) == Material::Water
+        })
+        .count() as i32
 }
 
 fn mostly_rock(world: &World, (x, y): (i32, i32), radius: i32) -> bool {
@@ -360,7 +370,11 @@ pub(in crate::app) fn apply_event(
                     sinks.effects.discharge(ball, zone, DischargeEnd::Water(at));
                 }
             }
-            sinks.effects.charge_water(&cells, tower.map(tesla_ball));
+            sinks
+                .effects
+                .charge_water(&cells, tower.map(tesla_ball), |cell| {
+                    water_depth(game.world(), cell)
+                });
             if graphics.animations {
                 let every = cells.len().div_ceil(WATER_SPARK_POINTS).max(1);
                 for cell in cells.iter().step_by(every) {
