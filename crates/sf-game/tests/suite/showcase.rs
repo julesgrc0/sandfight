@@ -96,3 +96,28 @@ fn names_round_trip() {
     );
     assert_eq!(Exhibit::from_name("nothing"), None);
 }
+
+#[test]
+fn the_teleporter_lands_next_to_its_target() {
+    for seed in SEEDS {
+        let exhibit = Exhibit::Weapon(WeaponKind::Teleporter);
+        let (mut game, mut showcase) = Showcase::open(exhibit, seed);
+        let mut gap = None;
+        for _ in 0..TICK_LIMIT {
+            let before = game.units().first().map(|unit| unit.center().x);
+            let input = showcase.input(&mut game);
+            game.step(&input);
+            let jumped = game
+                .drain_events()
+                .into_iter()
+                .any(|event| matches!(event, GameEvent::Teleported { .. }));
+            if jumped {
+                let target = game.units()[1].center().x;
+                let side = (before.unwrap() - target).signum();
+                gap = Some((game.units()[0].center().x - target) * side);
+                break;
+            }
+        }
+        assert_eq!(gap, Some(20), "seed {seed}");
+    }
+}

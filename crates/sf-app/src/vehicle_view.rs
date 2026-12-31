@@ -1,8 +1,9 @@
 use crate::battle_view::{
-    BattleView, Placement, WorldFrame, draw_exhaust, hp_label_rect, marker_points, outlined,
+    BattleView, Pending, Placement, Tag, WorldFrame, draw_exhaust, hp_label_rect, marker_zone,
     team_of,
 };
 use crate::draw_stats;
+use crate::effects::Struck;
 use crate::idle;
 use crate::interp::pixel_offset;
 use crate::parachute::{sway, sway_ticks};
@@ -19,7 +20,7 @@ use sf_game::{
 };
 use sf_sim::World;
 
-pub const LEAN_MAX_DEGREES: f32 = 25.0;
+pub const LEAN_MAX_DEGREES: f32 = 42.0;
 pub const HELICOPTER_LEAN_DEGREES: f32 = 12.0;
 pub const SMOKE_BELOW_HP: i32 = 40;
 const HELICOPTER_LEAN_SPEED: f32 = 1.8;
@@ -471,7 +472,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         ui: &UiResources,
         frame: &WorldFrame,
-        labels: &mut Vec<crate::layout::Rect>,
+        pending: &mut Vec<Pending>,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let game = frame.game;
@@ -511,6 +512,7 @@ impl BattleView {
                 rest,
                 frame.effects.recoil_of(vehicle.id),
             );
+            rig.pivot.y += frame.effects.staging().sinking(vehicle.id) * zoom;
             let origin = (level.0, level.1 + (rest.sink * zoom).round() as i32);
             let idling = idle_engine(vehicle);
             let boring = vehicle.boring();
@@ -583,34 +585,46 @@ impl BattleView {
                 });
             let text = vehicle.hp.to_string();
             let size = (ui.text_width(&text, scale), ui.text_size(scale));
-            let label = hp_label_rect(origin, width, Some(roof), size, gap);
-            labels.push(outlined(label, scale));
-            self.draw_tag(d, ui, &text, (label.x, label.y), tint, scale);
-            let mut crown = label.y;
+            let wanted = hp_label_rect(origin, width, Some(roof), size, gap);
             let marked = vehicle.driver.is_some()
                 && vehicle.driver == game.active_unit()
                 && matches!(game.phase(), Phase::TurnIntro | Phase::Action);
-            if marked {
-                let center = origin.0 + width / 2;
-                let [tip, right, left] = marker_points(center, label.y - gap, zoom, frame.seconds);
-                crown = right.1;
-                d.draw_triangle(
-                    Vector2::new(tip.0 as f32, tip.1 as f32),
-                    Vector2::new(right.0 as f32, right.1 as f32),
-                    Vector2::new(left.0 as f32, left.1 as f32),
-                    crate::gfx::color(tint),
-                );
-            }
-            if let Some((countdown, urgent)) = fuse_label(vehicle.clock).filter(|_| diver) {
-                let color = if urgent {
-                    crate::theme::theme().danger
-                } else {
-                    crate::theme::theme().text
-                };
-                let size = (ui.text_width(&countdown, scale), ui.text_size(scale));
-                let at = (origin.0 + (width - size.0) / 2, crown - size.1 - gap);
-                self.draw_tag(d, ui, &countdown, at, color, scale);
-            }
+            let marker = marked.then_some(origin.0 + width / 2);
+            let crown = marker.map_or(wanted.y, |center| {
+                marker_zone(center, wanted.y - gap, zoom).y
+            });
+            let above = fuse_label(vehicle.clock)
+                .filter(|_| diver)
+                .map(|(countdown, urgent)| {
+                    let tint = if urgent {
+                        crate::theme::theme().danger
+                    } else {
+                        crate::theme::theme().text
+                    };
+                    let size = (ui.text_width(&countdown, scale), ui.text_size(scale));
+                    let rect = crate::layout::Rect {
+                        x: origin.0 + (width - size.0) / 2,
+                        y: crown - size.1 - gap.max(2 * scale),
+                        w: size.0,
+                        h: size.1,
+                    };
+                    Tag {
+                        text: countdown.to_string(),
+                        rect,
+                        tint,
+                    }
+                });
+            pending.push(Pending {
+                target: Struck::Vehicle(vehicle.id),
+                number: Tag {
+                    text,
+                    rect: wanted,
+                    tint,
+                },
+                above,
+                marker,
+                stock: None,
+            });
             if diver && vehicle.motion == VehicleMotion::Flying {
                 let under = origin.1 + (rect.height() as f32 * zoom).round() as i32 + gap;
                 draw_missile_pips(d, vehicle.rounds, (origin.0 + width / 2, under), zoom);

@@ -1,6 +1,7 @@
 use crate::arsenal::{
     UnfoldingGirder, fist_reach, fist_targets, girder_lean, girder_of, girder_rock_cells,
-    range_end, rifle_ray_among, teleport_rect, unfolding_cells, wall_of, xray_end, xray_targets,
+    range_end, rifle_ray_among, teleport_rect, unfolding_cells, wall_built, wall_of, xray_end,
+    xray_targets,
 };
 use crate::building::Building;
 use crate::building::Kit;
@@ -786,9 +787,7 @@ impl Game {
         for cell in cells {
             self.world.place(cell.x, cell.y, Material::Rock);
         }
-        self.events.push(GameEvent::WallBuilt {
-            cells: cells.len() as u32,
-        });
+        self.events.push(wall_built(cells));
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -827,9 +826,8 @@ impl Game {
             self.world.place(cell.x, cell.y, Material::Rock);
         }
         if remaining == 0 {
-            self.events.push(GameEvent::WallBuilt {
-                cells: girder_rock_cells(&self.world, lean, center),
-            });
+            let cells = girder_rock_cells(&self.world, lean, center);
+            self.events.push(wall_built(&cells));
         }
     }
 

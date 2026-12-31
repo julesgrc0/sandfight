@@ -251,6 +251,7 @@ struct MapPicture {
 
 pub struct App {
     tutorial_scroll: PageScroll,
+    tutorial_notice_row: i32,
     tutorial_target: Option<Entry>,
     tutorial_focus: usize,
     lesson: Option<Box<lesson::LessonRun>>,
@@ -391,6 +392,7 @@ impl App {
         );
         let app = Self {
             tutorial_scroll: PageScroll::default(),
+            tutorial_notice_row: 0,
             tutorial_target: None,
             tutorial_focus: 0,
             lesson: None,

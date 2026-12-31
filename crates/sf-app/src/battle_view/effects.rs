@@ -222,7 +222,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         ui: &UiResources,
         frame: &WorldFrame,
-        overheads: &[Overhead],
+        (overheads, labels): (&[Overhead], &[ViewRect]),
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let game = frame.game;
@@ -248,7 +248,7 @@ impl BattleView {
             let (x, y) = bubble_origin(
                 (corner.0 + over.ahead.0, corner.1 + over.ahead.1),
                 size,
-                &over.hp_label,
+                labels,
                 gap,
             );
             self.draw_bubble(

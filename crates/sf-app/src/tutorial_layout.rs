@@ -498,6 +498,14 @@ impl TutorialLayout {
         block.map_or(0, |block| block.heading.y)
     }
 
+    pub fn marked_section(&self, offset: i32, limit: i32, pinned: Option<usize>) -> Section {
+        let pressed = pinned.and_then(|tab| Section::all().nth(tab));
+        let ended = (limit > 0 && offset >= limit)
+            .then(|| Section::all().last())
+            .flatten();
+        pressed.or(ended).unwrap_or_else(|| self.section_at(offset))
+    }
+
     pub fn section_at(&self, offset: i32) -> Section {
         let reached = offset + HEADING * self.scale;
         let above = self
@@ -509,6 +517,20 @@ impl TutorialLayout {
             .map_or(Section::Weapons(WeaponCategory::Shots), |block| {
                 block.section
             })
+    }
+}
+
+pub fn notice_frame(window: &Rect, pressed_row: i32, height: i32, margin: i32) -> Rect {
+    let low = pressed_row > window.y + window.h / 2;
+    Rect {
+        x: window.x + margin,
+        y: if low {
+            window.y + margin
+        } else {
+            window.y + window.h - height - margin
+        },
+        w: window.w - 2 * margin,
+        h: height,
     }
 }
 
@@ -722,6 +744,20 @@ mod tests {
                 page.view.h
             );
         }
+    }
+
+    #[test]
+    fn the_notice_stays_away_from_the_pressed_row() {
+        let window = Rect {
+            x: 10,
+            y: 100,
+            w: 400,
+            h: 300,
+        };
+        assert_eq!(notice_frame(&window, 380, 40, 4).y, 104);
+        assert_eq!(notice_frame(&window, 120, 40, 4).y, 356);
+        assert_eq!(notice_frame(&window, 250, 40, 4).y, 356);
+        assert_eq!(notice_frame(&window, 251, 40, 4).y, 104);
     }
 
     #[test]

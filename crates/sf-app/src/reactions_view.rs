@@ -84,18 +84,17 @@ fn overlaps(a: &Rect, b: &Rect) -> bool {
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
-pub fn bubble_origin(wanted: (i32, i32), size: i32, hp_label: &Rect, gap: i32) -> (i32, i32) {
-    let bubble = Rect {
+pub fn bubble_origin(wanted: (i32, i32), size: i32, labels: &[Rect], gap: i32) -> (i32, i32) {
+    let mut bubble = Rect {
         x: wanted.0,
         y: wanted.1,
         w: size,
         h: size,
     };
-    if overlaps(&bubble, hp_label) {
-        (wanted.0, hp_label.y - size - gap)
-    } else {
-        wanted
+    while let Some(label) = labels.iter().find(|label| overlaps(&bubble, label)) {
+        bubble.y = label.y - size - gap;
     }
+    (bubble.x, bubble.y)
 }
 
 #[cfg(test)]
@@ -113,7 +112,7 @@ mod tests {
 
     #[test]
     fn bubble_sits_above_the_hp_label() {
-        let moved = bubble_origin((110, 96), 18, &label(), 2);
+        let moved = bubble_origin((110, 96), 18, &[label()], 2);
         assert_eq!(moved, (110, 100 - 18 - 2));
         let bubble = Rect {
             x: moved.0,
@@ -122,7 +121,14 @@ mod tests {
             h: 18,
         };
         assert!(!overlaps(&bubble, &label()));
-        assert_eq!(bubble_origin((130, 90), 18, &label(), 2), (130, 90));
+        assert_eq!(bubble_origin((130, 90), 18, &[label()], 2), (130, 90));
+    }
+
+    #[test]
+    fn a_bubble_climbs_over_every_label_in_its_way() {
+        let above = Rect { y: 86, ..label() };
+        let moved = bubble_origin((110, 96), 18, &[label(), above], 2);
+        assert_eq!(moved, (110, 86 - 18 - 2));
     }
 
     #[test]
@@ -134,7 +140,7 @@ mod tests {
                 w: 20 * height / 8,
                 h: height,
             };
-            let moved = bubble_origin((110, 100 + height - 6), 18, &tall, 2);
+            let moved = bubble_origin((110, 100 + height - 6), 18, &[tall], 2);
             let bubble = Rect {
                 x: moved.0,
                 y: moved.1,

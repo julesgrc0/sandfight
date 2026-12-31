@@ -58,8 +58,8 @@ use sf_core::IVec2;
 use sf_game::{
     BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
     FlyoverKind, GIRDER_RANGE, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
-    Season, UNIT_HEIGHT, Unit, Vehicle, WalkerKind, WallPreview, WeaponCategory, WeaponKind,
-    cargo_bay_row, cargo_top, rope_center,
+    Season, UNIT_HEIGHT, UNIT_WIDTH, Unit, Vehicle, WalkerKind, WallPreview, WeaponCategory,
+    WeaponKind, cargo_bay_row, cargo_top, rope_center,
 };
 use sf_profile::Name;
 use sf_sim::{Material, RenderPalette};
@@ -71,9 +71,11 @@ mod hud;
 mod idle_marks;
 mod labels;
 mod rope;
+mod staging;
 mod units;
 mod weapon_menu;
 
+use crate::effects::Struck;
 pub(crate) use effects::draw_range_ring;
 pub use effects::{BubbleFace, fog_shift, marker_points};
 use effects::{draw_wall_preview, fog_image};
@@ -87,6 +89,8 @@ pub use hud::{ChatMenuView, HudFrame};
 pub(crate) use idle_marks::draw_exhaust;
 use idle_marks::{draw_blink, draw_glint, draw_sweat};
 use labels::{OutlineStyle, draw_outlined, hp_label_style};
+pub(crate) use labels::{Pending, Tag, marker_zone, place_text};
+use labels::{floater_top, stack_labels};
 pub(crate) use labels::{hp_label_rect, outlined, world_text_scale};
 pub use rope::{
     clear_of_terrain, drawn_rope_length, rope_points, rope_reach, rope_thickness, thrown_rope,
@@ -190,8 +194,21 @@ pub struct BattleView {
     scratch: RefCell<Scratch>,
 }
 
+pub(crate) type Anchors = Vec<(Struck, ViewRect, i32)>;
+
+struct UnitTag {
+    unit: u8,
+    ahead: (i32, i32),
+    hp_label: ViewRect,
+    text: i32,
+    tint: Rgba,
+    marker: Option<i32>,
+}
+
 #[derive(Default)]
 struct Scratch {
+    anchors: Anchors,
+    pending: Vec<Pending>,
     rows: Vec<(i32, crate::liquids::Liquid)>,
     veil: Vec<(i32, Color)>,
     labels: Vec<ViewRect>,
@@ -378,14 +395,19 @@ impl BattleView {
         draw_stats::section(Category::Units);
         let bay_row = cargo_bay_row(game.world().height());
         self.draw_crates(d, frame, &to_screen);
-        self.draw_vehicles(d, ui, frame, &mut scratch.labels, &to_screen);
+        scratch.labels.clear();
+        scratch.anchors.clear();
+        self.draw_vehicles(d, ui, frame, &mut scratch.pending, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         self.draw_warps(d, frame.effects, zoom, &to_screen);
+        self.draw_departures(d, frame, &to_screen);
+        self.draw_leaps(d, frame, &to_screen);
+        self.draw_casts(d, frame.effects.staging(), zoom, &to_screen);
         scratch.overheads.clear();
-        scratch.labels.clear();
+        let mut tags: Vec<UnitTag> = Vec::new();
         self.draw_foundations(d, frame, &to_screen);
-        self.draw_buildings(d, ui, frame, &mut scratch.labels, &to_screen);
+        self.draw_buildings(d, ui, frame, &mut scratch.pending, &to_screen);
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
             if !unit.exposed() {
@@ -597,31 +619,51 @@ impl BattleView {
                     (label_width, ui.text_size(label_scale)),
                     gap,
                 );
-                let position = (hp_label.x, hp_label.y);
-                let style = hp_label_style(self.team_color(unit.player), label_scale);
-                scratch.labels.push(outlined(hp_label, style.gap));
-                draw_outlined(d, ui, label, position, style);
-                scratch.overheads.push(Overhead {
+                tags.push(UnitTag {
                     unit: unit.id,
                     ahead,
                     hp_label,
+                    text: unit.hp,
+                    tint: self.team_color(unit.player),
+                    marker: marked.then(|| origin.0 + (width as f32 * zoom / 2.0).round() as i32),
                 });
-                if marked {
-                    let label_top = position.1 - gap;
-                    let center_x = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
-                    let [tip, right, left] =
-                        marker_points(center_x, label_top, zoom, frame.seconds);
-                    d.draw_triangle(
-                        Vector2::new(tip.0 as f32, tip.1 as f32),
-                        Vector2::new(right.0 as f32, right.1 as f32),
-                        Vector2::new(left.0 as f32, left.1 as f32),
-                        color(self.team_color(unit.player)),
-                    );
-                }
             }
         }
         drop(units_draw);
-        self.draw_walkers(d, ui, frame, &mut scratch.rows, &to_screen);
+        let outline_gap = hp_label_style(theme().text, label_scale).gap;
+        let mut boxes: Vec<(u8, ViewRect, Option<ViewRect>)> = tags
+            .iter()
+            .map(|tag| {
+                let zone = tag
+                    .marker
+                    .map(|center| marker_zone(center, tag.hp_label.y - gap, zoom));
+                (tag.unit, outlined(tag.hp_label, outline_gap), zone)
+            })
+            .collect();
+        stack_labels(&mut boxes, game.active_unit(), &mut scratch.labels);
+        for (tag, &(_, stacked, _)) in tags.iter().zip(&boxes) {
+            let lift = outlined(tag.hp_label, outline_gap).y - stacked.y;
+            let hp_label = tag.hp_label.shifted(0, -lift);
+            let position = (hp_label.x, hp_label.y);
+            let label = StackText::<12>::of(format_args!("{}", tag.text));
+            let style = hp_label_style(tag.tint, label_scale);
+            draw_outlined(d, ui, label.as_str(), position, style);
+            scratch.overheads.push(Overhead {
+                unit: tag.unit,
+                ahead: tag.ahead,
+            });
+            scratch
+                .anchors
+                .push((Struck::Unit(tag.unit), hp_label, lift));
+            if let Some(center_x) = tag.marker {
+                let at = (center_x, position.1 - gap);
+                self.draw_marker(d, at, (zoom, frame.seconds), tag.tint);
+            }
+        }
+        let walker_tags = (&mut scratch.rows, &mut scratch.labels);
+        self.draw_walkers(d, ui, frame, walker_tags, &to_screen);
+        let tags_into = (&mut scratch.labels, &mut scratch.anchors);
+        self.draw_pending(d, ui, frame, &mut scratch.pending, tags_into);
         self.draw_shields(d, frame, &to_screen);
         for projectile in game.projectiles() {
             let id = projectile_sprite(projectile.weapon, projectile.load);
@@ -663,12 +705,22 @@ impl BattleView {
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);
         }
-        self.draw_bubbles(d, ui, frame, &scratch.overheads, &to_screen);
+        self.draw_waves(d, frame.effects.staging(), zoom, &to_screen);
+        let above = (scratch.overheads.as_slice(), scratch.labels.as_slice());
+        self.draw_bubbles(d, ui, frame, above, &to_screen);
         for floater in frame.effects.floaters() {
             let (x, y) = to_screen((floater.x, floater.y.round() as i32));
             let scale = label_scale + i32::from(floater.large);
             let size = ui.text_width(floater.text, scale);
-            let at = (x - size / 2, y - ui.text_size(scale));
+            let label = floater.struck.and_then(|struck| {
+                scratch
+                    .anchors
+                    .iter()
+                    .find(|(target, ..)| *target == struck)
+                    .map(|&(_, label, lift)| (label, lift))
+            });
+            let height = ui.text_size(scale);
+            let at = (x - size / 2, floater_top(y - height, height, label));
             let tint = match floater.tone {
                 Tone::Gain => theme().accent,
                 Tone::Damage => theme().danger,

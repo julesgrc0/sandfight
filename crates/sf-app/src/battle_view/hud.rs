@@ -1,11 +1,10 @@
 use super::*;
-use crate::hud::{clip_label, weapon_card_icon, weapon_card_text};
+use crate::hud::{clip_label, weapon_card_icon, weapon_card_line, weapon_card_text};
 use sf_lang::tr;
 
 pub(super) struct Overhead {
     pub(super) unit: u8,
     pub(super) ahead: (i32, i32),
-    pub(super) hp_label: ViewRect,
 }
 
 pub struct HudFrame<'a> {
@@ -222,6 +221,7 @@ impl BattleView {
         }
         self.draw_card(d, weapon, &card, None, 1.0);
         let text_x = weapon_card_text(band, scale).x;
+        let line = |index| weapon_card_line(band, scale, index, ui.text_size(scale));
         ui.draw_text(
             d,
             tr(weapon.spec().name_fr),
@@ -230,27 +230,15 @@ impl BattleView {
             colors.text,
         );
         let ammo = ammo_label(game.ammo(unit, weapon));
-        ui.draw_text(
-            d,
-            ammo.as_str(),
-            (text_x, card.y + ui.text_size(scale)),
-            scale,
-            colors.text_dim,
-        );
+        ui.draw_text(d, ammo.as_str(), (text_x, line(1)), scale, colors.text_dim);
         if let Some(clip) = clip_label(weapon, game.shots_left()) {
-            ui.draw_text(
-                d,
-                clip.as_str(),
-                (text_x, card.y + 2 * ui.text_size(scale)),
-                scale,
-                colors.accent,
-            );
+            ui.draw_text(d, clip.as_str(), (text_x, line(2)), scale, colors.accent);
         }
         if asks_for_target(game) {
             ui.draw_text(
                 d,
                 tr("Choisir une cible"),
-                (text_x, card.y + 2 * ui.text_size(scale)),
+                (text_x, line(2)),
                 scale,
                 colors.accent,
             );
@@ -258,13 +246,7 @@ impl BattleView {
         if game.charging() && weapon.spec().aiming.charges() {
             let percent = power_label(power_percent(game.power()));
             let tint = gauge_tint(power_fraction(game.power()));
-            ui.draw_text(
-                d,
-                percent.as_str(),
-                (text_x, card.y + 2 * ui.text_size(scale)),
-                scale,
-                tint,
-            );
+            ui.draw_text(d, percent.as_str(), (text_x, line(2)), scale, tint);
         }
     }
 }

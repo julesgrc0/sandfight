@@ -1,3 +1,4 @@
+use super::engine_fx::smoulder;
 use super::*;
 use crate::building_fx::{emit_idle, smoke_missiles};
 use crate::quick_chat::FeedLine;
@@ -81,6 +82,7 @@ impl App {
             smoke_missiles(game, elapsed, &mut run.particles, graphics.particles);
             emit_idle(game, elapsed, &mut run.particles, graphics.particles);
         }
+        smoulder(&mut run.effects, &mut run.particles, graphics.particles);
         run.particles.advance(world_dt);
         run.ripples.advance(world_dt);
         let ripple_mode = RippleMode {
