@@ -22,6 +22,7 @@ use sf_sim::World;
 
 pub const LEAN_MAX_DEGREES: f32 = 42.0;
 pub const HELICOPTER_LEAN_DEGREES: f32 = 12.0;
+pub const HELICOPTER_FLIGHT_LEAN_DEGREES: f32 = 16.0;
 pub const SMOKE_BELOW_HP: i32 = 40;
 const HELICOPTER_LEAN_SPEED: f32 = 1.8;
 const ROTOR_TICKS: u64 = 3;
@@ -170,6 +171,7 @@ fn placed_rig(
         zoom,
         lean: rest.lean,
         mirrored,
+        squash: 1.0,
     }
 }
 
@@ -224,11 +226,12 @@ struct Rig {
     zoom: f32,
     lean: f32,
     mirrored: bool,
+    squash: f32,
 }
 
 impl Rig {
     fn point(&self, (x, y): (f32, f32)) -> Vector2 {
-        let x = if self.mirrored { -x } else { x };
+        let x = if self.mirrored { -x } else { x } * self.squash;
         let (sin, cos) = self.lean.to_radians().sin_cos();
         Vector2::new(
             self.pivot.x + (x * cos - y * sin) * self.zoom,
@@ -251,13 +254,14 @@ impl Rig {
     fn part(&self, d: &mut impl RaylibDraw, sprite: &Sprite, (left, top): (f32, f32), rows: i32) {
         let width = sprite.width() as f32;
         let left = if self.mirrored { -left - width } else { left };
+        let across = self.zoom * self.squash;
         let dest = Rectangle::new(
             self.pivot.x,
             self.pivot.y,
-            width * self.zoom,
+            width * across,
             rows as f32 * self.zoom,
         );
-        let origin = Vector2::new(-left * self.zoom, -top * self.zoom);
+        let origin = Vector2::new(-left * across, -top * self.zoom);
         sprite.draw_about(
             d,
             rows,
@@ -272,9 +276,10 @@ impl Rig {
         let at = self.point(mount);
         let (width, height) = (sprite.width() as f32, sprite.height() as f32);
         let half = height * self.zoom / 2.0;
-        let dest = Rectangle::new(at.x, at.y, width * self.zoom, height * self.zoom);
+        let across = self.zoom * self.squash;
+        let dest = Rectangle::new(at.x, at.y, width * across, height * self.zoom);
         let (origin, turn) = if self.mirrored {
-            (Vector2::new(width * self.zoom, half), aim)
+            (Vector2::new(width * across, half), aim)
         } else {
             (Vector2::new(0.0, half), -aim)
         };
@@ -299,6 +304,7 @@ struct Pose {
     tracks: usize,
     active: bool,
     tick: u64,
+    spin: u64,
     rider: Option<u8>,
     blink: usize,
     rotor_ticks: u64,
@@ -339,6 +345,7 @@ fn rig_of(kind: VehicleKind, origin: (i32, i32), zoom: f32) -> Rig {
         zoom,
         lean: 0.0,
         mirrored: false,
+        squash: 1.0,
     }
 }
 
@@ -373,6 +380,7 @@ impl BattleView {
             tracks: 0,
             active: false,
             tick: 0,
+            spin: 0,
             rider: None,
             blink: 0,
             rotor_ticks: ROTOR_TICKS,
@@ -412,7 +420,7 @@ impl BattleView {
             }
             VehicleKind::Helicopter => {
                 let spin = if pose.active {
-                    (pose.tick / pose.rotor_ticks) as usize
+                    (pose.spin / pose.rotor_ticks) as usize
                 } else {
                     0
                 };
@@ -485,6 +493,11 @@ impl BattleView {
             let lead = frame.blend.map_or((0.0, 0.0), |blend| {
                 blend.motion.vehicle_lead(vehicle, blend.alpha)
             });
+            let smoothed = frame
+                .effects
+                .sway_of(vehicle.id)
+                .is_some_and(|sway| sway.lift != 0.0);
+            let lead = (lead.0, if smoothed { 0.0 } else { lead.1 });
             let ahead = pixel_offset(lead, zoom);
             let base = to_screen((rect.min_x, rect.min_y));
             let level = (base.0 + ahead.0, base.1 + ahead.1);
@@ -514,6 +527,11 @@ impl BattleView {
             );
             rig.pivot.y += frame.effects.staging().sinking(vehicle.id) * zoom;
             let origin = (level.0, level.1 + (rest.sink * zoom).round() as i32);
+            let weight = frame.effects.sway_of(vehicle.id);
+            if let Some(weight) = weight {
+                rig.mirrored = weight.facing == Facing::Left;
+                rig.squash = weight.squash;
+            }
             let idling = idle_engine(vehicle);
             let boring = vehicle.boring();
             let running =
@@ -524,6 +542,7 @@ impl BattleView {
             if boring {
                 rig.pivot.x += bore_shake(tick, frame.animations) * zoom;
             }
+            let spin = weight.map_or(tick as f32, |weight| weight.spin) as u64;
             let pose = Pose {
                 team: vehicle_team(vehicle, game.units(), self.teams()),
                 aim_degrees: frame
@@ -532,7 +551,7 @@ impl BattleView {
                     .filter(|_| vehicle.kind == VehicleKind::Borer)
                     .unwrap_or(vehicle.aim_tenths as f32 / 10.0),
                 tracks: if thrust {
-                    (tick / PROPELLER_TICKS % 4) as usize
+                    (spin / PROPELLER_TICKS % 4) as usize
                 } else if diver {
                     0
                 } else {
@@ -540,6 +559,7 @@ impl BattleView {
                 },
                 active: spinning(vehicle) && (!idling || frame.animations),
                 tick,
+                spin,
                 rider: vehicle.driver,
                 blink: blink_frame(vehicle, tick),
                 rotor_ticks: if idling {

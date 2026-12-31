@@ -4,6 +4,7 @@ use crate::head_turn::HeadTurns;
 use crate::live_water::{LIVE_WATER_SECONDS, LiveCharge};
 use crate::staging::Staging;
 use crate::vehicle_rest::{Rest, VehicleRests};
+use crate::vehicle_sway::{Sway, VehicleSways};
 use crate::vehicle_view::resting_target;
 use sf_core::IVec2;
 use sf_game::{Game, UNIT_HEIGHT, UNIT_WIDTH};
@@ -364,6 +365,7 @@ pub struct Effects {
     discharges: Vec<Discharge>,
     live_water: Vec<LiveCharge>,
     rests: VehicleRests,
+    sways: VehicleSways,
     staging: Staging,
     heads: HeadTurns,
 }
@@ -393,6 +395,7 @@ impl Effects {
             discharges: Vec::new(),
             live_water: Vec::new(),
             rests: VehicleRests::default(),
+            sways: VehicleSways::default(),
             staging: Staging::default(),
             heads: HeadTurns::default(),
         }
@@ -561,6 +564,7 @@ impl Effects {
             .iter()
             .map(|vehicle| (vehicle.id, resting_target(game.world(), vehicle)));
         self.rests.settle(targets, dt, smooth);
+        self.sways.settle(game.vehicles(), game.tick(), dt, smooth);
         let angles = game.vehicles().iter().map(|vehicle| {
             let angle = if vehicle.boring() {
                 vehicle.aim_tenths as f32 / 10.0
@@ -577,7 +581,18 @@ impl Effects {
     }
 
     pub fn rest_of(&self, vehicle: u8) -> Option<Rest> {
-        self.rests.of(vehicle)
+        let rest = self.rests.of(vehicle)?;
+        let Some(sway) = self.sway_of(vehicle) else {
+            return Some(rest);
+        };
+        Some(Rest {
+            lean: sway.flight_lean.unwrap_or(rest.lean + sway.pitch),
+            sink: rest.sink + sway.lift,
+        })
+    }
+
+    pub fn sway_of(&self, vehicle: u8) -> Option<Sway> {
+        self.sways.of(vehicle)
     }
 
     pub fn recoil_of(&self, vehicle: u8) -> f32 {

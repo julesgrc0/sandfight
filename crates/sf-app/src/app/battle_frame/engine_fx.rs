@@ -7,6 +7,7 @@ use crate::ripples::{RippleMode, Ripples};
 use crate::shot_fx::{SMOKE_COLORS, scaled};
 use crate::staging::Cue;
 use sf_assets::Rgba;
+use sf_game::tuning::TANK_SPEED;
 use sf_game::{Flyover, FlyoverKind, Game, JET_HEIGHT, Vehicle, VehicleKind, VehicleMotion};
 use sf_sim::{Material, World};
 
@@ -22,6 +23,7 @@ const JET_WIDTH: f32 = 32.0;
 const JET_TIPS: [(f32, f32); 2] = [(7.0, 0.5), (9.0, JET_HEIGHT as f32 - 1.5)];
 const JET_NOZZLE: (f32, f32) = (1.0, 7.0);
 const BAY_GRAINS: usize = 4;
+const DUST_PACE: f32 = 0.15;
 
 pub(super) fn after_tick(
     game: &Game,
@@ -146,7 +148,8 @@ fn roll(
     travel: f32,
     level: ParticleLevel,
 ) {
-    if travel == 0.0 {
+    let pace = (travel.abs() / TANK_SPEED.to_f32()).min(1.0);
+    if pace < DUST_PACE {
         return;
     }
     let rect = vehicle.rect();
@@ -162,14 +165,14 @@ fn roll(
     );
     let tints = ground_tints(world, (column, ground));
     let spat = Fling {
-        across: (side * 10.0, side * 28.0),
+        across: (side * 10.0 * pace, side * 28.0 * pace),
         ..PUFF
     };
     let at = (column as f32 + 0.5, rect.max_y as f32 + 0.5);
     fling(
         particles,
         at,
-        if loose { 2 } else { 1 },
+        if loose && pace > 0.5 { 2 } else { 1 },
         &tints,
         spat,
         level,
