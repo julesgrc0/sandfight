@@ -212,13 +212,11 @@ pub fn mission_framing(
         let label = ((text.measure)(tr(WIND_LABEL)), text.line);
         wind_box(&base, &panel.frame, label)
     });
-    let head = wind.map_or(panel.frame, |wind| Rect {
-        h: panel
-            .frame
-            .h
-            .max(wind.frame.y + wind.frame.h - panel.frame.y),
+    let lowest = wind.map_or(panel.frame, |wind| wind.frame);
+    let head = Rect {
+        h: panel.frame.h.max(lowest.y + lowest.h - panel.frame.y),
         ..panel.frame
-    });
+    };
     let bubble = (hinting.open && !hinting.text.is_empty())
         .then(|| hint_bubble(&base.area, &head, hinting.text, text));
     let covered = bubble.as_ref().map_or(head, |bubble| bubble.frame);
@@ -335,6 +333,27 @@ fn aimed_targets(course: &Course) -> Vec<&Unit> {
         .collect()
 }
 
+fn marked_things(course: &Course) -> Vec<(IRect, i32)> {
+    let game = course.game();
+    let things = game
+        .buildings()
+        .iter()
+        .map(|building| (building.rect(), building.hp))
+        .chain(
+            game.vehicles()
+                .iter()
+                .map(|vehicle| (vehicle.rect(), vehicle.hp)),
+        );
+    let marks = course.marks();
+    things
+        .filter(|(area, _)| {
+            marks
+                .iter()
+                .any(|mark| mark.kind == MarkKind::Work && mark.area == *area)
+        })
+        .collect()
+}
+
 struct PadScene<'a> {
     stamp: Stamp,
     core: Option<(IRect, Rect)>,
@@ -360,7 +379,7 @@ fn clear_of_pad(
         .map(|(_, rect)| rect)
         .chain(scene.covered)
         .collect();
-    let numbers = scene.safe.world_scale;
+    let numbers = scene.safe.scale;
     let measure = |line: &str| (text.measure)(line) / text.scale * numbers;
     let written = TextMetrics {
         scale: numbers,
@@ -375,6 +394,7 @@ fn clear_of_pad(
         obstacles,
         pupil: course.pupil(),
         targets: aimed_targets(course),
+        marked: marked_things(course),
         scale: scene.safe.scale,
         core: scene.core,
         text: &written,

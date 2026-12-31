@@ -163,6 +163,7 @@ impl TrialStage {
             battle,
             ui,
             frame: WorldFrame {
+                label_scale: crate::battle_view::world_text_scale(scale),
                 game: trial.game(),
                 camera: &self.camera,
                 viewport: view,

@@ -704,7 +704,7 @@ fn every_lesson_text_fits_its_panel_and_its_bar() {
                                 .collect()
                         };
                         let panel = &found.panel;
-                        let lines = (panel.objective.h / line).clamp(1, 2) as usize;
+                        let lines = (panel.objective.h / line).clamp(1, 3) as usize;
                         for (title, objective) in texts {
                             if let Some(rect) = panel.title {
                                 audit.check_lines(&what, title, rect.w, 1);
@@ -792,7 +792,7 @@ fn the_draft_hint_fits_its_bubble_on_every_screen() {
                 {
                     audit.fail(format!("{what}: {:?}", spoken.lines));
                 }
-                let rows = |panel: &MissionPanel| (panel.objective.h / line).clamp(1, 2) as usize;
+                let rows = |panel: &MissionPanel| (panel.objective.h / line).clamp(1, 3) as usize;
                 for step in mission.steps {
                     let text = tr(step.text);
                     if audit.fits(text, plain.objective.w, rows(&plain)) {
@@ -852,7 +852,7 @@ fn the_bulb_never_shortens_a_lesson_text() {
                 if !within(&bubble.frame, &safe.area) || bubble.lines.join(" ") != DRAFT_HINT {
                     audit.fail(format!("{what}: {:?}", bubble.lines));
                 }
-                let rows = |panel: &MissionPanel| (panel.objective.h / line).clamp(1, 2) as usize;
+                let rows = |panel: &MissionPanel| (panel.objective.h / line).clamp(1, 3) as usize;
                 for task in lesson.tasks {
                     let text = tr(task.text);
                     if audit.fits(text, plain.objective.w, rows(&plain)) {
@@ -1003,12 +1003,12 @@ fn every_mission_text_fits_its_panel() {
                     let rows = (title.h / line).max(1) as usize;
                     audit.check_lines(&what, tr(mission.title), title.w, rows);
                 }
-                let lines = (panel.objective.h / line).clamp(1, 2) as usize;
+                let lines = (panel.objective.h / line).clamp(1, 3) as usize;
                 for step in mission.steps {
                     audit.check_lines(&what, tr(step.text), panel.objective.w, lines);
                 }
                 if let Some(progress) = panel.progress {
-                    let counter = counter_text(3, 3, progress.w, scale);
+                    let counter = counter_text(3, 3);
                     audit.check_lines(&what, &counter, progress.w, 1);
                 }
             }

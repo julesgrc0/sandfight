@@ -647,6 +647,7 @@ impl App {
                     marks: &image.marks,
                     labels: &[],
                     arrows: &[],
+                    spots: &[],
                     camera: &lesson.camera,
                     screen: (stage.w, stage.h),
                     origin: (stage.x, stage.y),

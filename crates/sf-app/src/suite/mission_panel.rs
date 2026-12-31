@@ -7,6 +7,7 @@ use crate::stage_camera::{chosen_room, core_of};
 use crate::target_arrow::bobbed;
 use crate::touch::{PadControl, PadPart, PadParts};
 use crate::tutorial::subjects;
+use crate::widget_style::card_shadow;
 use sf_assets::Font;
 use sf_core::IRect;
 use sf_game::tutorial::{Course, Level};
@@ -59,7 +60,13 @@ fn the_pause_stays_in_the_panel() {
     every_mission(|screen, coarse, course, shot| {
         let panel = &shot.framing.panel;
         let scale = shot.scale;
-        let pause = panel.pause.expect("pause");
+        let pause = panel.pause_tap.expect("pause");
+        let drawn = panel.pause.expect("drawn pause");
+        assert!(within(&drawn, &pause), "{screen:?}");
+        assert_eq!((drawn.w, drawn.h), (16 * scale, 16 * scale), "{screen:?}");
+        if let Some(bulb) = panel.bulb {
+            assert_eq!((bulb.y, bulb.w), (drawn.y, drawn.w), "{screen:?}");
+        }
         let what = format!("{screen:?} {}", course.mission().title);
         assert!(within(&pause, &panel.frame), "{what}");
         assert!(
@@ -73,7 +80,8 @@ fn the_pause_stays_in_the_panel() {
         }
         if let Some(wind) = shot.framing.wind {
             assert!(!wind.frame.intersects(&pause), "{what}");
-            assert_eq!(wind.frame.y, panel.frame.y + panel.frame.h + 3 * scale);
+            let shaded = panel.frame.y + panel.frame.h + card_shadow(scale);
+            assert_eq!(wind.frame.y, shaded + 3 * scale, "{what}");
         }
         let kept = *places.entry((screen, coarse)).or_insert((pause.x, pause.w));
         assert_eq!(kept, (pause.x, pause.w), "{what}");
@@ -130,8 +138,13 @@ fn sighted(font: &Font, course: &Course, shot: &Shot) -> Sighted {
 
 fn obstacles(coarse: bool, course: &Course, shot: &Shot) -> Vec<Rect> {
     let framing = &shot.framing;
-    let mut taken = vec![framing.panel.frame];
-    taken.extend(framing.wind.map(|wind| wind.frame));
+    let shaded = |rect: Rect| Rect {
+        w: rect.w + card_shadow(shot.scale),
+        h: rect.h + card_shadow(shot.scale),
+        ..rect
+    };
+    let mut taken = vec![shaded(framing.panel.frame)];
+    taken.extend(framing.wind.map(|wind| shaded(wind.frame)));
     if coarse {
         let mut pad = framing.safe.pad();
         pad.shown = PadParts::ALL;
@@ -146,6 +159,14 @@ fn obstacles(coarse: bool, course: &Course, shot: &Shot) -> Vec<Rect> {
         );
     }
     taken
+}
+
+fn unshaded(rect: Rect, scale: i32) -> Rect {
+    Rect {
+        w: rect.w - card_shadow(scale),
+        h: rect.h - card_shadow(scale),
+        ..rect
+    }
 }
 
 fn core_bounds(course: &Course, shot: &Shot) -> Option<(Rect, Rect)> {
@@ -224,8 +245,14 @@ fn no_mission_hides_an_arrow() {
         let pupil = course.pupil().id;
         let mission = course.mission();
         for &(piece, owner, rect) in &seen.pieces {
-            let covered =
-                !within(&rect, &screen_rect) || taken.iter().any(|other| other.intersects(&rect));
+            let covered = !within(&rect, &screen_rect)
+                || taken.iter().any(|other| {
+                    if piece == "arrow" {
+                        other.intersects(&rect)
+                    } else {
+                        unshaded(*other, shot.scale).intersects(&rect)
+                    }
+                });
             if !covered {
                 continue;
             }
@@ -250,4 +277,47 @@ fn no_mission_hides_an_arrow() {
         hidden.len(),
         &hidden[..hidden.len().min(40)]
     );
+}
+
+#[test]
+fn the_panel_keeps_one_height_per_screen() {
+    let mut shapes = std::collections::BTreeMap::new();
+    every_mission(|screen, coarse, course, shot| {
+        let panel = &shot.framing.panel;
+        let title = panel.title.expect("title");
+        let shape = (panel.frame.h, title.x, panel.objective.x, panel.objective.y);
+        let what = format!("{screen:?} {}", course.mission().title);
+        if screen.1 >= 200 * shot.scale {
+            let kept = *shapes.entry((screen, coarse)).or_insert(shape);
+            assert_eq!(kept, shape, "{what}");
+        }
+        for pip in &panel.pips {
+            assert!(within(pip, &panel.frame), "{what}");
+            assert_eq!(pip.w, pip.h, "{what}");
+            assert!(pip.x >= panel.portrait.x + panel.portrait.w, "{what}");
+            for part in [panel.icon, panel.objective]
+                .into_iter()
+                .chain(panel.stars)
+                .chain(panel.status)
+                .chain(panel.progress)
+            {
+                assert!(!pip.intersects(&part), "{what}");
+            }
+        }
+        for (index, pip) in panel.pips.iter().enumerate().skip(1) {
+            let above = panel.pips[index - 1];
+            assert_eq!(pip.x, above.x, "{what}");
+            assert!(pip.y >= above.y + above.h, "{what}");
+        }
+        if screen == (640, 480) {
+            assert!(panel.frame.h * 5 < screen.1, "{what} {:?}", panel.frame);
+            assert!(panel.objective.h <= 22 * shot.scale, "{what}");
+        }
+    });
+}
+
+#[test]
+fn the_counter_is_always_written_the_same_way() {
+    assert_eq!(crate::mission_layout::counter_text(0, 2), "0 / 2");
+    assert_eq!(crate::mission_layout::counter_text(12, 40), "12 / 40");
 }

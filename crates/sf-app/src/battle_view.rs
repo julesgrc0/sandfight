@@ -56,6 +56,7 @@ use sf_assets::skin::{HEAD_ROOM, Skin};
 use sf_assets::{
     Catalog, Icon, NEUTRAL_TEAM, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color,
 };
+use sf_core::IRect;
 use sf_core::IVec2;
 use sf_game::{
     BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
@@ -222,6 +223,7 @@ struct Scratch {
     labels: Vec<ViewRect>,
     overheads: Vec<Overhead>,
     arrows: Vec<TargetArrow>,
+    spots: Vec<(IRect, ViewRect)>,
 }
 
 #[derive(Clone, Copy)]
@@ -232,6 +234,7 @@ pub struct Blend<'a> {
 
 pub struct WorldFrame<'a> {
     pub game: &'a Game,
+    pub label_scale: i32,
     pub camera: &'a Camera,
     pub viewport: ViewRect,
     pub effects: &'a Effects,
@@ -396,7 +399,7 @@ impl BattleView {
         };
         let tick = game.tick();
         let gap = zoom.round() as i32;
-        let label_scale = world_text_scale(frame.scale);
+        let label_scale = frame.label_scale;
         let mut scratch = self.scratch.borrow_mut();
         let scratch = &mut *scratch;
         draw_stats::section(Category::Particles);
@@ -409,6 +412,7 @@ impl BattleView {
         scratch.labels.clear();
         scratch.anchors.clear();
         scratch.arrows.clear();
+        scratch.spots.clear();
         self.draw_vehicles(d, ui, frame, &mut scratch.pending, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
@@ -688,7 +692,7 @@ impl BattleView {
         let walker_tags = (&mut scratch.rows, &mut scratch.labels);
         self.draw_walkers(d, ui, frame, walker_tags, &to_screen);
         let tags_into = (&mut scratch.labels, &mut scratch.anchors);
-        let aimed_into = (sight, &mut scratch.arrows);
+        let aimed_into = (sight, &mut scratch.arrows, &mut scratch.spots);
         self.draw_pending(d, ui, frame, &mut scratch.pending, tags_into, aimed_into);
         if let Some(sight) = sight {
             aim_at_the_rest(

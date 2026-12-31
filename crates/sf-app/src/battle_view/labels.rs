@@ -160,6 +160,7 @@ pub(crate) struct Pending {
     pub(crate) marker: Option<i32>,
     pub(crate) stock: Option<ViewRect>,
     pub(crate) aim: Option<(i32, i32)>,
+    pub(crate) work: Option<IRect>,
 }
 
 impl Pending {
@@ -325,11 +326,15 @@ impl BattleView {
         frame: &WorldFrame,
         pending: &mut Vec<Pending>,
         (labels, anchors): (&mut Vec<ViewRect>, &mut Anchors),
-        (sight, arrows): (Option<&Sight>, &mut Vec<TargetArrow>),
+        (sight, arrows, spots): (
+            Option<&Sight>,
+            &mut Vec<TargetArrow>,
+            &mut Vec<(IRect, ViewRect)>,
+        ),
     ) {
         let zoom = frame.camera.zoom;
         let gap = zoom.round() as i32;
-        let scale = world_text_scale(frame.scale);
+        let scale = frame.label_scale;
         for item in pending.drain(..) {
             let aimed = sight.zip(item.aim);
             let mut block = item.block(zoom, scale);
@@ -340,7 +345,14 @@ impl BattleView {
                 .map_or(number, |above| outlined(above.rect, scale));
             let reserved = aimed.and_then(|(sight, body)| sight.reserves(body, &top));
             block.extend(reserved);
+            let marked = sight
+                .zip(item.work)
+                .map(|(sight, area)| (sight, area, sight.mark_zone(&top)));
+            block.extend(marked.map(|(_, _, zone)| zone));
             let lift = place_block(labels, &block);
+            if let Some((sight, area, zone)) = marked {
+                spots.push((area, sight.mark_settle(labels, zone.shifted(0, -lift))));
+            }
             if let Some((sight, body)) = aimed {
                 let reserved = reserved.map(|zone| zone.shifted(0, -lift));
                 arrows.push(sight.settle(labels, body, top.shifted(0, -lift), reserved));
@@ -380,6 +392,10 @@ impl BattleView {
 
     pub fn hp_labels(&self) -> Ref<'_, [ViewRect]> {
         Ref::map(self.scratch.borrow(), |scratch| scratch.labels.as_slice())
+    }
+
+    pub fn mark_spots(&self) -> Ref<'_, [(IRect, ViewRect)]> {
+        Ref::map(self.scratch.borrow(), |scratch| scratch.spots.as_slice())
     }
 
     pub fn target_arrows(&self) -> Ref<'_, [TargetArrow]> {
@@ -452,6 +468,7 @@ mod tests {
             marker: None,
             stock: None,
             aim: None,
+            work: None,
         }
     }
 
@@ -508,6 +525,7 @@ mod tests {
             marker: Some(200),
             stock: None,
             aim: None,
+            work: None,
         };
         place_block(&mut placed, &vehicle.block(ZOOM, 2));
         assert_readable(&placed[..2]);
@@ -549,6 +567,7 @@ mod tests {
                     marker: None,
                     stock: None,
                     aim: None,
+                    work: None,
                 };
                 place_block(&mut placed, &pending.block(ZOOM, scale));
             }

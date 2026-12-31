@@ -17,6 +17,7 @@ use crate::tutorial::{Emblem, EndAction, EndButton, EndContent, TutorialProgress
 use crate::tutorial_layout::{
     CardTail, Entry, EntryCard, ResumeCard, Section, TutorialLayout, notice_frame, subject_name,
 };
+use sf_core::IRect;
 use sf_game::tutorial::{Level, MAX_STARS, Mark, MarkKind, Subject};
 use sf_lang::tr;
 use sf_sim::Material;
@@ -100,6 +101,7 @@ pub struct MarkView<'a> {
     pub marks: &'a [Mark],
     pub labels: &'a [ViewRect],
     pub arrows: &'a [TargetArrow],
+    pub spots: &'a [(IRect, ViewRect)],
     pub camera: &'a Camera,
     pub screen: (i32, i32),
     pub origin: (i32, i32),
@@ -197,7 +199,7 @@ impl UiResources {
             if view.gauge {
                 self.draw_gauge(d, rect, done, wanted, scale);
             } else {
-                let text = counter_text(done, wanted, rect.w, scale);
+                let text = counter_text(done, wanted);
                 self.draw_centered(d, &text, rect, scale, colors.text);
             }
         }
@@ -216,7 +218,8 @@ impl UiResources {
             .is_some_and(|bulb| self.icon_button(d, &bulb, Icon::Lightbulb, view.hint_open, scale));
         let paused = panel
             .pause
-            .is_some_and(|pause| self.icon_button(d, &pause, Icon::Pause, false, scale));
+            .zip(panel.pause_tap)
+            .is_some_and(|(face, tap)| self.icon_button_within(d, &face, &tap, Icon::Pause));
         if paused {
             Some(PanelPress::Pause)
         } else {
@@ -444,7 +447,12 @@ impl UiResources {
                 continue;
             }
             self.draw_dashes(d, &rect, view.labels, (scale, clock), tint);
-            let spot = mark_spot(&rect, view.labels, &taken, &view.area, scale);
+            let spot = view
+                .spots
+                .iter()
+                .find(|(area, _)| *area == mark.area)
+                .map(|(_, spot)| spot.shifted(view.origin.0, view.origin.1))
+                .unwrap_or_else(|| mark_spot(&rect, view.labels, &taken, &view.area, scale));
             self.draw_glyph(d, &spot, icon, tint, scale);
         }
         for arrow in view.arrows {

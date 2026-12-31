@@ -168,7 +168,7 @@ impl App {
         }
         for button in scene
             .iter()
-            .flat_map(|scene| [scene.panel.bulb, scene.panel.pause])
+            .flat_map(|scene| [scene.panel.bulb, scene.panel.pause_tap])
         {
             keep_press_off_the_field(&mut input, button);
         }

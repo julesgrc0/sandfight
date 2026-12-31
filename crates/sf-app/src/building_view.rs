@@ -176,7 +176,7 @@ impl BattleView {
                     );
                 }
             }
-            let scale = frame.scale.max(1);
+            let scale = frame.label_scale;
             let gap = zoom.round() as i32;
             let width = (building.rect().width() as f32 * zoom).round() as i32;
             let bar = (BAR_HEIGHT_CELLS * zoom).round().max(2.0) as i32;
@@ -219,6 +219,11 @@ impl BattleView {
                     .as_ref()
                     .filter(|sight| sight.aims_at(building.rect()))
                     .map(|_| (origin.0 + width / 2, (roof + top) / 2)),
+                work: frame
+                    .sight
+                    .as_ref()
+                    .filter(|sight| sight.owns(building.rect()))
+                    .map(|_| building.rect()),
                 stock: stocked.then_some(ViewRect {
                     x: origin.0,
                     y: roof,

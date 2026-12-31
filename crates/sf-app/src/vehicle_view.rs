@@ -575,7 +575,7 @@ impl BattleView {
             if vehicle.hp < SMOKE_BELOW_HP {
                 self.draw_smoke(d, tick, (origin.0 + width / 2, origin.1), zoom);
             }
-            let scale = frame.scale.max(1);
+            let scale = frame.label_scale;
             let gap = zoom.round() as i32;
             let tint = vehicle
                 .driver
@@ -624,6 +624,11 @@ impl BattleView {
                 above,
                 marker,
                 stock: None,
+                work: frame
+                    .sight
+                    .as_ref()
+                    .filter(|sight| sight.owns(vehicle.rect()))
+                    .map(|_| vehicle.rect()),
                 aim: frame
                     .sight
                     .as_ref()

@@ -78,6 +78,7 @@ pub(crate) fn crowned_rects(
         })
         .collect();
     let sight = Sight {
+        works: &[],
         targets: &[],
         area: Rect {
             x: 0,
@@ -157,6 +158,7 @@ pub(crate) struct Staging<'a> {
     pub obstacles: Vec<Rect>,
     pub pupil: &'a Unit,
     pub targets: Vec<&'a Unit>,
+    pub marked: Vec<(IRect, i32)>,
     pub scale: i32,
     pub core: Option<(IRect, Rect)>,
     pub text: &'a TextMetrics<'a>,
@@ -205,6 +207,38 @@ impl Staging<'_> {
         crowned_rects(camera, self.screen, &crowned, (self.text, self.scale))
     }
 
+    fn marked_pieces(&self, camera: &Camera) -> impl Iterator<Item = [Rect; 3]> {
+        let sight = Sight {
+            works: &[],
+            targets: &[],
+            area: Rect {
+                x: 0,
+                y: 0,
+                w: self.screen.0,
+                h: self.screen.1,
+            },
+            taken: Vec::new(),
+            scale: self.scale,
+        };
+        let camera = *camera;
+        self.marked.iter().map(move |&(area, hp)| {
+            let from = camera.cell_to_screen((area.min_x, area.min_y), self.screen);
+            let to = camera.cell_to_screen((area.max_x + 1, area.max_y + 1), self.screen);
+            let body = Rect {
+                x: from.0,
+                y: from.1,
+                w: to.0 - from.0,
+                h: to.1 - from.1,
+            };
+            let digits = hp.to_string();
+            let written = ((self.text.measure)(&digits), self.text.line);
+            let gap = camera.zoom.round() as i32;
+            let number = hp_label_rect((body.x, body.y), body.w, None, written, gap);
+            let number = outlined(number, self.text.scale);
+            [body, number, sight.mark_zone(&number)]
+        })
+    }
+
     fn hidden(&self, pieces: &[Rect], (dx, dy): (i32, i32)) -> bool {
         pieces.iter().any(|piece| {
             let piece = piece.shifted(dx, dy);
@@ -246,7 +280,11 @@ impl Staging<'_> {
         Seen {
             anchor: camera.cell_to_screen((0, 0), self.screen),
             pupil: pieces[0],
-            targets: pieces[1..].to_vec(),
+            targets: pieces[1..]
+                .iter()
+                .copied()
+                .chain(self.marked_pieces(&camera))
+                .collect(),
         }
     }
 

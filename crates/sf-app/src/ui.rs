@@ -503,20 +503,19 @@ impl UiResources {
         emphasis: Emphasis,
         enabled: bool,
     ) -> (bool, ViewRect, Rgba) {
-        self.shaded_box(d, rect, emphasis, enabled, false)
+        self.shaded_box(d, (rect, rect), emphasis, (enabled, false))
     }
 
     fn dimmed_box(&self, d: &mut impl RaylibDraw, rect: Rectangle) -> (bool, ViewRect, Rgba) {
-        self.shaded_box(d, rect, Emphasis::Normal, true, true)
+        self.shaded_box(d, (rect, rect), Emphasis::Normal, (true, true))
     }
 
     fn shaded_box(
         &self,
         d: &mut impl RaylibDraw,
-        rect: Rectangle,
+        (rect, tap): (Rectangle, Rectangle),
         emphasis: Emphasis,
-        enabled: bool,
-        dimmed: bool,
+        (enabled, dimmed): (bool, bool),
     ) -> (bool, ViewRect, Rgba) {
         let view = ViewRect {
             x: rect.x as i32,
@@ -533,7 +532,7 @@ impl UiResources {
         let mut state = match (enabled, live) {
             (false, _) => WidgetState::Disabled,
             (true, false) => WidgetState::Idle,
-            (true, true) => self.pointer_state(rect),
+            (true, true) => self.pointer_state(tap),
         };
         if focused && state == WidgetState::Idle {
             state = WidgetState::Hover;
@@ -543,7 +542,7 @@ impl UiResources {
         }
         let look = self.look_of(state, emphasis);
         let body = self.paint_box(d, &view, &look);
-        let clicked = live && d.gui_button(rect, "") && self.under_clip();
+        let clicked = live && d.gui_button(tap, "") && self.under_clip();
         if focused {
             self.focused_at.set(Some(view));
             self.focus_ring(d, &body);
@@ -746,6 +745,19 @@ impl UiResources {
             Emphasis::Normal
         };
         self.press(d, bounds(rect), ("", Some(icon)), emphasis, true)
+    }
+
+    pub(crate) fn icon_button_within(
+        &self,
+        d: &mut impl RaylibDraw,
+        face: &ViewRect,
+        tap: &ViewRect,
+        icon: Icon,
+    ) -> bool {
+        let rects = (bounds(face), bounds(tap));
+        let (clicked, body, tint) = self.shaded_box(d, rects, Emphasis::Normal, (true, false));
+        self.paint_face(d, &body, "", Some(icon), tint);
+        clicked
     }
 
     pub(crate) fn draw_glyph(

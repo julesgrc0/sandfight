@@ -1,14 +1,16 @@
 use super::*;
 use crate::aim_readout::{AimReadout, Readout};
 use crate::follow::{followed_projectile, is_loaded_attacker};
-use crate::hint_bulb::{HintBubble, Hinting, covered_by, hint_cap, hint_toggled};
+use crate::hint_bulb::{HintBubble, Hinting, hint_cap, hint_toggled};
 use crate::hints::{Cap, Controls, Device, Hint, HintFade, told_hints, touch_parts};
 use crate::hud::HudLayout;
 use crate::input::Key;
 use crate::mission_framing::{
     current_step, hint_sizes, mission_framing, mission_layout, mission_parts,
 };
-use crate::mission_layout::{EndCard, HintChip, MissionPanel, WindBox, hint_chips, union};
+use crate::mission_layout::{
+    EndCard, HintChip, MissionPanel, WindBox, hint_chips, shadowed, union,
+};
 use crate::pad_clearance::HeldShift;
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
@@ -112,6 +114,7 @@ pub(super) struct MissionFrame {
     pub covered: ViewRect,
     pub marks: Vec<Mark>,
     pub targets: Vec<IRect>,
+    pub works: Vec<IRect>,
     hints: Vec<Hint>,
     chips: Vec<HintChip>,
     alpha: f32,
@@ -414,6 +417,11 @@ impl App {
             )
         });
         let marks = if ending { Vec::new() } else { course.marks() };
+        let works = marks
+            .iter()
+            .filter(|mark| mark.kind == MarkKind::Work)
+            .map(|mark| mark.area)
+            .collect();
         let targets = marks
             .iter()
             .filter(|mark| mark.kind == MarkKind::Target)
@@ -448,12 +456,17 @@ impl App {
             bubble: scene.bubble.clone(),
             hint_cap: scene.hint_cap.clone(),
             wind: scene.wind.map(|wind| (wind, course.game().wind() as f32)),
-            covered: scene.wind.iter().fold(
-                covered_by(scene.panel.frame, scene.bubble.as_ref()),
-                |covered, wind| union(&covered, &wind.frame),
-            ),
+            covered: scene
+                .wind
+                .map(|wind| wind.frame)
+                .into_iter()
+                .chain(scene.bubble.as_ref().map(|bubble| bubble.frame))
+                .fold(shadowed(scene.panel.frame, scale), |covered, rect| {
+                    union(&covered, &shadowed(rect, scale))
+                }),
             marks,
             targets,
+            works,
             chips: hint_chips(&scene.zone, scale, &sizes),
             hints,
             alpha,

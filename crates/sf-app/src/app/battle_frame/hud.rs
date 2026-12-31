@@ -110,6 +110,7 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
                 marks: &mission.marks,
                 labels: &ctx.battle.hp_labels(),
                 arrows: &ctx.battle.target_arrows(),
+                spots: &ctx.battle.mark_spots(),
                 origin: (0, 0),
                 camera: view_camera,
                 screen: (viewport.w, viewport.h),
@@ -310,7 +311,11 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
             .iter()
             .map(|hint| chip_size(hint, None, &metrics))
             .collect();
-        let label_height = 2 * ctx.ui.text_size(world_text_scale(plan.scale));
+        let numbers = match ctx.mission {
+            Some(_) => plan.safe.scale,
+            None => world_text_scale(plan.scale),
+        };
+        let label_height = 2 * ctx.ui.text_size(numbers);
         let bodies = ctx
             .battle
             .hatch_bodies(game, view_camera, &viewport, label_height);
@@ -341,8 +346,12 @@ fn draw_touch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>, hatch: Option<Hatch
     let game = ctx.game;
     let mission = &ctx.mission;
     if ctx.touch.shown() && !ending {
-        let measure = |line: &str| ctx.ui.text_width(line, world_text_scale(scale));
-        let text = ctx.ui.text_metrics(world_text_scale(scale), &measure);
+        let numbers = match mission {
+            Some(_) => plan.safe.scale,
+            None => world_text_scale(scale),
+        };
+        let measure = |line: &str| ctx.ui.text_width(line, numbers);
+        let text = ctx.ui.text_metrics(numbers, &measure);
         let veiled = veiled_parts(pad, ctx.camera, plan.screen, game.units(), &text);
         draw_pad(
             d,
@@ -356,6 +365,7 @@ fn draw_touch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>, hatch: Option<Hatch
                 hatch,
                 scale,
                 veiled,
+                solid: mission.is_some(),
             },
         );
         if let Some(mission) = &mission {

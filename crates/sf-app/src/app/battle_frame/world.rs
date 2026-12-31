@@ -1,5 +1,6 @@
 use super::*;
 use crate::aim_guide::{building_rings, girder_ring};
+use crate::battle_view::world_text_scale;
 use crate::reactions_view::BubbleSpec;
 use crate::target_arrow::Sight;
 use crate::time_shader::TimeLook;
@@ -78,12 +79,19 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
                 .as_ref()
                 .and_then(|mission| mission.readout(game.tick())),
             sight: camera.mission.as_ref().map(|mission| Sight {
+                works: &mission.works,
                 targets: &mission.targets,
                 area: inputs.plan.safe.area,
                 taken: vec![mission.covered],
                 scale: inputs.plan.safe.scale,
             }),
             scale: inputs.plan.scale,
+            label_scale: camera
+                .mission
+                .as_ref()
+                .map_or(world_text_scale(inputs.plan.scale), |_| {
+                    inputs.plan.safe.scale
+                }),
         },
         scenery: run.scenery.as_ref().map(|scenery| (scenery_view, scenery)),
     };

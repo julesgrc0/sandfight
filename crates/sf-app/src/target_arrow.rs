@@ -1,6 +1,7 @@
 use crate::battle_view::place_near;
 use crate::layout::Rect;
 use crate::mission_layout::BOB;
+use crate::mission_layout::MARK_ICON;
 use sf_core::IRect;
 
 pub const ARROW_DISC: i32 = 13;
@@ -113,6 +114,7 @@ pub fn edge_side(area: &Rect, point: (i32, i32)) -> Option<Pointing> {
 #[derive(Clone, Debug)]
 pub struct Sight<'a> {
     pub targets: &'a [IRect],
+    pub works: &'a [IRect],
     pub area: Rect,
     pub taken: Vec<Rect>,
     pub scale: i32,
@@ -130,6 +132,35 @@ impl Sight<'_> {
             && rect.x + rect.w <= area.x + area.w
             && rect.y + rect.h <= area.y + area.h
             && !self.taken.iter().any(|taken| taken.intersects(rect))
+    }
+
+    pub fn owns(&self, area: IRect) -> bool {
+        self.works.contains(&area)
+    }
+
+    pub fn mark_zone(&self, number: &Rect) -> Rect {
+        let side = MARK_ICON * self.scale;
+        let above = Rect {
+            x: number.x + number.w / 2 - side / 2,
+            y: number.y - side - 1,
+            w: side,
+            h: side,
+        };
+        if self.clear(&above) {
+            return above;
+        }
+        Rect {
+            x: number.x + number.w + number.h / 2,
+            y: number.y + number.h / 2 - side / 2,
+            ..above
+        }
+    }
+
+    pub fn mark_settle(&self, placed: &mut Vec<Rect>, zone: Rect) -> Rect {
+        if self.clear(&zone) {
+            return zone;
+        }
+        place_near(placed, &self.taken, zone, 0, &self.area)
     }
 
     pub(crate) fn over(&self, number: &Rect) -> Rect {
