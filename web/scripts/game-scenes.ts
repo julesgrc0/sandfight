@@ -43,7 +43,7 @@ const SETTINGS_TABS: [string, Point][] = [
 	['graphismes', { x: 538, y: 94 }],
 	['manette', { x: 940, y: 94 }]
 ];
-const TIME_WEAPON = { x: 785, y: 456 };
+const TIME_WEAPON = { x: 849, y: 456 };
 const ZOOM_POINT = { x: 640, y: 300 };
 const PHONE_PLAY_BUTTON = { x: 422, y: 163 };
 const PHONE_LOCAL_BUTTON = { x: 420, y: 131 };
@@ -129,6 +129,16 @@ async function homeShot(run: SceneRun, theme: string, frames: number) {
 
 const click = (page: GamePage, point: Point) => page.click(point.x, point.y);
 const touch = (page: GamePage, point: Point) => page.touch(point.x, point.y);
+
+async function follow(scene: string, page: GamePage, press: typeof click, path: [string, Point][]) {
+	let before = await page.shot('avant-clic');
+	for (const [name, point] of path) {
+		await press(page, point);
+		const after = await page.shot('apres-clic');
+		expectNewScreen(`${scene}, clic "${name}" (${point.x}, ${point.y}),`, before, after);
+		before = after;
+	}
+}
 
 async function openLocalMatch(run: SceneRun, query: string) {
 	const page = await run.open({ query, settings: ULTRA });
@@ -281,19 +291,29 @@ export const scenes: Record<string, (run: SceneRun) => Promise<void>> = {
 		expectNewScreen('tutoriel', middle, elements);
 		await run.keep(elements);
 		run.count(await page.step(60));
-		await click(page, TOOLS_SECTION);
-		await click(page, CLOSED_LEVEL);
+		await follow('tutoriel', page, click, [
+			['onglet Outils', TOOLS_SECTION],
+			['niveau fermé', CLOSED_LEVEL]
+		]);
 		await run.keep(await page.shot('tutoriel-ferme'));
 	},
 	async lecon(run) {
-		for (const [name, path] of [
-			['mission', [PLAY_BUTTON, TUTORIAL_BUTTON, ROCKET_MISSION]],
-			['lecon', [PLAY_BUTTON, TUTORIAL_BUTTON, ELEMENTS_SECTION, EARTH_LESSON]]
-		] as const) {
+		const tutorial: [string, Point][] = [
+			['Jouer', PLAY_BUTTON],
+			['Tutoriel', TUTORIAL_BUTTON]
+		];
+		const exercises: [string, [string, Point][]][] = [
+			['mission', [...tutorial, ['Roquette Facile', ROCKET_MISSION]]],
+			[
+				'lecon',
+				[...tutorial, ['onglet Bac à sable', ELEMENTS_SECTION], ['leçon Terre', EARTH_LESSON]]
+			]
+		];
+		for (const [name, path] of exercises) {
 			const page = await run.open({ query: '?theme=ete' });
 			await page.step(HOME_FRAMES);
 			const home = await page.shot('accueil');
-			for (const button of path) await click(page, button);
+			await follow('lecon', page, click, path);
 			run.count(await page.step(EXERCISE_FRAMES));
 			const shot = await page.shot(`lecon-${name}`);
 			expectNewScreen('lecon', home, shot, MATCH_SHARE);
@@ -304,13 +324,19 @@ export const scenes: Record<string, (run: SceneRun) => Promise<void>> = {
 	async forme(run) {
 		const page = await run.open({ query: '?theme=ete' });
 		await page.step(HOME_FRAMES);
-		for (const button of [PLAY_BUTTON, LOCAL_BUTTON, DRAWN_BUTTON, DRAWING_ROW, SHAPED_CHOICE]) {
-			await click(page, button);
-		}
+		await follow('forme', page, click, [
+			['Jouer', PLAY_BUTTON],
+			['Locale', LOCAL_BUTTON],
+			['Dessinée', DRAWN_BUTTON],
+			['Dessin', DRAWING_ROW],
+			['Forme de la carte', SHAPED_CHOICE]
+		]);
 		const settings = await page.shot('forme-reglages');
 		await run.keep(settings);
-		await click(page, LAUNCH_BUTTON);
-		await click(page, READY_BUTTON);
+		await follow('forme', page, click, [
+			['Lancer', LAUNCH_BUTTON],
+			['Prêt', READY_BUTTON]
+		]);
 		await page.drag(SHAPE_LINE);
 		const trace = await page.shot('forme-trace');
 		expectNewScreen('forme', settings, trace, MATCH_SHARE);
@@ -324,19 +350,19 @@ export const scenes: Record<string, (run: SceneRun) => Promise<void>> = {
 	async formeTactile(run) {
 		const page = await run.open({ query: '?theme=ete', touch: true });
 		await page.step(HOME_FRAMES);
-		for (const button of [
-			PHONE_PLAY_BUTTON,
-			PHONE_LOCAL_BUTTON,
-			PHONE_DRAWN_BUTTON,
-			PHONE_DRAWING_ROW,
-			PHONE_SHAPED_CHOICE
-		]) {
-			await touch(page, button);
-		}
+		await follow('forme tactile', page, touch, [
+			['Jouer', PHONE_PLAY_BUTTON],
+			['Locale', PHONE_LOCAL_BUTTON],
+			['Dessinée', PHONE_DRAWN_BUTTON],
+			['Dessin', PHONE_DRAWING_ROW],
+			['Forme de la carte', PHONE_SHAPED_CHOICE]
+		]);
 		const settings = await page.shot('forme-tactile-reglages');
 		await run.keep(settings);
-		await touch(page, PHONE_LAUNCH_BUTTON);
-		await touch(page, PHONE_READY_BUTTON);
+		await follow('forme tactile', page, touch, [
+			['Lancer', PHONE_LAUNCH_BUTTON],
+			['Prêt', PHONE_READY_BUTTON]
+		]);
 		await page.swipe(PHONE_SHAPE_LINE);
 		const trace = await page.shot('forme-tactile-trace');
 		expectNewScreen('forme tactile', settings, trace, MATCH_SHARE);

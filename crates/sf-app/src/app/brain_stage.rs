@@ -2,6 +2,7 @@ use super::*;
 use crate::app::battle_frame::{EventMoment, EventSinks, apply_event};
 use crate::dev::brain_layout::{Panels, brain_layout, trial_layout};
 use crate::dev::brain_trial::BrainTrial;
+use crate::interp::Motion;
 use sf_game::MapSize;
 
 pub(super) struct TrialStage {
@@ -116,6 +117,8 @@ impl TrialStage {
         let moment = EventMoment {
             game,
             events,
+            motion: &Motion::new(),
+            teams: &[],
             tick: game.tick(),
             round: game.round(),
             shelled: false,

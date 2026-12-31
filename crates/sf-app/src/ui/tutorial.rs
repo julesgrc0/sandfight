@@ -14,7 +14,7 @@ use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
 use crate::tutorial::{Emblem, EndAction, EndButton, EndContent, TutorialProgress};
 use crate::tutorial_layout::{
-    CardTail, Entry, EntryCard, ResumeCard, Section, TutorialLayout, subject_name,
+    CardTail, Entry, EntryCard, ResumeCard, Section, TutorialLayout, notice_frame, subject_name,
 };
 use sf_game::tutorial::{Level, MAX_STARS, Mark, MarkKind, Subject};
 use sf_lang::tr;
@@ -36,7 +36,7 @@ pub enum TutorialAction {
     Back,
     Jump(Section),
     Start(Subject, Level),
-    Locked(Level),
+    Locked(Level, i32),
     Learn(Material),
 }
 
@@ -60,7 +60,9 @@ pub struct TutorialView<'a> {
     pub progress: &'a TutorialProgress,
     pub battle: &'a BattleView,
     pub notice: Option<&'a str>,
+    pub notice_row: i32,
     pub offset: i32,
+    pub pinned: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -595,7 +597,8 @@ impl UiResources {
             self.draw_title_plate(d, tr("Tutoriel"), &layout.title, scale, theme().accent);
         }
         self.draw_count(d, &layout.count, view.progress.star_count(), scale);
-        let current = layout.section_at(view.offset);
+        let limit = layout.frame().limit();
+        let current = layout.marked_section(view.offset, limit, view.pinned);
         for (rect, section) in layout.sections.iter().zip(Section::all()) {
             let name = if layout.named {
                 tr(section.name_fr())
@@ -610,7 +613,8 @@ impl UiResources {
         self.draw_page_list(d, &layout, view, &mut drawn);
         self.draw_page_bar(d, &layout.frame(), view.offset);
         if let Some(notice) = view.notice {
-            self.draw_page_notice(d, notice, &layout.view, scale);
+            let row = view.notice_row;
+            self.draw_page_notice(d, notice, (&layout.view, row), scale);
         }
         self.end_reveal(d);
         drawn
@@ -850,7 +854,9 @@ impl UiResources {
         let before = Level::ALL[..level as usize].last().copied();
         match (clicked, open, before) {
             (false, ..) => None,
-            (true, false, Some(before)) => Some(TutorialAction::Locked(before)),
+            (true, false, Some(before)) => {
+                Some(TutorialAction::Locked(before, rect.y + rect.h / 2))
+            }
             (true, ..) => Some(TutorialAction::Start(subject, level)),
         }
     }
@@ -868,17 +874,12 @@ impl UiResources {
         &self,
         d: &mut impl RaylibDraw,
         notice: &str,
-        window: &ViewRect,
+        (window, pressed_row): (&ViewRect, i32),
         scale: i32,
     ) {
         let size = self.text_size(scale);
         let height = 2 * size + 8 * scale;
-        let card = ViewRect {
-            x: window.x + 4 * scale,
-            y: window.y + window.h - height - 4 * scale,
-            w: window.w - 8 * scale,
-            h: height,
-        };
+        let card = notice_frame(window, pressed_row, height, 4 * scale);
         self.draw_card(d, &card);
         self.draw_label(d, notice, &inset(&card, 4 * scale), scale, theme().text);
     }

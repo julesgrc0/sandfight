@@ -5,6 +5,7 @@ use crate::building_fx::barrel_angle;
 use crate::gfx::{color, draw_segment, faded};
 use crate::layout::Rect as ViewRect;
 use crate::sprites::building_sprite;
+use crate::staging::unfold_height;
 use crate::theme::theme;
 use crate::ui::UiResources;
 use raylib::prelude::*;
@@ -95,6 +96,10 @@ impl BattleView {
                 zoom,
                 mirrored: building.facing == Facing::Left,
             };
+            if let Some(progress) = frame.effects.staging().unfolding(building.id) {
+                self.draw_rising(d, id, &placement, unfold_height(progress));
+                continue;
+            }
             self.draw_sprite(d, id, &placement);
             if building.kind == BuildingKind::Turret {
                 let angle = barrel_angle(frame, building);

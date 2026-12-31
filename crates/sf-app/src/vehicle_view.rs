@@ -19,7 +19,7 @@ use sf_game::{
 };
 use sf_sim::World;
 
-pub const LEAN_MAX_DEGREES: f32 = 25.0;
+pub const LEAN_MAX_DEGREES: f32 = 42.0;
 pub const HELICOPTER_LEAN_DEGREES: f32 = 12.0;
 pub const SMOKE_BELOW_HP: i32 = 40;
 const HELICOPTER_LEAN_SPEED: f32 = 1.8;
@@ -511,6 +511,7 @@ impl BattleView {
                 rest,
                 frame.effects.recoil_of(vehicle.id),
             );
+            rig.pivot.y += frame.effects.staging().sinking(vehicle.id) * zoom;
             let origin = (level.0, level.1 + (rest.sink * zoom).round() as i32);
             let idling = idle_engine(vehicle);
             let boring = vehicle.boring();

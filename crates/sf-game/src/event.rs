@@ -72,6 +72,9 @@ pub enum GameEvent {
     TeleportFailed,
     WallBuilt {
         cells: u32,
+        left: i32,
+        right: i32,
+        bottom: i32,
     },
     GirderUnfolded {
         x: i32,

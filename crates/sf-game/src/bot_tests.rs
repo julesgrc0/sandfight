@@ -1679,7 +1679,7 @@ fn a_wounded_bot_builds_a_wall() {
                     .drain_events()
                     .into_iter()
                     .filter_map(|event| match event {
-                        GameEvent::WallBuilt { cells } => Some(cells),
+                        GameEvent::WallBuilt { cells, .. } => Some(cells),
                         _ => None,
                     }),
             );
