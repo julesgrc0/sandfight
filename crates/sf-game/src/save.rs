@@ -7,8 +7,8 @@ use crate::projectile::{Load, Projectile};
 use crate::scene::MapScene;
 use crate::time_split::TimeStage;
 use crate::tuning::{
-    DRILL_IDLE_TICKS, GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS, PLANE_MARGIN,
-    ROPE_MAX, ROPE_MAX_ANCHORS, SHOCK_TICKS, STAIRS_UNFOLD_TICKS,
+    CALM_TICKS, DRILL_IDLE_TICKS, GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS,
+    PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, SHOCK_TICKS, STAIRS_UNFOLD_TICKS,
 };
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::Vehicle;
@@ -100,6 +100,7 @@ impl Game {
         hasher.write_u8(self.phase as u8);
         hasher.write_u32(self.phase_elapsed);
         hasher.write_u32(self.phase_limit);
+        hasher.write_u32(self.calm);
         hasher.write_u64(self.rng.state());
         hasher.write_i32(self.wind);
         write_option_u8(&mut hasher, self.active_player);
@@ -472,6 +473,7 @@ impl Game {
             ]
             .into_iter()
             .all(|counter| counter <= MAX_COUNTER)
+            && self.calm <= CALM_TICKS
             && (0..=self.world.height()).contains(&self.lava_level)
             && self
                 .units
@@ -823,7 +825,7 @@ mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
     use crate::projectile::{GirderLean, Load, Projectile};
-    use crate::tuning::{BORE_BITES, BORE_CLOCK, VERTICAL_DEGREES};
+    use crate::tuning::{BORE_BITES, BORE_CLOCK, CALM_TICKS, VERTICAL_DEGREES};
     use crate::tuning::{
         BULLET_TICKS, CLONE_MAX_TICKS, DRILL_IDLE_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS,
         PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS,
@@ -973,6 +975,15 @@ mod tests {
             change(&mut game);
             assert_corrupt(&game);
         }
+    }
+
+    #[test]
+    fn load_rejects_a_pause_longer_than_the_turn_waits() {
+        let mut game = manned_game();
+        game.calm = CALM_TICKS;
+        assert!(Game::load(&game.save()).is_ok());
+        game.calm = CALM_TICKS + 1;
+        assert_corrupt(&game);
     }
 
     #[test]

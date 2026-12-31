@@ -65,6 +65,7 @@ pub const TURN_INTRO_TICKS: u32 = 90;
 pub const SUPPLY_INTRO_TICKS: u32 = 420;
 pub const RESOLVE_MIN_TICKS: u32 = 30;
 pub const RESOLVE_MAX_TICKS: u32 = 420;
+pub const CALM_TICKS: u32 = 90;
 pub const BLESSING_TICKS: u32 = 60;
 pub const BANANA_PIECES: [(i32, i32); 5] = [
     (-170, -260),
