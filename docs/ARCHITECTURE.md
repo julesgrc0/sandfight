@@ -82,7 +82,7 @@ stateDiagram-v2
     Action --> Retreat : tir
     Action --> Resolve : temps écoulé ou unité active morte
     Retreat --> Resolve : fin de retraite
-    Resolve --> TurnIntro : stable, 30 à 420 ticks
+    Resolve --> TurnIntro : 90 ticks calmes (30 à 420)
     Resolve --> Action : pilule, retour au départ
     Resolve --> TimeChoice : pilule, seconde action finie
     TimeChoice --> TurnIntro : futur choisi
@@ -100,6 +100,8 @@ stateDiagram-v2
     Second --> Choice : résolution finie, phase TimeChoice
     Choice --> [*] : tir après 20 ticks, ou 600 ticks
 ```
+- Calme : explosion, mouvement ou caisse qui tombe le remet à zéro ; il compte dès `Retreat`.
+- Pendant cette pause, une tourelle en alerte ne tire pas et les prévisions des bots la sautent.
 - Tout nouvel état est sauvegardé (`SAVE_VERSION` 16), haché et validé au chargement : le réseau envoie la sauvegarde.
 - L'instant gardé par la pilule est borné (`MAX_FROZEN`) avant décompression.
 - Caverne : ni avion, ni frappe aérienne, napalm, bombe atomique, saison ou véhicule.
@@ -126,6 +128,7 @@ stateDiagram-v2
 ## Commandes tactiles
 La manette à l'écran garde ses boutons ; ceux sans effet sont grisés (`touch_view.rs`).
 - Un appui plus court qu'une image ou qu'un tick est retenu puis rejoué (`controls.rs`).
+- En mission : ni `+` ni `-` (pincement), la vue dégage l'élève, un bouton sur un soldat devient translucide.
 
 ## États d'une unité
 `Motion` (`unit.rs`) donne le mouvement ; feu, noyade et mort sont des horloges et `alive`.
@@ -311,9 +314,16 @@ stateDiagram-v2
     Ouvert --> Reussi : mission gagnée, 1 à 3 étoiles
     Reussi --> Reussi : meilleur score gardé
 ```
-- Une étoile ouvre le niveau suivant ; les seuils sont le `Par` de chaque mission (`stars.rs`).
-- Les anciennes sauvegardes de progression valent une étoile.
-- Chaque mission a une solution rejouée dans les tests.
+- Une étoile ouvre le niveau suivant (seuils : `Par`, `stars.rs`) ; les anciennes sauvegardes en valent une.
+- Indice (ampoule, H, Triangle) : ni pause ni étoile perdue ; offert dès 2 défaites de suite sur "Mission ratée".
+- `tests/suite/pupil.rs` rejoue chaque niveau juste, puis avec une seule erreur, dans les deux sens.
+
+| Erreur tolérée | Facile | Moyen | Difficile |
+| --- | --- | --- | --- |
+| angle (degrés) | 3 | 2 | 1 |
+| puissance | 6 | 4 | 3 |
+| position (cellules) | 4 | 3 | 2 |
+| durée (ticks) | 15 | 10 | 6 |
 
 ## Bots
 Ils ne produisent que des `TickInput`, avec un `Rng` à graine, et ne tournent jamais en ligne.
