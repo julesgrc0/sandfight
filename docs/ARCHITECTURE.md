@@ -67,6 +67,7 @@ sequenceDiagram
     J->>J: au démarrage : lit, efface, revive()
 ```
 - Closure renomme les propriétés : tout nom partagé entre la page et `sf_net.js` va dans `js/externs.js`.
+- iPhone couché avec barre d'outils : la marge de l'encoche est appliquée des deux côtés (`reachableInsets`, `mobile.ts`).
 - La release n'a aucun message de panique : la page affiche "Le jeu s'est arrêté" (`crash.ts`).
 - Chrome iOS et le toucher ont des contournements dans `web/src/lib/play/` : les essayer avant d'y toucher.
 
@@ -102,7 +103,7 @@ stateDiagram-v2
 ```
 - Calme : explosion, mouvement ou caisse qui tombe le remet à zéro ; il compte dès `Retreat`.
 - Pendant cette pause, une tourelle en alerte ne tire pas et les prévisions des bots la sautent.
-- Tout nouvel état est sauvegardé (`SAVE_VERSION` 16), haché et validé au chargement : le réseau envoie la sauvegarde.
+- Tout nouvel état est sauvegardé (`SAVE_VERSION` 17), haché et validé au chargement : le réseau envoie la sauvegarde.
 - L'instant gardé par la pilule est borné (`MAX_FROZEN`) avant décompression.
 - Caverne : ni avion, ni frappe aérienne, napalm, bombe atomique, saison ou véhicule.
 
@@ -128,7 +129,9 @@ stateDiagram-v2
 ## Commandes tactiles
 La manette à l'écran garde ses boutons ; ceux sans effet sont grisés (`touch_view.rs`).
 - Un appui plus court qu'une image ou qu'un tick est retenu puis rejoué (`controls.rs`).
-- En mission : ni `+` ni `-` (pincement), la vue dégage l'élève, un bouton sur un soldat devient translucide.
+- En mission : ni `+` ni `-` (pincement), la vue dégage l'élève, un bouton sur un soldat devient translucide ; le pavé est opaque.
+- Visée fine : interrupteur 4 fois plus lent ; message 2 s une fois par partie, angle et graduation tant qu'elle est allumée.
+- Les essais de la page lisent le pavé publié (`window.sandfightPads`, `pad_report.rs`) plutôt que ses pixels.
 
 ## États d'une unité
 `Motion` (`unit.rs`) donne le mouvement ; feu, noyade et mort sont des horloges et `alive`.
@@ -283,7 +286,10 @@ stateDiagram-v2
     Explosion --> [*]
 ```
 - Le sous-marin n'est largué que s'il existe une eau assez profonde (`berths`).
-- On monte ou descend par un salto près d'un véhicule posé, avant d'avoir tiré, une fois par tour.
+- On entre et on sort par un salto près d'un véhicule posé, avant d'avoir tiré, une fois par tour.
+- Un appui suffit à sortir : la demande attend le premier tick possible, et en vol ou en plongée le pilote descend à la pose.
+- Jamais de sortie dans la lave, le feu ou l'acide ; une fin de vol par le temps laisse le pilote à bord.
+- La vitesse se prend et se perd progressivement (`ease_toward`) ; caisse penchée, demi-tours et rotors animés, sauf sans animations.
 - La foreuse creuse et mord tant que le tir est tenu ; les bots ne la montent pas.
 
 ## Génération de carte
@@ -319,6 +325,9 @@ stateDiagram-v2
 - Une étoile ouvre le niveau suivant (seuils : `Par`, `stars.rs`) ; les anciennes sauvegardes en valent une.
 - Indice (ampoule, H, Triangle) : ni pause ni étoile perdue ; offert dès 2 défaites de suite sur "Mission ratée".
 - En mission : angle au viseur, puissance en % sur la jauge, vent sous le panneau ; les indices les citent.
+- L'élève reprend la main 15 ticks après le repos ; le repli ne reste que s'il a une bulle ou si un autre agit ensuite.
+- Le repli dure tant que le tir de l'élève vole (600 ticks au plus). Missions à deux armes : Tab, Triangle ou clic droit les échangent.
+- L'interface de mission a son échelle (`mission_scale`) ; panneau de 424 unités au plus, caméra qui dézoome pour garder élève et cibles.
 
 ### Élève de test
 `tests/suite/pupil.rs` rejoue chaque niveau juste, puis avec une seule erreur, dans les deux sens.
@@ -370,7 +379,7 @@ sequenceDiagram
 
 | Sujet | Règle |
 | --- | --- |
-| Version | `PROTOCOL_VERSION` 20 ; une variante de `Message` s'ajoute à la fin |
+| Version | `PROTOCOL_VERSION` 21 ; une variante de `Message` s'ajoute à la fin |
 | Pair muet | un petit message toutes les 150 ms, sinon SCTP bloque la reprise |
 | Écart | somme tous les 60 ticks, puis `Resync` |
 | Triche | bornes, garde de débit, journal signé et votes (`guard.rs`, `council.rs`) |
