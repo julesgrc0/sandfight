@@ -21,6 +21,7 @@ export type DiagnosticState = {
 	canvas: Size & { x: number; y: number };
 	pixels: Size;
 	insets: SafeArea;
+	usable: SafeArea;
 	covers: boolean;
 	lost: boolean;
 	band: { left: number; right: number };
@@ -63,6 +64,7 @@ export function diagnosticLines(state: DiagnosticState): string[] {
 		`canevas CSS ${size(state.canvas)} a ${point(state.canvas)}`,
 		`canevas px ${size(state.pixels)}`,
 		`marges ${state.insets.join(',')}`,
+		`marges utiles ${state.usable.join(',')}`,
 		`couvre ${yesNo(state.covers)}`,
 		`îlot perdu ${yesNo(state.lost)}, réparations ${state.repairs}`,
 		`bande ${state.band.left},${state.band.right}`,

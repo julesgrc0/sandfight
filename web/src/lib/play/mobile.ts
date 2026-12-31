@@ -1,3 +1,5 @@
+import type { SafeArea } from './safe-area';
+
 export const GAME_VIEWPORT =
 	'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
 
@@ -21,7 +23,7 @@ type CoverView = {
 	innerHeight: number;
 	screenWidth: number;
 	screenHeight: number;
-	insets: readonly number[];
+	insets: SafeArea | readonly number[];
 };
 
 type Scrollable = { style: { overflow: string; overscrollBehavior: string } };
@@ -79,6 +81,15 @@ export function islandGap(view: CoverView): { left: number; right: number } {
 	return shifted ? { left, right } : { left: 0, right: 0 };
 }
 
+export function reachableInsets(view: CoverView): SafeArea {
+	const [left, top, right, bottom] = view.insets;
+	const missing = Math.max(view.screenWidth, view.screenHeight) - view.innerWidth;
+	const shortened =
+		view.innerWidth > view.innerHeight && left > 0 !== right > 0 && missing >= MISSING_WIDTH;
+	const side = Math.max(left, right);
+	return shortened ? [side, top, side, bottom] : [left, top, right, bottom];
+}
+
 export function renewCover(meta: ViewportMeta): () => void {
 	const full = meta.content;
 	const parts = full.split(',').map((part) => part.trim());
@@ -90,7 +101,10 @@ export function renewCover(meta: ViewportMeta): () => void {
 	};
 }
 
-type CoverRepair = { read: () => CoverView | undefined; renew: () => () => void };
+type CoverRepair = {
+	read: () => CoverView | undefined;
+	renew: () => () => void;
+};
 
 export function createCoverGuard({ read, renew }: CoverRepair) {
 	let tries = 0;
