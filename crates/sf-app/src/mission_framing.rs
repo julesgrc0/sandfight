@@ -3,8 +3,8 @@ use crate::hint_bulb::{HintBubble, Hinting, hint_bubble, hint_cap, hint_cap_widt
 use crate::hints::{Cap, Controls, Hint};
 use crate::layout::Rect;
 use crate::mission_layout::{
-    ChipSize, MissionPanel, PanelContent, cap_width, clear_rects, hint_chips, hint_zone,
-    mission_panel,
+    ChipSize, MissionPanel, PanelContent, WindBox, cap_width, clear_rects, hint_chips, hint_zone,
+    mission_panel, union, wind_box,
 };
 use crate::pad_clearance::{HeldShift, Staging, Stamp};
 use crate::safe_layout::SafeScreen;
@@ -27,6 +27,7 @@ pub struct TextMetrics<'a> {
 
 pub struct MissionFraming {
     pub panel: MissionPanel,
+    pub wind: Option<WindBox>,
     pub bubble: Option<HintBubble>,
     pub safe: SafeScreen,
     pub zone: Rect,
@@ -152,9 +153,17 @@ pub fn mission_framing(
             ..panel_content(course.mission(), course.level(), touch.is_none(), text)
         },
     );
+    let wind = (course.mission().wind != 0).then(|| wind_box(&base, &panel.frame));
+    let head = wind.map_or(panel.frame, |wind| Rect {
+        h: panel
+            .frame
+            .h
+            .max(wind.frame.y + wind.frame.h - panel.frame.y),
+        ..panel.frame
+    });
     let bubble = (hinting.open && !hinting.text.is_empty())
-        .then(|| hint_bubble(&base.area, &panel.frame, hinting.text, text));
-    let covered = bubble.as_ref().map_or(panel.frame, |bubble| bubble.frame);
+        .then(|| hint_bubble(&base.area, &head, hinting.text, text));
+    let covered = bubble.as_ref().map_or(head, |bubble| bubble.frame);
     let bottom = covered.y + covered.h;
     let safe = base.under_panel(bottom);
     let pad: Option<PadLayout> = touch.map(|parts| {
@@ -214,7 +223,7 @@ pub fn mission_framing(
                 stamp,
                 core: kept,
                 pad,
-                covered,
+                covered: wind.map_or(covered, |wind| union(&covered, &wind.frame)),
                 screen: safe.screen,
             };
             let (view, held) = clear_of_pad(course, scene, text, staged, held);
@@ -224,6 +233,7 @@ pub fn mission_framing(
     };
     MissionFraming {
         panel,
+        wind,
         bubble,
         safe,
         zone,
@@ -850,6 +860,138 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_windy_mission_shows_its_wind() {
+        let font = Font::load();
+        let catalog = Catalog::load();
+        let (keys, names, pads) = (
+            Bindings::default(),
+            KeyNames::default(),
+            PadBindings::default(),
+        );
+        let windy: Vec<(Subject, Level)> = subjects()
+            .flat_map(|subject| Level::ALL.map(|level| (subject, level)))
+            .filter(|&(subject, level)| Course::new(subject, level).mission().wind != 0)
+            .collect();
+        assert_eq!(windy.len(), 8, "{windy:?}");
+        let mut wrong = Vec::new();
+        for (screen, coarse) in TEST_SCREENS {
+            let scale = ui_scale(screen, coarse);
+            let measure =
+                |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
+            let text = TextMetrics {
+                scale,
+                line: font.height() as i32 * scale,
+                measure: &measure,
+            };
+            let touch = coarse.then_some(PadParts::ALL);
+            let controls = Controls {
+                device: if coarse {
+                    Device::Touch
+                } else {
+                    Device::Keyboard
+                },
+                keys: &keys,
+                names: &names,
+                pad: &pads,
+            };
+            for &(subject, level) in &windy {
+                for open in [false, true] {
+                    let course = Course::new(subject, level);
+                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let hinting = Hinting {
+                        text: course.mission().hint,
+                        open,
+                    };
+                    let framing =
+                        mission_framing(base, &course, touch, &controls, &text, hinting, None);
+                    let wind = framing.wind.expect("wind").frame;
+                    let mut camera = Camera::at(framing.view.level as f32, framing.view.center);
+                    let grid = course.game().settings().grid_size();
+                    let reach = framing.view.reach(grid, camera.zoom);
+                    keep_in_view(&mut camera, reach, screen, true);
+                    let framed = Framed {
+                        screen,
+                        scale,
+                        touched: coarse,
+                        weapon: course.game().selected_weapon(),
+                        course: &course,
+                        framing: &framing,
+                        camera: &camera,
+                        font: &font,
+                        catalog: &catalog,
+                    };
+                    let pupil = course.pupil();
+                    let mut others = vec![
+                        ("panel", framing.panel.frame),
+                        ("body", framed.body(pupil)),
+                        ("health", framed.health_label(pupil, false)),
+                    ];
+                    if let Some(bubble) = &framing.bubble {
+                        others.push(("bubble", bubble.frame));
+                    }
+                    if coarse {
+                        let pad = played_pad(&framing, &course);
+                        others.extend(pad.parts().into_iter().map(|(_, rect)| ("pad", rect)));
+                    }
+                    let area = Rect {
+                        x: 0,
+                        y: 0,
+                        w: screen.0,
+                        h: screen.1,
+                    };
+                    let inside = wind.x >= area.x
+                        && wind.y >= area.y
+                        && wind.x + wind.w <= area.w
+                        && wind.y + wind.h <= area.h;
+                    if !inside {
+                        wrong.push((screen, subject, level, open, "screen", wind));
+                    }
+                    for (name, rect) in others {
+                        if rect.intersects(&wind) {
+                            wrong.push((screen, subject, level, open, name, wind));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+    }
+
+    #[test]
+    fn a_calm_mission_shows_no_wind() {
+        let font = Font::load();
+        let measure = |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>();
+        let text = TextMetrics {
+            scale: 1,
+            line: font.height() as i32,
+            measure: &measure,
+        };
+        let (keys, names, pad) = (
+            Bindings::default(),
+            KeyNames::default(),
+            PadBindings::default(),
+        );
+        let controls = Controls {
+            device: Device::Keyboard,
+            keys: &keys,
+            names: &names,
+            pad: &pad,
+        };
+        let course = Course::new(Subject::Weapon(WeaponKind::Rifle), Level::Easy);
+        let base = SafeScreen::new((1280, 720), Insets::default(), 1);
+        let framing = mission_framing(
+            base,
+            &course,
+            None,
+            &controls,
+            &text,
+            Hinting::default(),
+            None,
+        );
+        assert_eq!(framing.wind, None);
     }
 
     #[test]

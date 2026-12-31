@@ -87,6 +87,7 @@ pub use flyovers::{
     flyover_team, parachute_open, plane_center_x, plane_mirrored, plane_spots, plane_sprite,
 };
 use hud::Overhead;
+pub(crate) use hud::draw_wind_bar;
 pub use hud::{ChatMenuView, HudFrame};
 pub(crate) use idle_marks::draw_exhaust;
 use idle_marks::{draw_blink, draw_glint, draw_sweat};
