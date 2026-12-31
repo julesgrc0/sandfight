@@ -1779,9 +1779,12 @@ pub(super) mod tests {
             &MapOptions::default(),
             stage_seed(folded, SEED_RELIEF),
             (width, height),
-            (island::inland_span(width, sea_seed), None),
+            (
+                island::inland_span(width, sea_seed, island::Shore::Wide),
+                None,
+            ),
         );
-        island::shape(&mut terrain, sea_seed, height);
+        island::shape(&mut terrain, sea_seed, height, island::Shore::Wide);
         relief::lay_layers(
             &mut canvas,
             &terrain,

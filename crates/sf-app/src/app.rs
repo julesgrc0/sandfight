@@ -59,8 +59,8 @@ use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::language;
 use crate::layout::{
-    GestureStep, Insets, Layout, PanelGesture, PanelView, Rect as ViewRect, ScrollbarGrab,
-    inset_layout, layout, ui_scale, wheel_scroll,
+    GestureStep, Insets, Layout, PanelContent, PanelGesture, PanelView, Rect as ViewRect,
+    ScrollbarGrab, content_layout, ui_scale, wheel_scroll,
 };
 use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;
@@ -127,7 +127,7 @@ use crate::tutorial_layout::Entry;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
     LobbyView, MarkView, MenuButton, ResultCard, SettingsAction, SettingsView, SetupView,
-    SkinAction, SkinView, TextEntry, UiResources, overlay_lines,
+    SkinAction, SkinView, SkylineGuides, TextEntry, UiResources, overlay_lines,
 };
 #[cfg(not(target_os = "emscripten"))]
 use crate::ui::{NearbyListAction, NearbyListView};
@@ -145,11 +145,12 @@ use sf_assets::skin::{Skin, SkinCode};
 use sf_assets::{Icon, Rgba, RgbaImage, Sfx, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
+use sf_game::mapgen::sea_level;
 use sf_game::stress::{self, Script};
 use sf_game::tutorial::PUPIL;
 use sf_game::{
-    Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TerrainMode, TickInput,
-    TimeStage, VehicleKind, WIND_MAX,
+    Buttons, Game, GameEvent, GameSettings, MapScene, Phase, SHAPE_BOTTOM_PERCENT,
+    SHAPE_TOP_PERCENT, Season, TerrainMode, TickInput, TimeStage, VehicleKind, WIND_MAX,
 };
 use sf_game::{Load, SHELL_FIRE_RADIUS};
 use sf_lang::tr;

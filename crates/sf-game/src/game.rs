@@ -1583,7 +1583,7 @@ impl Game {
     }
 
     fn fresh_world(&self) -> (World, Vec<(i32, i32)>) {
-        if self.settings.terrain == TerrainMode::Generated {
+        if !self.settings.terrain.is_handmade() {
             let round_seed = Rng::new(self.world.seed() ^ u64::from(self.round)).next_u64();
             return mapgen::generate_scene(&self.settings, self.player_count, round_seed);
         }
@@ -1592,7 +1592,7 @@ impl Game {
     }
 
     pub fn map_from(&self, seed: u64) -> Cow<'_, [u8]> {
-        if seed == self.world.seed() || self.settings.terrain == TerrainMode::Drawn {
+        if seed == self.world.seed() || self.settings.terrain.is_handmade() {
             return Cow::Borrowed(&self.map_snapshot);
         }
         let (map, _) = mapgen::generate_scene(&self.settings, self.player_count, seed);

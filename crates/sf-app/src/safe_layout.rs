@@ -426,12 +426,13 @@ mod tests {
         }
         for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
             for lobby in [None, Some(4), Some(8)] {
-                for drawn in [false, true] {
+                for map_fields in [3, 9, 10] {
                     let tabs = [28, 41, 33].map(|width| width * metrics.scale);
                     let content = SetupContent {
                         tab,
                         lobby,
-                        drawn,
+                        map_fields,
+                        full_width_fields: 0,
                         tabs,
                         seats: 8,
                     };
