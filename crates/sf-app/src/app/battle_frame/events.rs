@@ -1,15 +1,22 @@
 use super::*;
 use crate::building_fx::{launch_puff, muzzle_point, tesla_ball};
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
+use crate::interp::Motion;
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use crate::vehicle_view::{resting_target, shown_muzzle};
+use sf_assets::Team;
 use sf_core::IVec2;
+use sf_game::tuning::SUBMARINE_WATERLINE;
 use sf_game::tuning::{FORT_LIFT, FORT_WIDTH, GIRDER_LENGTH};
 use sf_game::{Building, Load, WeaponKind};
 use sf_lang::tr;
 
 const GIRDER_SPARKS_PER_END: u32 = 5;
 const DRILL_PALETTE_RADIUS: i32 = 4;
+const BORE_SPARKS: u32 = 12;
+const BORE_HEAD_SPREAD: f32 = 4.0;
+const BORE_DUST_BACK: i32 = 24;
+const BORE_DUST_RADIUS: i32 = 2;
 const BUILDING_DUST_RADIUS: i32 = 4;
 const INTERCEPT_BURST_RADIUS: i32 = 6;
 const INTERCEPT_LABEL_LIFT: i32 = 6;
@@ -112,6 +119,8 @@ pub(in crate::app) struct EventSinks<'a> {
 pub(in crate::app) struct EventMoment<'a> {
     pub(in crate::app) game: &'a Game,
     pub(in crate::app) events: &'a [GameEvent],
+    pub(in crate::app) motion: &'a Motion,
+    pub(in crate::app) teams: &'a [Team],
     pub(in crate::app) tick: u64,
     pub(in crate::app) round: u32,
     pub(in crate::app) shelled: bool,
@@ -132,8 +141,20 @@ pub(in crate::app) fn apply_event(
             .particles
             .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
     }
+    let stage = event_fx::Stage {
+        game,
+        motion: moment.motion,
+        teams: moment.teams,
+        graphics,
+    };
+    event_fx::show(sinks.particles, sinks.effects, &stage, &event);
     match event {
-        GameEvent::Drilled { x, y, dx, dy, .. } if graphics.particles != ParticleLevel::None => {
+        GameEvent::BoreBit { x, y, .. } => {
+            sinks
+                .particles
+                .sparks((x, y), BORE_SPARKS, graphics.particles);
+        }
+        GameEvent::Drilled { unit, x, y, dx, dy } if graphics.particles != ParticleLevel::None => {
             let away = (-f32::from(dx), -f32::from(dy));
             let length = away.0.hypot(away.1).max(1.0);
             let face = Muzzle {
@@ -145,6 +166,28 @@ pub(in crate::app) fn apply_event(
             sinks
                 .particles
                 .drill(&face, &palette, rocky, graphics.particles);
+            if game
+                .vehicle_of(unit)
+                .is_some_and(|vehicle| vehicle.kind == VehicleKind::Borer)
+            {
+                let wide = Muzzle {
+                    at: (
+                        face.at.0 - f32::from(dy) * BORE_HEAD_SPREAD,
+                        face.at.1 + f32::from(dx) * BORE_HEAD_SPREAD,
+                    ),
+                    aim: face.aim,
+                };
+                sinks
+                    .particles
+                    .drill(&wide, &palette, rocky, graphics.particles);
+                let behind = (
+                    x - i32::from(dx) * BORE_DUST_BACK,
+                    y - i32::from(dy) * BORE_DUST_BACK,
+                );
+                sinks
+                    .particles
+                    .burst(behind, BORE_DUST_RADIUS, &DUST_COLORS, graphics.particles);
+            }
         }
         GameEvent::Toppled { x, y, cells } => {
             let radius = cells.isqrt().clamp(4, 14) as i32;
@@ -171,7 +214,26 @@ pub(in crate::app) fn apply_event(
                         let recoil = sinks.effects.recoil_of(vehicle);
                         (shown_muzzle(fired, rest, recoil), ShotFx::Launcher)
                     }
-                    VehicleKind::Helicopter => (vehicle_muzzle(fired), ShotFx::Gunshot),
+                    VehicleKind::Helicopter | VehicleKind::Borer => {
+                        (vehicle_muzzle(fired), ShotFx::Gunshot)
+                    }
+                    VehicleKind::Submarine => {
+                        let hull = fired.rect();
+                        let kiosk = (fired.center().x as f32, hull.min_y as f32);
+                        sinks.ripples.splash(
+                            kiosk.0,
+                            (hull.max_y + 1 - SUBMARINE_WATERLINE) as f32,
+                            RippleMode {
+                                animated: graphics.animations,
+                                level: graphics.particles,
+                            },
+                        );
+                        let muzzle = Muzzle {
+                            at: kiosk,
+                            aim: (0.0, -1.0),
+                        };
+                        (muzzle, ShotFx::Spray)
+                    }
                 };
                 sinks.particles.shoot(&muzzle, fx, graphics.particles);
             }
@@ -429,6 +491,8 @@ mod tests {
         let moment = EventMoment {
             game,
             events: &events,
+            motion: &Motion::new(),
+            teams: &[],
             tick: game.tick(),
             round: game.round(),
             shelled: false,

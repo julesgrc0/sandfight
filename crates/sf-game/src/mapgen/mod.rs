@@ -1,4 +1,5 @@
 pub(crate) mod arena;
+mod basins;
 mod breakthrough;
 mod cavern;
 mod caves;
@@ -21,8 +22,10 @@ mod walk;
 
 use crate::map_options::{Climate, Landform, LavaPools, MapOptions, Structures, Vegetation};
 use crate::scene::BridgePart;
-use crate::settings::{GameSettings, TerrainMode};
+use crate::settings::GameSettings;
+use crate::skyline::Skyline;
 pub(crate) use cavern::WALL_REACH;
+use island::Shore;
 pub use island::sea_level;
 use noise::fold_seed;
 pub use relief::smooth_profile;
@@ -118,11 +121,13 @@ impl Canvas {
         self.height
     }
 
+    #[inline(always)]
     fn index(&self, x: i32, y: i32) -> Option<usize> {
         (x >= 0 && y >= 0 && x < self.width && y < self.height)
             .then(|| y as usize * self.width as usize + x as usize)
     }
 
+    #[inline(always)]
     pub(crate) fn get(&self, x: i32, y: i32) -> Material {
         self.index(x, y)
             .map_or(Material::Bedrock, |index| self.cells[index])
@@ -134,6 +139,7 @@ impl Canvas {
         }
     }
 
+    #[inline(always)]
     pub(crate) fn is_built(&self, x: i32, y: i32) -> bool {
         self.index(x, y).is_some_and(|index| self.built[index])
     }
@@ -243,6 +249,7 @@ pub(crate) struct Terrain {
     pub chambers: Vec<Chamber>,
     pub stairways: Vec<Site>,
     pub works: Vec<Work>,
+    pub ceiling: i32,
 }
 
 impl Terrain {
@@ -263,6 +270,7 @@ impl Terrain {
             chambers: Vec::new(),
             stairways: Vec::new(),
             works: Vec::new(),
+            ceiling: 0,
         }
     }
 
@@ -337,6 +345,18 @@ pub fn generate_scene(
 ) -> (World, Vec<(i32, i32)>) {
     let _map = sf_profile::span(Name::Map);
     let (map, _) = widened(settings, player_count, seed);
+    (map.world, map.buried_crates)
+}
+
+pub fn generate_shaped(
+    settings: &GameSettings,
+    player_count: usize,
+    skyline: &Skyline,
+    seed: u64,
+) -> (World, Vec<(i32, i32)>) {
+    let _map = sf_profile::span(Name::Map);
+    let (island, terrain) = shaped_draft(settings, player_count, skyline, seed);
+    let map = widen(settings, &island, &terrain, seed);
     (map.world, map.buried_crates)
 }
 
@@ -458,7 +478,11 @@ fn open_caves(
     best
 }
 
-fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
+fn dig_underground(
+    settings: &GameSettings,
+    skyline: Option<(&Skyline, usize)>,
+    seed: u64,
+) -> Underground {
     let settings = settings.sanitized();
     let options = settings.map;
     let (width, height) = settings.map_size.dimensions();
@@ -469,15 +493,26 @@ fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
     let mut canvas = Canvas::new(width, height);
     let sea_seed = stage_seed(folded, SEED_SEA);
     let strait = (options.landform == Landform::Twins).then(|| strait::span(width, sea_seed));
-    let mut terrain = relief::shape(
-        &mut rng,
-        biome,
-        &options,
-        stage_seed(folded, SEED_RELIEF),
-        (width, height),
-        (island::inland_span(width, sea_seed), strait),
-    );
-    island::shape(&mut terrain, sea_seed, height);
+    let shore = skyline.map_or(Shore::Wide, |_| Shore::Narrow);
+    let inland = island::inland_span(width, sea_seed, shore);
+    let relief_seed = stage_seed(folded, SEED_RELIEF);
+    let mut terrain = match skyline {
+        Some((line, zones)) => {
+            relief::follow(biome, line.rows(), relief_seed, (height, zones), inland)
+        }
+        None => relief::shape(
+            &mut rng,
+            biome,
+            &options,
+            relief_seed,
+            (width, height),
+            (inland, strait),
+        ),
+    };
+    island::shape(&mut terrain, sea_seed, height, shore);
+    if skyline.is_some() {
+        basins::flood(&mut terrain, options.lakes, height);
+    }
     if options.great_bridge {
         strait::grade(&mut terrain, height);
     }
@@ -488,6 +523,9 @@ fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
         stage_seed(folded, SEED_SKIN),
     );
     island::lay_beach(&mut canvas, &terrain);
+    if skyline.is_some() {
+        island::drown_grass(&mut canvas, &terrain);
+    }
     relief::fill_lakes(&mut canvas, &terrain);
     island::fill_sea(&mut canvas, &terrain);
     let original = canvas.cells.clone();
@@ -525,7 +563,7 @@ fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
 
 pub fn bridge_parts(settings: &GameSettings, world: &World, seed: u64) -> Vec<BridgePart> {
     let settings = settings.sanitized();
-    let bridged = settings.terrain == TerrainMode::Generated
+    let bridged = settings.terrain.is_natural()
         && settings.map.landform == Landform::Twins
         && settings.map.great_bridge;
     if !bridged {
@@ -555,14 +593,28 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
     (canvas, terrain)
 }
 
+fn shaped_draft(
+    settings: &GameSettings,
+    player_count: usize,
+    skyline: &Skyline,
+    seed: u64,
+) -> (Canvas, Terrain) {
+    let drawn = Some((skyline, player_count));
+    furnish(player_count, dig_underground(settings, drawn, seed))
+}
+
 fn drafted(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Terrain) {
+    furnish(player_count, dig_underground(settings, None, seed))
+}
+
+fn furnish(player_count: usize, dug: Underground) -> (Canvas, Terrain) {
     let Underground {
         mut canvas,
         mut terrain,
         mut rng,
         folded,
         options,
-    } = dig_underground(settings, seed);
+    } = dug;
     if terrain.strait.is_some() {
         breakthrough::open_sealed(&mut canvas, &mut terrain);
     }

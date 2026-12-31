@@ -4,7 +4,7 @@ use crate::layout::shared_widths;
 use crate::list_scroll::{ListFrame, clamp_first_row};
 use crate::menu_plan::{EDGE, MenuMetrics, MenuPlan, SHOWN_NAMES};
 use crate::settings_screen::BAR_HIT_WIDTH;
-use crate::setup::{DRAWN_FIELDS, LocalSetup, MAX_SEATS, RULE_FIELDS, SetupField, SetupTab};
+use crate::setup::{LocalSetup, MAX_SEATS, RULE_FIELDS, SetupField, SetupTab};
 use crate::skin_screen::{SeatCell, seat_cell};
 use crate::widget_style::card_shadow;
 use sf_lang::tr;
@@ -20,6 +20,7 @@ const BACK: i32 = 80;
 const ACTION: i32 = 88;
 const SHUFFLE: i32 = 120;
 const MIN_PREVIEW: i32 = 139;
+const MIN_PLACEHOLDER: i32 = 60;
 const LEFT_SURPLUS: i32 = 40;
 const MAX_EXTRA_GAP: i32 = 4;
 const WIDE_BODY: i32 = 300;
@@ -66,7 +67,8 @@ pub(crate) const TEST_SCREENS: [((i32, i32), bool); 16] = [
 pub struct SetupContent {
     pub tab: SetupTab,
     pub lobby: Option<usize>,
-    pub drawn: bool,
+    pub map_fields: usize,
+    pub full_width_fields: usize,
     pub tabs: [i32; 3],
     pub seats: usize,
 }
@@ -284,6 +286,16 @@ fn column_rows(count: usize, columns: usize) -> Vec<Vec<usize>> {
         .collect()
 }
 
+fn map_rows(fields: usize, full_width: usize, columns: usize) -> Vec<Vec<usize>> {
+    let mut rows = column_rows(full_width, 1);
+    rows.extend(
+        column_rows(fields - full_width, columns)
+            .into_iter()
+            .map(|row| row.into_iter().map(|field| field + full_width).collect()),
+    );
+    rows
+}
+
 fn seat_lines(content: &SetupContent) -> usize {
     match content.lobby {
         Some(players) => players.min(MAX_SEATS),
@@ -301,14 +313,6 @@ fn rule_rows(rows: i32) -> Vec<Vec<usize>> {
             .map(|first| vec![first, first + 1]),
     );
     all
-}
-
-fn map_field_count(drawn: bool) -> usize {
-    if drawn {
-        DRAWN_FIELDS.len()
-    } else {
-        crate::setup::GENERATED_FIELDS.len()
-    }
 }
 
 struct Sizes {
@@ -416,7 +420,7 @@ fn wide_layout(
         return None;
     }
     let legend = LEGEND * scale;
-    let fields = map_field_count(content.drawn);
+    let fields = content.map_fields;
     let attempts = [
         (metrics.button(), RULE_ROWS),
         (metrics.button(), RULE_ROWS - 1),
@@ -427,7 +431,7 @@ fn wide_layout(
         .into_iter()
         .flat_map(|columns| attempts.map(|attempt| (columns, attempt)))
         .find_map(|(columns, (button, rules_count))| {
-            let map_rows = column_rows(fields, columns);
+            let map_rows = map_rows(fields, content.full_width_fields, columns);
             let sizes = Sizes::new(metrics, button);
             let row = sizes.row;
             let available = size.1 - edge - shadow - (edge + row + 2 * gap);
@@ -440,7 +444,12 @@ fn wide_layout(
                 };
             let rules = head + sizes.stack(rules_count);
             let list = sizes.stack(map_rows.len() as i32);
-            let map_min = 2 * pad + row + 2 * gap + MIN_PREVIEW * scale + list;
+            let preview = if content.full_width_fields > 0 {
+                MIN_PLACEHOLDER
+            } else {
+                MIN_PREVIEW
+            };
+            let map_min = 2 * pad + row + 2 * gap + preview * scale + list;
             let column = players + card_gap + rules;
             (column <= available && map_min <= available).then_some((
                 sizes,
@@ -597,9 +606,9 @@ fn wide_layout(
     })
 }
 
-fn map_tab(sizes: &Sizes, body: Rect, drawn: bool) -> MapPanel {
+fn map_tab(sizes: &Sizes, body: Rect, fields: usize) -> MapPanel {
     let (gap, row) = (sizes.gap, sizes.row);
-    let rows = column_rows(map_field_count(drawn), 1);
+    let rows = column_rows(fields, 1);
     let bottom = body.y + body.h;
     let stacked_preview = (body.w / 2).min(body.h * NARROW_PREVIEW_PERCENT / 100);
     let cramped = body.h < stacked_preview + 4 * row + 3 * gap;
@@ -749,7 +758,7 @@ fn tabbed_layout(size: (i32, i32), metrics: MenuMetrics, content: &SetupContent)
         title,
         action,
         tabs,
-        map: shown(SetupTab::Map).then(|| map_tab(&sizes, body, content.drawn)),
+        map: shown(SetupTab::Map).then(|| map_tab(&sizes, body, content.map_fields)),
         people: shown(SetupTab::Players).then(|| people_tab(&sizes, body, content)),
         rules: shown(SetupTab::Rules).then(|| rules_tab(&sizes, body)),
     }
@@ -1013,6 +1022,7 @@ mod tests {
     use crate::map_preview::{fitted, shown_columns};
     use crate::menu_plan::{client_items, nearby_items};
     use crate::safe_layout::{menu_metrics, within};
+    use crate::setup::{DRAWN_FIELDS, GENERATED_FIELDS, SHAPED_FIELDS};
     use sf_game::MapSize;
 
     struct Case {
@@ -1022,11 +1032,23 @@ mod tests {
         layout: SetupLayout,
     }
 
+    fn full_width(map_fields: usize) -> usize {
+        if map_fields == SHAPED_FIELDS.len() {
+            DRAWN_FIELDS.len()
+        } else {
+            0
+        }
+    }
+
     fn cases() -> Vec<Case> {
         let mut cases = Vec::new();
         for (screen, coarse) in TEST_SCREENS {
             for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
-                for drawn in [false, true] {
+                for map_fields in [
+                    GENERATED_FIELDS.len(),
+                    DRAWN_FIELDS.len(),
+                    SHAPED_FIELDS.len(),
+                ] {
                     for (lobby, seats) in [
                         (None, 2),
                         (None, 4),
@@ -1040,7 +1062,8 @@ mod tests {
                         let content = SetupContent {
                             tab,
                             lobby,
-                            drawn,
+                            map_fields,
+                            full_width_fields: full_width(map_fields),
                             tabs,
                             seats,
                         };
@@ -1066,7 +1089,7 @@ mod tests {
         fn lists(&self) -> Vec<(&FieldList, usize)> {
             let map = self.layout.map.as_ref();
             let rules = self.layout.rules.as_ref();
-            map.map(|map| (&map.list, map_field_count(self.content.drawn)))
+            map.map(|map| (&map.list, self.content.map_fields))
                 .into_iter()
                 .chain(rules.map(|rules| (&rules.list, RULE_FIELDS.len())))
                 .collect()
@@ -1176,7 +1199,8 @@ mod tests {
             let content = SetupContent {
                 tab: SetupTab::Players,
                 lobby: None,
-                drawn: false,
+                map_fields: GENERATED_FIELDS.len(),
+                full_width_fields: 0,
                 tabs: [28, 41, 33],
                 seats,
             };
@@ -1262,10 +1286,10 @@ mod tests {
                 continue;
             };
             let scale = case.metrics.scale;
-            let (width, height) = if case.layout.tabs.is_empty() {
-                (300, 139)
-            } else {
-                (120, 56)
+            let (width, height) = match case.layout.tabs.is_empty() {
+                true if case.content.full_width_fields > 0 => (300, MIN_PLACEHOLDER),
+                true => (300, 139),
+                false => (120, 56),
             };
             assert!(
                 map.preview.w >= width * scale && map.preview.h >= height * scale,
@@ -1278,7 +1302,10 @@ mod tests {
 
     #[test]
     fn the_map_picture_fills_its_frame() {
-        for case in cases().iter().filter(|case| !case.content.drawn) {
+        for case in cases()
+            .iter()
+            .filter(|case| case.content.map_fields == GENERATED_FIELDS.len())
+        {
             let Some(map) = &case.layout.map else {
                 continue;
             };

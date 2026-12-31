@@ -40,6 +40,7 @@ pub mod season;
 pub mod settings;
 mod shield;
 pub mod showcase;
+pub mod skyline;
 pub mod spawn;
 pub mod stress;
 pub mod time_split;
@@ -85,6 +86,7 @@ pub use scene::{
 };
 pub use season::{Season, SeasonMode};
 pub use settings::{AimGuide, CrateRate, GameSettings, MapSize, TerrainMode};
+pub use skyline::{SHAPE_BOTTOM_PERCENT, SHAPE_TOP_PERCENT, Skyline};
 pub use spawn::drop_positions;
 pub use time_split::{TIME_CHOICE_GUARD_TICKS, TIME_CHOICE_TICKS, TimeSplit, TimeStage};
 pub use trajectory::{Trajectory, aim_trajectory, sight_line};

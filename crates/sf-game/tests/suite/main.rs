@@ -1,6 +1,7 @@
 mod arsenal;
 mod attribution;
 mod battle;
+mod borer;
 mod bot;
 mod bot_duels;
 mod bot_endurance;
@@ -41,6 +42,7 @@ mod seasons;
 mod settings;
 mod shield;
 mod showcase;
+mod skyline;
 mod specks;
 mod structures;
 mod sudden_death;

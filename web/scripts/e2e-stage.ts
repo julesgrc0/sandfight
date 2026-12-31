@@ -145,8 +145,7 @@ const PHONE_PATH_TO_MATCH = [
 	[421, 82],
 	[605, 142],
 	[605, 192],
-	[748, 30],
-	[420, 227]
+	[748, 30]
 ];
 const PHONE_EMPTY = [420, 300];
 const PHONE_PLAY = { x: 422, y: 163 };
@@ -184,11 +183,14 @@ const DESKTOP_PATH_TO_JOIN = [
 const DESKTOP_CODE_FIELD = { x: 640, y: 310 };
 const DESKTOP_TEXT_AREA = { x: 448, y: 296, width: 384, height: 28 };
 const LINK = 'https://sandfight.example/play#join=K7Q2PX';
-const DESKTOP_PATH_TO_LESSON = [
-	[480, 283],
-	[480, 358],
-	[858, 84],
-	[288, 254]
+type NamedClick = { name: string; x: number; y: number };
+
+const CLICK_SHARE = 0.05;
+const DESKTOP_PATH_TO_LESSON: NamedClick[] = [
+	{ name: 'Jouer', x: 480, y: 283 },
+	{ name: 'Tutoriel', x: 480, y: 358 },
+	{ name: 'onglet Bac à sable', x: 858, y: 84 },
+	{ name: 'leçon Terre', x: 700, y: 236 }
 ];
 const LESSON_VIEWPORT = { width: 960, height: 600 };
 const TERRAIN_AREA = { x: 490, y: 230, width: 370, height: 250 };
@@ -199,11 +201,11 @@ const PAD_DOWN = 13;
 const DRAG_TO = { x: 910, y: 250 };
 const OUTSIDE = { x: 930, y: 560 };
 const MOVE_AFTER = { x: 910, y: 300 };
-const DESKTOP_PATH_TO_MISSION = [
-	[640, 343],
-	[640, 418],
-	[285, 186]
+const PATH_TO_TUTORIAL: NamedClick[] = [
+	{ name: 'Jouer', x: 640, y: 343 },
+	{ name: 'Tutoriel', x: 640, y: 418 }
 ];
+const ROCKET_MISSION: NamedClick = { name: 'Roquette Facile', x: 380, y: 280 };
 const MISSION_PANEL_AREA = { x: 384, y: 6, width: 510, height: 64 };
 
 async function settled(page: Page, ms: number) {
@@ -519,6 +521,20 @@ async function differingPixels(page: Page, before: Buffer, after: Buffer): Promi
 		},
 		[before.toString('base64'), after.toString('base64')]
 	);
+}
+
+async function followPath(page: Page, path: NamedClick[]) {
+	const { width, height } = page.viewportSize()!;
+	let before = await page.screenshot();
+	for (const { name, x, y } of path) {
+		await click(page, x, y);
+		const after = await page.screenshot();
+		const share = (await differingPixels(page, before, after)) / (width * height);
+		if (share <= CLICK_SHARE) {
+			throw new Error(`clic "${name}" (${x}, ${y}) : l'écran n'a pas changé`);
+		}
+		before = after;
+	}
 }
 
 async function touch(page: Page, session: CDPSession, x: number, y: number) {
@@ -1317,7 +1333,7 @@ async function desktopRelease() {
 	});
 	const page = await context.newPage();
 	await loaded(page);
-	for (const [x, y] of DESKTOP_PATH_TO_LESSON) await click(page, x, y);
+	await followPath(page, DESKTOP_PATH_TO_LESSON);
 	const terrain = () => page.screenshot({ clip: TERRAIN_AREA });
 	const settle = () => settled(page, 900);
 
@@ -1542,7 +1558,7 @@ async function desktopWheel() {
 	});
 	const page = await context.newPage();
 	await loaded(page);
-	for (const [x, y] of DESKTOP_PATH_TO_LESSON) await click(page, x, y);
+	await followPath(page, DESKTOP_PATH_TO_LESSON);
 	await page.mouse.move(WHEEL_AT.x, WHEEL_AT.y);
 	const widest = async () => {
 		for (let i = 0; i < 8; i += 1) {
@@ -1584,12 +1600,10 @@ async function tutorial() {
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
 	await loaded(page);
-	const [play, menu, card] = DESKTOP_PATH_TO_MISSION;
-	await click(page, play[0], play[1]);
-	await click(page, menu[0], menu[1]);
+	await followPath(page, PATH_TO_TUTORIAL);
 	const listed = await page.screenshot({ clip: MISSION_PANEL_AREA });
 	await capture(page, 'tutoriel-page');
-	await click(page, card[0], card[1]);
+	await followPath(page, [ROCKET_MISSION]);
 	await settled(page, 1500);
 	const playing = await page.screenshot({ clip: MISSION_PANEL_AREA });
 	await capture(page, 'tutoriel-mission');

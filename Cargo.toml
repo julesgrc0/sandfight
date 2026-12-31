@@ -141,7 +141,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.web.package.sf-game]
-opt-level = 2
+opt-level = "z"
 
 [profile.web.package.sf-profile]
 opt-level = 3

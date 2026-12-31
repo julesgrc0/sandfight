@@ -70,7 +70,8 @@ export const en: Messages = {
 		loading: 'Loading...',
 		error: 'Error',
 		back: 'Back',
-		loadFailed: 'Could not load the game.'
+		loadFailed: 'Could not load the game.',
+		crashed: 'The game stopped. Reload the page to play again.'
 	},
 	credits: {
 		home: 'Home',

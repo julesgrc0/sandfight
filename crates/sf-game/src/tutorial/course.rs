@@ -118,6 +118,7 @@ fn staged(mission: &Mission) -> Game {
         for vehicle in &mut game.vehicles {
             vehicle.motion = VehicleMotion::Grounded;
         }
+        game.float_vehicles();
     }
     for &(kind, spot) in mission.buildings {
         let top_left = standing(&world, spot, kind.size());
@@ -288,8 +289,15 @@ impl Course {
         self.turns_left() == Some(0)
     }
 
+    fn scuttling(&self) -> bool {
+        matches!(
+            self.current().map(|step| step.goal),
+            Some(Goal::See(Signal::Scuttled, _))
+        )
+    }
+
     fn wrecked(&self) -> bool {
-        self.mission.vehicle.is_some() && self.game.vehicles().is_empty()
+        self.mission.vehicle.is_some() && self.game.vehicles().is_empty() && !self.scuttling()
     }
 
     pub fn role(&self, player: u8) -> Option<Role> {
@@ -530,6 +538,9 @@ impl Course {
                     .is_some_and(|vehicle| vehicle.motion == VehicleMotion::Grounded);
                 parked && self.pupil_in(area)
             }
+            Goal::See(Signal::Scuttled, Some(area)) => {
+                self.game.vehicles().is_empty() && self.pupil_in(area)
+            }
             Goal::AtLeast(area, material, cells) => self.count(area, material) >= cells,
             Goal::See(signal, area) => fresh.iter().any(|event| seen(event, signal, area)),
             Goal::Outlast => !self.under_threat() && !self.game.in_motion(),
@@ -611,10 +622,19 @@ impl Course {
             return false;
         };
         let tank = vehicle.kind == VehicleKind::Tank;
+        let helicopter = vehicle.kind == VehicleKind::Helicopter;
+        let diving = self.game.dive_in_hand().is_some();
         let manoeuvring = matches!(phase, Phase::Action | Phase::Retreat);
+        if vehicle.kind == VehicleKind::Submarine {
+            return match tip {
+                Tip::Fly | Tip::Point | Tip::Fire => diving,
+                Tip::Leave => manoeuvring,
+                _ => false,
+            };
+        }
         match tip {
-            Tip::Drive => tank && manoeuvring,
-            Tip::Fly => !tank && phase == Phase::Action,
+            Tip::Drive => !helicopter && manoeuvring,
+            Tip::Fly => helicopter && phase == Phase::Action,
             Tip::Aim => tank && phase == Phase::Action,
             Tip::Fire => phase == Phase::Action && (!tank || !self.game.shot_fired),
             Tip::Leave => manoeuvring,
@@ -637,7 +657,7 @@ impl Course {
                     kind: MarkKind::Work,
                 })
                 .collect(),
-            Goal::See(Signal::Landed, Some(area)) => mark(area, MarkKind::Zone),
+            Goal::See(Signal::Landed | Signal::Scuttled, Some(area)) => mark(area, MarkKind::Zone),
             Goal::Destroy | Goal::See(_, None) => self
                 .targets()
                 .filter(|unit| unit.alive)

@@ -120,8 +120,10 @@ pub fn save_brains(editor: &mut BrainEditor, assets: &Path) -> Result<(), String
     if let Some(problem) = editor.problem() {
         return Err(format!("Enregistrement refusé : {problem}"));
     }
-    std::fs::write(path, editor.file_text())
+    std::fs::write(&path, editor.file_text())
         .map_err(|error| format!("Erreur d'écriture de bots.json : {error}"))?;
+    std::fs::write(path.with_extension("bin"), editor.file_bytes())
+        .map_err(|error| format!("Erreur d'écriture de bots.bin : {error}"))?;
     editor.mark_saved();
     Ok(())
 }
@@ -512,6 +514,21 @@ mod tests {
         let root = scratch(name);
         std::fs::create_dir_all(root.join("crates/sf-game/data")).unwrap();
         (root.join("crates/sf-assets"), root.join(BOTS_FILE))
+    }
+
+    #[test]
+    fn saving_the_brains_packs_them_next_to_the_json() {
+        let (assets, file) = scratch_repository("packed");
+        std::fs::write(&file, Brains::shipped().to_json()).unwrap();
+        let mut session = DevSession::default();
+        session.open_brains(&assets);
+        assert!(session.brains.as_mut().unwrap().set_tuning("aim_noise", 30));
+        assert!(session.save_brains(&assets));
+        let saved = Brains::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            std::fs::read(file.with_extension("bin")).unwrap(),
+            saved.packed()
+        );
     }
 
     #[test]

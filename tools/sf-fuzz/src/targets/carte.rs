@@ -1,6 +1,7 @@
 use super::{kind, label};
 use crate::engine::Target;
 use sf_core::IRect;
+use sf_game::{GameSettings, MapSize, Skyline, TerrainMode, ZoneData};
 use sf_sim::{Material, World};
 
 const TICKS: u32 = 60;
@@ -62,13 +63,41 @@ fn with_rect(rect: IRect, data: &[u8]) -> Vec<u8> {
 fn corpus() -> Vec<Vec<u8>> {
     let world = sample();
     let part = IRect::new(8, 8, 40, 30);
+    let mut skyline = vec![2];
+    skyline.extend(Skyline::flat(&settings()).encode());
     let mut snapshot = vec![0];
     snapshot.extend(world.snapshot());
     vec![
+        skyline,
         snapshot,
         with_rect(whole(), &world.encode_materials(whole())),
         with_rect(part, &world.encode_materials(part)),
     ]
+}
+
+fn settings() -> GameSettings {
+    GameSettings {
+        map_size: MapSize::Small,
+        terrain: TerrainMode::Shaped,
+        ..GameSettings::default()
+    }
+}
+
+fn skyline(bytes: &[u8]) -> u64 {
+    let settings = settings();
+    let zone = ZoneData {
+        index: 0,
+        encoded: bytes.to_vec(),
+    };
+    let read = Skyline::of_zones(&settings, 2, &[zone]);
+    assert_eq!(Skyline::decode(&settings, &read.encode()), Some(read));
+    match Skyline::decode(&settings, bytes) {
+        Some(line) => {
+            assert_eq!(line.encode(), bytes);
+            label("ligne:ok")
+        }
+        None => label("ligne:refusee"),
+    }
 }
 
 fn settle(world: &mut World) {
@@ -81,6 +110,9 @@ fn run(input: &[u8]) -> u64 {
     let Some((&mode, rest)) = input.split_first() else {
         return label("vide");
     };
+    if mode & 2 != 0 {
+        return skyline(rest);
+    }
     if mode & 1 == 0 {
         return match World::from_snapshot(rest) {
             Ok(mut world) => {

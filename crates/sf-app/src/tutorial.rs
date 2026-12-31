@@ -15,7 +15,12 @@ const STAR_SECONDS: f32 = 0.2;
 pub const VEHICLES_TAB: &str = "Véhicules";
 pub const ELEMENTS_TAB: &str = "Bac à sable";
 pub const MISSIONS: usize = WeaponKind::COUNT;
-pub const VEHICLES: [VehicleKind; 2] = [VehicleKind::Tank, VehicleKind::Helicopter];
+pub const VEHICLES: [VehicleKind; 4] = [
+    VehicleKind::Tank,
+    VehicleKind::Helicopter,
+    VehicleKind::Borer,
+    VehicleKind::Submarine,
+];
 
 const TARGET_SKIN: Skin = Skin {
     color: Team::Red,
@@ -105,6 +110,8 @@ pub fn vehicle_name(kind: VehicleKind) -> &'static str {
     match kind {
         VehicleKind::Tank => "Char",
         VehicleKind::Helicopter => "Hélicoptère",
+        VehicleKind::Borer => "Foreuse",
+        VehicleKind::Submarine => "Sous-marin",
     }
 }
 
@@ -490,12 +497,12 @@ mod tests {
     #[test]
     fn stars_are_counted_over_the_whole_page() {
         let mut progress = TutorialProgress::default();
-        assert_eq!(progress.star_count(), (0, 352));
+        assert_eq!(progress.star_count(), (0, 370));
         progress.finish(weapon(WeaponKind::Rocket), Level::Easy, 3);
         progress.finish(weapon(WeaponKind::Rocket), Level::Medium, 1);
         progress.finish(Subject::Vehicle(VehicleKind::Tank), Level::Easy, 2);
         progress.finish_lesson(Material::Sand);
-        assert_eq!(progress.star_count(), (7, 352));
+        assert_eq!(progress.star_count(), (7, 370));
     }
 
     #[test]
@@ -578,7 +585,7 @@ mod tests {
     fn every_easy_mission_is_suggested_before_any_medium_one() {
         let mut progress = TutorialProgress::default();
         let page: Vec<Subject> = subjects().collect();
-        assert_eq!(page.len(), MISSIONS + 2);
+        assert_eq!(page.len(), MISSIONS + 4);
         assert_eq!(progress.suggested(), Some((page[0], Level::Easy)));
         for subject in &page[..3] {
             progress.finish(*subject, Level::Easy, 1);

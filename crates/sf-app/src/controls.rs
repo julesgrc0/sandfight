@@ -308,10 +308,11 @@ impl BattleControls {
             && !self.menu_open
             && !game.charging()
             && game.phase() == Phase::Action
-            && game.selected_weapon().spec().aiming.needs_target()
-            && game
-                .active_unit()
-                .is_some_and(|unit| game.vehicle_of(unit).is_none())
+            && (game.dive_in_hand().is_some()
+                || (game.selected_weapon().spec().aiming.needs_target()
+                    && game
+                        .active_unit()
+                        .is_some_and(|unit| game.vehicle_of(unit).is_none())))
     }
 
     fn place_with_pad(&mut self, game: &Game, commands: &mut Vec<Command>) {
@@ -512,7 +513,7 @@ impl BattleControls {
             }
             return;
         }
-        if game.selected_weapon().spec().aiming.needs_target()
+        if (game.selected_weapon().spec().aiming.needs_target() || game.dive_in_hand().is_some())
             && let Some(cell) = mouse_cell
         {
             commands.push(Command::SetTarget(cell));

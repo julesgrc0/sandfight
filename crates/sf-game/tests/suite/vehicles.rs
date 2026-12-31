@@ -8,7 +8,7 @@ use sf_game::{
 };
 use sf_sim::{Material, World};
 
-fn vehicle_settings() -> GameSettings {
+pub(crate) fn vehicle_settings() -> GameSettings {
     GameSettings {
         units_per_player: 1,
         crates: CrateRate::Off,
@@ -32,7 +32,7 @@ fn island_map() -> World {
     world
 }
 
-fn next_turn(game: &mut Game) -> Vec<GameEvent> {
+pub(crate) fn next_turn(game: &mut Game) -> Vec<GameEvent> {
     let turn = game.turns_played();
     let mut events = game.drain_events();
     game.step(&command(Command::SkipTurn));
@@ -94,8 +94,13 @@ fn the_hauler_drops_a_vehicle_on_land() {
             .all(|vehicle| vehicle.motion == VehicleMotion::Grounded)));
         for vehicle in game.vehicles() {
             let rect = vehicle.rect();
-            assert_eq!(rect.max_y, 199, "seed {seed}");
-            assert!(rect.max_x >= 120 && rect.min_x <= 359, "seed {seed}");
+            if vehicle.kind == VehicleKind::Submarine {
+                assert_eq!(rect.max_y, 237, "seed {seed}");
+                assert!(rect.max_x < 120 || rect.min_x > 359, "seed {seed}");
+            } else {
+                assert_eq!(rect.max_y, 199, "seed {seed}");
+                assert!(rect.max_x >= 120 && rect.min_x <= 359, "seed {seed}");
+            }
         }
     }
 }
@@ -123,7 +128,7 @@ fn nothing_is_dropped_underground() {
     }
 }
 
-fn parked(game: &mut Game, kind: VehicleKind, x: i32) -> u8 {
+pub(crate) fn parked(game: &mut Game, kind: VehicleKind, x: i32) -> u8 {
     let top = 200 - kind.size().1;
     let id = game
         .spawn_vehicle(kind, IVec2 { x, y: top })
@@ -135,14 +140,14 @@ fn parked(game: &mut Game, kind: VehicleKind, x: i32) -> u8 {
     id
 }
 
-fn vehicle(game: &Game, id: u8) -> &sf_game::Vehicle {
+pub(crate) fn vehicle(game: &Game, id: u8) -> &sf_game::Vehicle {
     game.vehicles()
         .iter()
         .find(|vehicle| vehicle.id == id)
         .expect("vehicle")
 }
 
-fn unit_of(game: &Game, id: u8) -> &Unit {
+pub(crate) fn unit_of(game: &Game, id: u8) -> &Unit {
     &game.units()[usize::from(id)]
 }
 
@@ -156,7 +161,7 @@ fn skip_to_unit(game: &mut Game, unit: u8) {
     assert_eq!(game.active_unit(), Some(unit));
 }
 
-fn duel(settings: GameSettings, map: &World, xs: [i32; 2]) -> Game {
+pub(crate) fn duel(settings: GameSettings, map: &World, xs: [i32; 2]) -> Game {
     let spawns = xs.map(|x| IVec2 { x, y: 0 });
     let settings = GameSettings {
         vehicles: false,
@@ -169,7 +174,7 @@ fn duel(settings: GameSettings, map: &World, xs: [i32; 2]) -> Game {
     game
 }
 
-fn tap(game: &mut Game, buttons: Buttons) -> Vec<GameEvent> {
+pub(crate) fn tap(game: &mut Game, buttons: Buttons) -> Vec<GameEvent> {
     game.step(&held(buttons));
     let mut events = game.drain_events();
     game.step(&idle());
@@ -177,7 +182,7 @@ fn tap(game: &mut Game, buttons: Buttons) -> Vec<GameEvent> {
     events
 }
 
-fn drive(game: &mut Game, buttons: Buttons, ticks: u32) -> Vec<GameEvent> {
+pub(crate) fn drive(game: &mut Game, buttons: Buttons, ticks: u32) -> Vec<GameEvent> {
     let mut events = Vec::new();
     for _ in 0..ticks {
         game.step(&held(buttons));
@@ -186,7 +191,7 @@ fn drive(game: &mut Game, buttons: Buttons, ticks: u32) -> Vec<GameEvent> {
     events
 }
 
-fn rest(game: &mut Game, ticks: u32) -> Vec<GameEvent> {
+pub(crate) fn rest(game: &mut Game, ticks: u32) -> Vec<GameEvent> {
     let mut events = Vec::new();
     for _ in 0..ticks {
         game.step(&idle());

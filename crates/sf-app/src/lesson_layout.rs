@@ -124,6 +124,17 @@ fn covered(chips: &[HintChip], marks: &[Rect]) -> i64 {
         .sum()
 }
 
+pub fn hint_zone(stage: &Rect, drawing: &Rect, inset: i32) -> Rect {
+    let top = stage.y.max(drawing.y);
+    let bottom = (stage.y + stage.h).min(drawing.y + drawing.h) - inset;
+    Rect {
+        x: stage.x + inset,
+        y: top,
+        w: (stage.w - 2 * inset).max(1),
+        h: (bottom - top).max(0),
+    }
+}
+
 pub fn hint_place(chips: Vec<HintChip>, top: i32, marks: &[Rect]) -> Vec<HintChip> {
     let low = covered(&chips, marks);
     let Some(first) = chips.iter().map(|chip| chip.frame.y).min() else {
@@ -504,6 +515,36 @@ mod tests {
             y,
             w: 20,
             h,
+        }
+    }
+
+    #[test]
+    fn a_hint_stays_inside_the_drawing_with_a_margin() {
+        let stage = Rect {
+            x: 0,
+            y: 80,
+            w: 640,
+            h: 572,
+        };
+        for drawing in [
+            Rect {
+                x: 190,
+                y: 87,
+                w: 900,
+                h: 550,
+            },
+            Rect {
+                x: -40,
+                y: 40,
+                w: 900,
+                h: 700,
+            },
+        ] {
+            let zone = hint_zone(&stage, &drawing, 10);
+            let bottom = zone.y + zone.h;
+            assert_eq!(bottom, (drawing.y + drawing.h).min(stage.y + stage.h) - 10);
+            assert!(zone.y >= drawing.y && zone.y >= stage.y);
+            assert_eq!((zone.x, zone.w), (10, 620));
         }
     }
 

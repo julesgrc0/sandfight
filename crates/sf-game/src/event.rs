@@ -72,6 +72,9 @@ pub enum GameEvent {
     TeleportFailed,
     WallBuilt {
         cells: u32,
+        left: i32,
+        right: i32,
+        bottom: i32,
     },
     GirderUnfolded {
         x: i32,
@@ -192,6 +195,9 @@ pub enum GameEvent {
         vehicle: u8,
         amount: i32,
     },
+    SelfDestructArmed {
+        vehicle: u8,
+    },
     VehicleDestroyed {
         vehicle: u8,
         x: i32,
@@ -203,6 +209,15 @@ pub enum GameEvent {
     },
     FlightEnded {
         vehicle: u8,
+    },
+    BoringStarted {
+        vehicle: u8,
+        unit: u8,
+    },
+    BoreBit {
+        vehicle: u8,
+        x: i32,
+        y: i32,
     },
     UnitCrushed {
         vehicle: u8,

@@ -70,7 +70,8 @@ export const id: Messages = {
 		loading: 'Memuat...',
 		error: 'Galat',
 		back: 'Kembali',
-		loadFailed: 'Gagal memuat permainan.'
+		loadFailed: 'Gagal memuat permainan.',
+		crashed: 'Permainan berhenti. Muat ulang halaman untuk bermain lagi.'
 	},
 	credits: {
 		home: 'Beranda',

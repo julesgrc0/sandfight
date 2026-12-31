@@ -1,5 +1,7 @@
 use crate::anim::ease_out_cubic;
 use crate::building_fx::Barrels;
+use crate::head_turn::HeadTurns;
+use crate::staging::Staging;
 use crate::vehicle_rest::{Rest, VehicleRests};
 use crate::vehicle_view::resting_target;
 use sf_core::IVec2;
@@ -297,6 +299,7 @@ pub enum Tone {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Floater<'a> {
+    pub struck: Option<Struck>,
     pub x: i32,
     pub y: f32,
     pub text: &'a str,
@@ -312,8 +315,8 @@ pub struct Discharge {
     age: f32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Struck {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
     Unit(u8),
     Vehicle(u8),
     Building(u8),
@@ -355,6 +358,8 @@ pub struct Effects {
     discharges: Vec<Discharge>,
     live_water: Vec<(Vec<IVec2>, f32)>,
     rests: VehicleRests,
+    staging: Staging,
+    heads: HeadTurns,
 }
 
 impl Default for Effects {
@@ -382,6 +387,8 @@ impl Effects {
             discharges: Vec::new(),
             live_water: Vec::new(),
             rests: VehicleRests::default(),
+            staging: Staging::default(),
+            heads: HeadTurns::default(),
         }
     }
 
@@ -542,6 +549,19 @@ impl Effects {
             .iter()
             .map(|vehicle| (vehicle.id, resting_target(game.world(), vehicle)));
         self.rests.settle(targets, dt, smooth);
+        let angles = game.vehicles().iter().map(|vehicle| {
+            let angle = if vehicle.boring() {
+                vehicle.aim_tenths as f32 / 10.0
+            } else {
+                0.0
+            };
+            (vehicle.id, angle)
+        });
+        self.heads.settle(angles, dt, smooth);
+    }
+
+    pub fn head_of(&self, vehicle: u8) -> Option<f32> {
+        self.heads.of(vehicle)
     }
 
     pub fn rest_of(&self, vehicle: u8) -> Option<Rest> {
@@ -586,6 +606,7 @@ impl Effects {
             let fading =
                 ((progress - FLOATER_FADE_START) / (1.0 - FLOATER_FADE_START)).clamp(0.0, 1.0);
             Floater {
+                struck: announcement.damage.map(|damage| damage.target),
                 x: announcement.x,
                 y: announcement.y as f32 - FLOATER_RISE_CELLS * ease_out_cubic(progress),
                 text: &announcement.text,
@@ -713,6 +734,15 @@ impl Effects {
             *age += dt;
         }
         self.live_water.retain(|&(_, age)| age < LIVE_WATER_SECONDS);
+        self.staging.advance(dt);
+    }
+
+    pub fn staging(&self) -> &Staging {
+        &self.staging
+    }
+
+    pub fn staging_mut(&mut self) -> &mut Staging {
+        &mut self.staging
     }
 
     pub fn rings(&self) -> Vec<Ring> {
@@ -762,6 +792,68 @@ mod tests {
         for _ in 0..(seconds * rate as f32).round() as u32 {
             effects.advance(1.0 / rate as f32);
         }
+    }
+
+    #[test]
+    fn the_borer_head_rests_level_once_the_work_is_over() {
+        let mut map = sf_sim::World::new(480, 270, 11);
+        for y in 200..270 {
+            for x in 0..480 {
+                map.place(x, y, sf_sim::Material::Rock);
+            }
+        }
+        let settings = sf_game::GameSettings {
+            units_per_player: 1,
+            wind: false,
+            vehicles: false,
+            ..sf_game::GameSettings::default()
+        };
+        let spawns = [
+            sf_core::IVec2 { x: 60, y: 0 },
+            sf_core::IVec2 { x: 92, y: 0 },
+        ];
+        let mut game = sf_game::Game::with_spawns(settings, 2, &map, 1, &spawns);
+        for _ in 0..5000 {
+            if game.phase() == sf_game::Phase::Action {
+                break;
+            }
+            game.step(&sf_game::TickInput::default());
+        }
+        let (_, height) = sf_game::VehicleKind::Borer.size();
+        game.spawn_vehicle(
+            sf_game::VehicleKind::Borer,
+            sf_core::IVec2 {
+                x: 99,
+                y: 200 - height,
+            },
+        )
+        .expect("room for the borer");
+        for _ in 0..60 {
+            game.step(&sf_game::TickInput::default());
+        }
+        crate::test_game::press(&mut game, sf_game::Buttons::BACKFLIP);
+        crate::test_game::press(&mut game, sf_game::Buttons::FIRE);
+        let id = game.vehicles()[0].id;
+        for _ in 0..4 {
+            game.step(&sf_game::TickInput {
+                buttons: sf_game::Buttons::FIRE | sf_game::Buttons::UP,
+                commands: Vec::new(),
+            });
+        }
+        let mut effects = Effects::new();
+        effects.settle_vehicles(&game, 1.0, false);
+        assert!(game.vehicles()[0].boring());
+        assert!(effects.head_of(id).is_some_and(|angle| angle != 0.0));
+        for _ in 0..2000 {
+            if !game.vehicles()[0].boring() {
+                break;
+            }
+            game.step(&sf_game::TickInput::default());
+        }
+        assert!(!game.vehicles()[0].boring());
+        assert!(game.vehicles()[0].aim_tenths != 0);
+        effects.settle_vehicles(&game, 1.0, false);
+        assert_eq!(effects.head_of(id), Some(0.0));
     }
 
     #[test]

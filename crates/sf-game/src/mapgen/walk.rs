@@ -100,14 +100,21 @@ fn box_counts(canvas: &Canvas) -> Vec<u8> {
 }
 
 fn holds(canvas: &Canvas, (x, y): Cell) -> bool {
-    (x - REACH..=x + REACH).any(|column| is_firm(canvas.get(column, y + 1)))
+    for column in x - REACH..=x + REACH {
+        if is_firm(canvas.get(column, y + 1)) {
+            return true;
+        }
+    }
+    false
 }
 
 fn wall_rows(canvas: &Canvas, (x, y): Cell, side: i32) -> i32 {
     let wall = x + side * (REACH + 1);
-    (y - UNIT_HEIGHT + 1..=y)
-        .filter(|&row| is_firm(canvas.get(wall, row)))
-        .count() as i32
+    let mut rows = 0;
+    for row in y - UNIT_HEIGHT + 1..=y {
+        rows += i32::from(is_firm(canvas.get(wall, row)));
+    }
+    rows
 }
 
 impl Walk {
@@ -183,6 +190,7 @@ impl Walk {
         self.passages = self.extend(canvas, &starts, landings).passages;
     }
 
+    #[inline(always)]
     pub(super) fn index(&self, (x, y): Cell) -> usize {
         (y * self.width + x) as usize
     }
@@ -212,12 +220,14 @@ impl Walk {
             .any(|row| self.is_safe((x, row)))
     }
 
+    #[inline(always)]
     pub(super) fn is_free(&self, (x, y): Cell) -> bool {
         (REACH..self.width - REACH).contains(&x)
             && (UNIT_HEIGHT - 1..self.height).contains(&y)
             && self.blocked[self.index((x, y))] == 0
     }
 
+    #[inline(always)]
     pub(super) fn stands(&self, canvas: &Canvas, cell: Cell) -> bool {
         self.is_free(cell) && holds(canvas, cell)
     }
@@ -357,10 +367,14 @@ impl Walk {
 
     fn land(&self, canvas: &Canvas, from: Cell) -> ([u32; 6], IRect) {
         let mut seen = IRect::new(from.0, from.1, from.0, from.1);
-        let ends = MOVES.map(|chosen| {
-            self.perform(canvas, from, chosen, &mut |(x, y)| seen.include(x, y))
-                .map_or(NONE, |end| self.index(end) as u32)
-        });
+        let mut ends = [NONE; 6];
+        for (end, &chosen) in ends.iter_mut().zip(MOVES.iter()) {
+            if let Some(reached) =
+                self.perform(canvas, from, chosen, &mut |(x, y)| seen.include(x, y))
+            {
+                *end = self.index(reached) as u32;
+            }
+        }
         let read = IRect::new(
             seen.min_x - READ_SIDE,
             seen.min_y - READ_ABOVE,
@@ -634,7 +648,7 @@ mod tests {
         };
         let Underground {
             canvas, terrain, ..
-        } = dig_underground(&settings, seed);
+        } = dig_underground(&settings, None, seed);
         (canvas, terrain)
     }
 

@@ -4,9 +4,10 @@ use crate::input::Buttons;
 use crate::projectile::{Load, Projectile};
 use crate::settings::GameSettings;
 use crate::tuning::{
-    CRUSH_DAMAGE, CRUSH_TICKS, PRECISE_AIM_TICKS, SHELL_DAMAGE, SHELL_FIRE_RADIUS, SHELL_KNOCKBACK,
-    SHELL_RADIUS, SHELL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_COARSE_TENTHS, TANK_FINE_TICKS,
-    TANK_STEP_UP, TANK_TICKS_PER_CELL, TRACK_DEPTH, TRACK_SHADES,
+    BORER_TICKS_PER_CELL, CRUSH_DAMAGE, CRUSH_TICKS, PRECISE_AIM_TICKS, SHELL_DAMAGE,
+    SHELL_FIRE_RADIUS, SHELL_KNOCKBACK, SHELL_RADIUS, SHELL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN,
+    TANK_COARSE_TENTHS, TANK_FINE_TICKS, TANK_STEP_UP, TANK_TICKS_PER_CELL, TRACK_DEPTH,
+    TRACK_SHADES,
 };
 use crate::unit::Facing;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, flooded, obstructed};
@@ -14,7 +15,7 @@ use crate::weapon::WeaponKind;
 use sf_core::{FxVec2, IRect, IVec2};
 use sf_sim::{Cell, Material, World};
 
-fn climb(world: &World, rect: IRect, direction: i32) -> Option<IVec2> {
+fn climb(world: &World, rect: IRect, direction: i32, kind: VehicleKind) -> Option<IVec2> {
     (0..=TANK_STEP_UP)
         .map(|rise| IVec2 {
             x: rect.min_x + direction,
@@ -22,7 +23,7 @@ fn climb(world: &World, rect: IRect, direction: i32) -> Option<IVec2> {
         })
         .find(|cell| {
             let room = IRect::from_pos_size(cell.x, cell.y, rect.width(), rect.height());
-            !obstructed(world, room, VehicleKind::Tank)
+            !obstructed(world, room, kind)
         })
 }
 
@@ -78,9 +79,16 @@ impl Game {
         else {
             return;
         };
-        if self.vehicles[index].kind != VehicleKind::Tank {
-            self.take_off_on_demand(index, buttons);
-            return;
+        match self.vehicles[index].kind {
+            VehicleKind::Tank => {}
+            VehicleKind::Helicopter | VehicleKind::Submarine => {
+                self.take_off_on_demand(index, buttons);
+                return;
+            }
+            VehicleKind::Borer => {
+                self.start_boring_on_demand(index, buttons);
+                return;
+            }
         }
         self.aim_barrel(index, buttons);
         if self.pressed(buttons, Buttons::FIRE) && !self.shot_fired {
@@ -187,18 +195,26 @@ impl Game {
         if tank.motion != VehicleMotion::Grounded || flooded(&self.world, rect) {
             return;
         }
+        let kind = tank.kind;
+        let pace = if kind == VehicleKind::Borer {
+            tank.aim_tenths = 0;
+            BORER_TICKS_PER_CELL
+        } else {
+            TANK_TICKS_PER_CELL
+        };
         tank.clock = tank.clock.saturating_add(1);
-        if tank.clock < TANK_TICKS_PER_CELL {
+        if tank.clock < pace {
             return;
         }
         tank.clock = 0;
-        match climb(&self.world, rect, direction) {
+        match climb(&self.world, rect, direction, kind) {
             Some(cell) => {
                 tank.pos = FxVec2::from_ints(cell.x, cell.y);
                 let moved = tank.rect();
                 mark_tracks(&mut self.world, moved);
             }
-            None => self.topple(rect, direction),
+            None if kind == VehicleKind::Tank => self.topple(rect, direction),
+            None => {}
         }
     }
 }

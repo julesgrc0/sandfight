@@ -16,7 +16,12 @@ fn mission_of(weapon: WeaponKind) -> &'static Mission {
 }
 
 fn subjects() -> impl Iterator<Item = Subject> {
-    let vehicles = [VehicleKind::Tank, VehicleKind::Helicopter];
+    let vehicles = [
+        VehicleKind::Tank,
+        VehicleKind::Helicopter,
+        VehicleKind::Borer,
+        VehicleKind::Submarine,
+    ];
     WeaponKind::ALL
         .into_iter()
         .map(Subject::Weapon)
@@ -556,7 +561,12 @@ fn every_level_starts_at_rest_with_its_ammunition() {
 
 #[test]
 fn vehicle_missions_park_their_vehicle() {
-    for kind in [VehicleKind::Tank, VehicleKind::Helicopter] {
+    for kind in [
+        VehicleKind::Tank,
+        VehicleKind::Helicopter,
+        VehicleKind::Borer,
+        VehicleKind::Submarine,
+    ] {
         let mut course = Course::new(Subject::Vehicle(kind), Level::Easy);
         let parked = course.game().vehicles()[0].pos;
         assert_eq!(course.game().vehicles()[0].kind, kind);

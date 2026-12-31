@@ -15,6 +15,7 @@ pub enum ShotFx {
     Swing,
     Dust,
     Flare,
+    Spray,
     Quiet,
 }
 
@@ -30,12 +31,21 @@ pub enum Trail {
     Bomb,
     Fuse,
     Fire,
+    Holy,
+    Shed(Rgba),
     None,
 }
 
 const MUZZLE_REACH: f32 = 8.0;
 const TRAIL_DRIFT: f32 = 0.1;
 const FUSE_SPARK_EVERY: u32 = 3;
+const SHED_EVERY: u32 = 3;
+const SHED_LIFE: f32 = 0.5;
+const HOLY_LIFE: (f32, f32) = (0.2, 0.45);
+const HOLY_GOLD: [Rgba; 2] = [Rgba::hex(0xffd23f), Rgba::hex(0xfff0a0)];
+const SHED_SAND: Rgba = Rgba::hex(0xd9b46c);
+const SHED_WATER: Rgba = Rgba::hex(0x3fa0e0);
+const SHED_ACID: Rgba = Rgba::hex(0x78c832);
 const SMOKE_LIFE: (f32, f32) = (0.6, 1.4);
 const DUST_LIFE: (f32, f32) = (0.25, 0.5);
 const CASING_LIFE: f32 = 0.6;
@@ -51,7 +61,7 @@ const RED: Rgba = Rgba::hex(0xe0381f);
 const CYAN: Rgba = Rgba::hex(0x7fd0e8);
 pub(crate) const SMOKE_COLORS: [Rgba; 2] = [Rgba::hex(0xb4b0b0), Rgba::hex(0x82808a)];
 const GUN_COLORS: [Rgba; 2] = [WHITE, YELLOW];
-const ENERGY_COLORS: [Rgba; 2] = [CYAN, WHITE];
+pub(crate) const ENERGY_COLORS: [Rgba; 2] = [CYAN, WHITE];
 const FIST_COLORS: [Rgba; 2] = [RED, WHITE];
 const BAT_COLORS: [Rgba; 1] = [WHITE];
 const FLARE_COLORS: [Rgba; 2] = [RED, ORANGE];
@@ -135,6 +145,7 @@ pub fn muzzle_toward(from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
 pub fn trail_of(weapon: WeaponKind, load: Load) -> Trail {
     match load {
         Load::Shell => return Trail::Bomb,
+        Load::Cruise(_) => return Trail::Rocket,
         Load::Shard | Load::Bullet | Load::Banana | Load::Girder(_) | Load::Kit(_) => {
             return Trail::None;
         }
@@ -142,17 +153,19 @@ pub fn trail_of(weapon: WeaponKind, load: Load) -> Trail {
     }
     match weapon {
         WeaponKind::Rocket | WeaponKind::HomingMissile | WeaponKind::Airstrike => Trail::Rocket,
-        WeaponKind::AtomicBomb => Trail::Bomb,
-        WeaponKind::Grenade
-        | WeaponKind::FragGrenade
-        | WeaponKind::BlessedGrenade
-        | WeaponKind::Dynamite => Trail::Fuse,
-        WeaponKind::Napalm | WeaponKind::LavaCocktail => Trail::Fire,
+        WeaponKind::AtomicBomb | WeaponKind::GrenadeLauncher => Trail::Bomb,
+        WeaponKind::Grenade | WeaponKind::FragGrenade | WeaponKind::Dynamite => Trail::Fuse,
+        WeaponKind::BlessedGrenade => Trail::Holy,
+        WeaponKind::Napalm => Trail::Fire,
+        WeaponKind::SandBomb => Trail::Shed(SHED_SAND),
+        WeaponKind::WaterBomb => Trail::Shed(SHED_WATER),
+        WeaponKind::LavaCocktail => Trail::Shed(FLAME_COLORS[0]),
+        WeaponKind::AcidFlask => Trail::Shed(SHED_ACID),
         _ => Trail::None,
     }
 }
 
-fn scaled(normal: usize, level: ParticleLevel) -> usize {
+pub(crate) fn scaled(normal: usize, level: ParticleLevel) -> usize {
     match level {
         ParticleLevel::None => 0,
         ParticleLevel::Reduced => normal.div_ceil(2),
@@ -236,6 +249,7 @@ impl Particles {
             ShotFx::Swing => self.swing(muzzle, &BAT_COLORS, level),
             ShotFx::Dust => self.dust(muzzle, 6, level),
             ShotFx::Flare => self.flare(muzzle, level),
+            ShotFx::Spray => self.water_spray(muzzle, level),
             ShotFx::Quiet => {}
         }
     }
@@ -289,7 +303,23 @@ impl Particles {
                 self.emit(grain(at, back, flash, YELLOW), level);
             }
             Trail::Fire => self.emit(grain(at, back, flash, flame), level),
-            Trail::Fuse | Trail::None => {}
+            Trail::Holy => {
+                let velocity = (self.roll(-14.0, 14.0), self.roll(-14.0, 14.0));
+                let life = self.roll(HOLY_LIFE.0, HOLY_LIFE.1);
+                let gold = pick(&HOLY_GOLD, step as usize);
+                self.emit(grain(at, velocity, life, gold), level);
+            }
+            Trail::Shed(matter) if step.is_multiple_of(SHED_EVERY) => {
+                let drop = grain(at, back, SHED_LIFE, matter);
+                self.emit(
+                    Grain {
+                        weight: 1.0,
+                        ..drop
+                    },
+                    level,
+                );
+            }
+            Trail::Fuse | Trail::Shed(_) | Trail::None => {}
         }
     }
 
@@ -373,6 +403,21 @@ impl Particles {
                 Grain {
                     weight: 0.5,
                     ..speck
+                },
+                level,
+            );
+        }
+    }
+
+    fn water_spray(&mut self, muzzle: &Muzzle, level: ParticleLevel) {
+        for index in 0..scaled(16, level) {
+            let velocity = self.spray(muzzle.aim, (25.0, 65.0), 0.7);
+            let life = self.roll(DUST_LIFE.0, DUST_LIFE.1);
+            let drop = grain(muzzle.at, velocity, life, pick(&ENERGY_COLORS, index));
+            self.emit(
+                Grain {
+                    weight: 1.0,
+                    ..drop
                 },
                 level,
             );
@@ -531,6 +576,63 @@ mod tests {
             }
             assert_eq!(particles.len(), level.cap());
         }
+    }
+
+    #[test]
+    fn a_thrown_bomb_sheds_its_matter_every_third_step() {
+        for weapon in [
+            WeaponKind::SandBomb,
+            WeaponKind::WaterBomb,
+            WeaponKind::LavaCocktail,
+            WeaponKind::AcidFlask,
+        ] {
+            let trail = trail_of(weapon, Load::Weapon);
+            assert!(matches!(trail, Trail::Shed(_)), "{weapon:?}");
+            let flown = |level| {
+                let mut particles = Particles::new(6);
+                for _ in 0..9 {
+                    particles.trail(
+                        TRAIL_INTERVAL_SECONDS,
+                        level,
+                        [((80.0, 40.0), (100.0, 0.0), trail)],
+                    );
+                }
+                particles
+            };
+            assert_eq!(flown(ParticleLevel::Normal).len(), 3, "{weapon:?}");
+            assert!(
+                flown(ParticleLevel::Normal)
+                    .grains()
+                    .iter()
+                    .all(|g| g.weight == 1.0)
+            );
+            assert!(flown(ParticleLevel::None).is_empty());
+        }
+    }
+
+    #[test]
+    fn launched_grenades_smoke_and_the_blessed_one_sparkles_gold() {
+        assert_eq!(
+            trail_of(WeaponKind::GrenadeLauncher, Load::Weapon),
+            Trail::Bomb
+        );
+        assert_eq!(
+            trail_of(WeaponKind::BlessedGrenade, Load::Weapon),
+            Trail::Holy
+        );
+        let mut particles = Particles::new(6);
+        particles.trail(
+            TRAIL_INTERVAL_SECONDS * 2.5,
+            ParticleLevel::Normal,
+            [((80.0, 40.0), (100.0, 0.0), Trail::Holy)],
+        );
+        assert_eq!(particles.len(), 2);
+        assert!(
+            particles
+                .grains()
+                .iter()
+                .all(|g| HOLY_GOLD.contains(&g.tint))
+        );
     }
 
     #[test]

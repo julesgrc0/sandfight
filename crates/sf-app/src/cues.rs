@@ -13,6 +13,8 @@ const TICKS_PER_SECOND: u32 = 60;
 const ENGINE_TICKS: u64 = 12;
 const ROLLING_TICKS: u64 = 6;
 const ROTOR_TICKS: u64 = 15;
+const SUBMARINE_ENGINE_TICKS: u64 = 20;
+const BEEP_FROM_TICKS: u32 = 5 * TICKS_PER_SECOND;
 const GUST_TICKS: u64 = 45;
 const DIG_TICKS: u64 = 8;
 
@@ -47,6 +49,8 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
                 Sfx::ExplosionLarge
             }),
         GameEvent::Drilled { .. } => Some(Sfx::Dig),
+        GameEvent::BoreBit { .. } => Some(Sfx::Electric),
+        GameEvent::BoringStarted { .. } => Some(Sfx::TankEngine),
         GameEvent::RopeHooked { .. } => Some(Sfx::GrappleHook),
         GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
         GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
@@ -93,7 +97,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::UnitEjected { .. } => Some(Sfx::Jump),
         GameEvent::VehicleDamaged { .. } => Some(Sfx::GrenadeBounce),
         GameEvent::VehicleDestroyed { .. } => Some(Sfx::Wreck),
-        GameEvent::FlightStarted { .. } | GameEvent::FlightEnded { .. } => Some(Sfx::Rotor),
+        GameEvent::SelfDestructArmed { .. } => Some(Sfx::Beep),
         GameEvent::Toppled { .. } => Some(Sfx::TreeFall),
         _ => None,
     }
@@ -101,10 +105,23 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
 
 fn shot_cue(vehicles: &[Vehicle], id: u8) -> Option<Sfx> {
     let vehicle = vehicles.iter().find(|vehicle| vehicle.id == id)?;
-    Some(match vehicle.kind {
-        VehicleKind::Tank => Sfx::Cannon,
-        VehicleKind::Helicopter => Sfx::MachineGun,
-    })
+    match vehicle.kind {
+        VehicleKind::Tank => Some(Sfx::Cannon),
+        VehicleKind::Helicopter => Some(Sfx::MachineGun),
+        VehicleKind::Borer => None,
+        VehicleKind::Submarine => Some(Sfx::RocketLaunch),
+    }
+}
+
+fn flight_cue(vehicles: &[Vehicle], id: u8) -> Sfx {
+    let submerged = vehicles
+        .iter()
+        .any(|vehicle| vehicle.id == id && vehicle.kind == VehicleKind::Submarine);
+    if submerged {
+        Sfx::SubmarineEngine
+    } else {
+        Sfx::Rotor
+    }
 }
 
 fn lock_cue(buildings: &[Building], id: u8) -> Option<Sfx> {
@@ -124,6 +141,9 @@ pub fn cues_for_tick(
     let mut cues: Vec<Sfx> = Vec::new();
     let voiced = events.iter().filter_map(|event| match *event {
         GameEvent::VehicleFired { vehicle, .. } => shot_cue(vehicles, vehicle),
+        GameEvent::FlightStarted { vehicle, .. } | GameEvent::FlightEnded { vehicle } => {
+            Some(flight_cue(vehicles, vehicle))
+        }
         GameEvent::BuildingAimed { id, .. } => lock_cue(buildings, id),
         _ => cue_for(event),
     });
@@ -141,6 +161,7 @@ pub struct VehicleHum {
     rolling_until: u64,
     engine_at: u64,
     rotor_at: u64,
+    sonar_at: u64,
     gust_at: u64,
 }
 
@@ -156,6 +177,8 @@ impl VehicleHum {
     pub fn observe(&mut self, game: &Game) -> Vec<Sfx> {
         let tick = game.tick();
         let mut airborne = false;
+        let mut diving = false;
+        let mut counting = false;
         let mut spots = Vec::new();
         for vehicle in game.vehicles() {
             let at = vehicle.pos.floor();
@@ -163,13 +186,23 @@ impl VehicleHum {
                 .spots
                 .iter()
                 .any(|&(id, before)| id == vehicle.id && before.x != at.x);
-            if moved && vehicle.kind == VehicleKind::Tank {
+            if moved
+                && matches!(vehicle.kind, VehicleKind::Tank | VehicleKind::Borer)
+                && !vehicle.boring()
+            {
                 self.rolling_until = tick + ROLLING_TICKS;
             }
-            airborne |= matches!(
+            let aloft = matches!(
                 vehicle.motion,
                 VehicleMotion::Flying | VehicleMotion::Landing
             );
+            let diver = vehicle.kind == VehicleKind::Submarine;
+            airborne |= aloft && !diver;
+            diving |= aloft && diver;
+            let fuse = vehicle.clock;
+            counting |= diver
+                && (1..=BEEP_FROM_TICKS).contains(&fuse)
+                && fuse.is_multiple_of(TICKS_PER_SECOND);
             spots.push((vehicle.id, at));
         }
         self.spots = spots;
@@ -180,6 +213,12 @@ impl VehicleHum {
         }
         if airborne && beat(&mut self.rotor_at, tick, ROTOR_TICKS) {
             cues.push(Sfx::Rotor);
+        }
+        if diving && beat(&mut self.sonar_at, tick, SUBMARINE_ENGINE_TICKS) {
+            cues.push(Sfx::SubmarineEngine);
+        }
+        if counting {
+            cues.push(Sfx::Beep);
         }
         let blowing = game
             .buildings()

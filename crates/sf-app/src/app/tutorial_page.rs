@@ -1,5 +1,5 @@
 use super::*;
-use crate::tutorial_layout::{PageText, tutorial_layout};
+use crate::tutorial_layout::{PageText, Section, tutorial_layout};
 use crate::ui::{TutorialAction, TutorialView};
 use sf_lang::{fill, tr};
 
@@ -32,7 +32,9 @@ impl App {
             progress: &self.settings.tutorial,
             battle: &self.battle,
             notice: notice.as_deref(),
+            notice_row: self.tutorial_notice_row,
             offset: self.tutorial_scroll.offset(),
+            pinned: self.tutorial_scroll.pinned(),
         };
         let escape = self.escape_pressed;
         let veil = self.veil();
@@ -65,7 +67,9 @@ impl App {
             TutorialAction::Back => self.dispatch(ScreenEvent::Back),
             TutorialAction::Jump(section) => {
                 let top = layout.section_top(section);
-                self.tutorial_scroll.jump(&frame, top);
+                let tab = Section::all().position(|other| other == section);
+                self.tutorial_scroll
+                    .jump_to_tab(&frame, top, tab.unwrap_or_default());
             }
             TutorialAction::Learn(element) => {
                 self.dispatch(ScreenEvent::StartLesson(element));
@@ -73,7 +77,8 @@ impl App {
             TutorialAction::Start(subject, level) => {
                 self.dispatch(ScreenEvent::StartMission(subject, level));
             }
-            TutorialAction::Locked(before) => {
+            TutorialAction::Locked(before, row) => {
+                self.tutorial_notice_row = row;
                 let needed = tr(before.name_fr());
                 let text = fill(tr("Une étoile en {0} ouvre ce niveau"), &[&needed]);
                 self.notice = Some((text, self.rl.get_time() + NOTICE_SECONDS));

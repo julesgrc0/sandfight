@@ -17,6 +17,21 @@ pub const CLEARED_VARS: [&str; 3] = [
 pub const DIST_FILES: [&str; 2] = ["sandfight.js", "sandfight.wasm"];
 pub const LANGUAGE_SOURCES: &str = "crates/sf-lang/data";
 pub const LANGUAGE_DIR: &str = "lang";
+pub const SHIPPED_PROFILE: &str = "web";
+const COMPACT_STD_ARGS: [&str; 4] = [
+    "-Z",
+    "build-std=std,panic_abort",
+    "-Z",
+    "build-std-features=optimize_for_size",
+];
+const COMPACT_STD_FLAGS: [&str; 4] = [
+    "-Zunstable-options",
+    "-Cpanic=immediate-abort",
+    "--cfg",
+    "sha2_backend_soft=\"compact\"",
+];
+const C_FLAGS_VAR: &str = "EMCC_CFLAGS";
+const SIZE_C_FLAGS: &str = "-Oz";
 
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -24,10 +39,11 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-pub fn remap_config(roots: &[(PathBuf, &str)]) -> String {
+pub fn rustflags_config(roots: &[(PathBuf, &str)], extra: &[&str]) -> String {
     let flags: Vec<String> = roots
         .iter()
         .map(|(path, name)| format!("'--remap-path-prefix={}={name}'", path.display()))
+        .chain(extra.iter().map(|flag| format!("'{flag}'")))
         .collect();
     format!("target.{WEB_TARGET}.rustflags=[{}]", flags.join(", "))
 }
@@ -50,7 +66,7 @@ fn local_roots() -> Vec<(PathBuf, &'static str)> {
 }
 
 pub fn cargo_profile(release: bool) -> &'static str {
-    if release { "web" } else { "dev" }
+    if release { SHIPPED_PROFILE } else { "dev" }
 }
 
 pub fn output_folder(profile: &str) -> &str {
@@ -156,17 +172,29 @@ pub fn copy_languages(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn build_command(env: &HashMap<String, String>, cache: &str, args: &[String]) -> Command {
+fn build_command(
+    env: &HashMap<String, String>,
+    cache: &str,
+    profile: &str,
+    args: &[String],
+) -> Command {
     let mut command = cargo();
     command.envs(env);
     for var in CLEARED_VARS.iter().chain(PACKAGE_VARIABLES.iter()) {
         command.env_remove(var);
     }
+    command.env(BINDGEN_VAR, sysroot_arg(cache)).args(args);
+    let mut extra: &[&str] = &[];
+    if profile == SHIPPED_PROFILE {
+        command
+            .env("RUSTC_BOOTSTRAP", "1")
+            .env(C_FLAGS_VAR, SIZE_C_FLAGS)
+            .args(COMPACT_STD_ARGS);
+        extra = &COMPACT_STD_FLAGS;
+    }
     command
-        .env(BINDGEN_VAR, sysroot_arg(cache))
-        .args(args)
         .arg("--config")
-        .arg(remap_config(&local_roots()));
+        .arg(rustflags_config(&local_roots(), extra));
     command
 }
 
@@ -182,12 +210,53 @@ pub fn build(release: bool) -> Result<PathBuf> {
     Ok(dist)
 }
 
+fn c_flags_stamp(root: &Path) -> PathBuf {
+    root.join("target")
+        .join(WEB_TARGET)
+        .join(SHIPPED_PROFILE)
+        .join("c-flags")
+}
+
+fn c_objects_are_stale(stamp: &Path) -> bool {
+    std::fs::read_to_string(stamp).map_or(true, |flags| flags != SIZE_C_FLAGS)
+}
+
+fn record_c_flags(stamp: &Path) -> Result<()> {
+    if let Some(folder) = stamp.parent() {
+        std::fs::create_dir_all(folder)
+            .with_context(|| format!("création de {}", folder.display()))?;
+    }
+    std::fs::write(stamp, SIZE_C_FLAGS).with_context(|| format!("écriture de {}", stamp.display()))
+}
+
+fn clean_c_objects_command() -> Command {
+    let mut command = cargo();
+    command.args([
+        "clean",
+        "-p",
+        "raylib-sys",
+        "--target",
+        WEB_TARGET,
+        "--profile",
+        SHIPPED_PROFILE,
+    ]);
+    command
+}
+
 pub fn build_into(profile: &str, features: &[&str], folder: &str) -> Result<PathBuf> {
     let root = workspace_root();
     let env = emsdk_env()?;
     let cache = em_config_cache(&env)?;
-    let mut command = build_command(&env, &cache, &build_args(profile, features));
+    let mut command = build_command(&env, &cache, profile, &build_args(profile, features));
+    let stamp = c_flags_stamp(&root);
+    let shipped_profile = profile == SHIPPED_PROFILE;
+    if shipped_profile && c_objects_are_stale(&stamp) {
+        run_step(&mut clean_c_objects_command(), "cargo clean raylib-sys")?;
+    }
     run_step(&mut command, "build wasm32-unknown-emscripten")?;
+    if shipped_profile {
+        record_c_flags(&stamp)?;
+    }
     let out_dir = root
         .join("target")
         .join(WEB_TARGET)
@@ -326,7 +395,7 @@ mod tests {
             .chain(["EMSDK"].iter())
             .map(|name| (name.to_string(), "value".to_string()))
             .collect();
-        let command = build_command(&env, "/cache", &build_args("dev", &[]));
+        let command = build_command(&env, "/cache", "dev", &build_args("dev", &[]));
         let value = |name: &str| {
             command
                 .get_envs()
@@ -347,7 +416,7 @@ mod tests {
             (PathBuf::from("/home/u/dev/sandfight"), "sandfight"),
         ];
         assert_eq!(
-            remap_config(&roots),
+            rustflags_config(&roots, &[]),
             "target.wasm32-unknown-emscripten.rustflags=['--remap-path-prefix=/home/u=home', '--remap-path-prefix=/home/u/.cargo=cargo', '--remap-path-prefix=/home/u/dev/sandfight=sandfight']"
         );
     }
@@ -360,13 +429,103 @@ mod tests {
 
     #[test]
     fn the_web_build_carries_the_remapping() {
-        let command = build_command(&HashMap::new(), "/cache", &build_args("web", &[]));
+        let command = build_command(&HashMap::new(), "/cache", "dev", &build_args("dev", &[]));
         let args: Vec<String> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
         let at = args.iter().position(|arg| arg == "--config").unwrap();
-        assert_eq!(args[at + 1], remap_config(&local_roots()));
+        assert_eq!(args[at + 1], rustflags_config(&local_roots(), &[]));
+    }
+
+    #[test]
+    fn release_rebuilds_a_compact_std() {
+        let variable = |command: &Command, name: &str| {
+            command
+                .get_envs()
+                .find(|(key, _)| *key == name)
+                .and_then(|(_, value)| value.map(|value| value.to_owned()))
+        };
+        let described = |profile: &str| {
+            let command = build_command(
+                &HashMap::new(),
+                "/cache",
+                profile,
+                &build_args(profile, &[]),
+            );
+            let args: Vec<String> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            let bootstrap = variable(&command, "RUSTC_BOOTSTRAP");
+            let c_flags = variable(&command, "EMCC_CFLAGS");
+            (args, bootstrap, c_flags)
+        };
+        let pair = |args: &[String], value: &str| {
+            args.windows(2)
+                .any(|pair| pair[0] == "-Z" && pair[1] == value)
+        };
+
+        let (args, bootstrap, c_flags) = described("web");
+        assert!(pair(&args, "build-std=std,panic_abort"), "{args:?}");
+        assert!(
+            pair(&args, "build-std-features=optimize_for_size"),
+            "{args:?}"
+        );
+        assert_eq!(bootstrap, Some("1".into()));
+        assert_eq!(c_flags, Some("-Oz".into()));
+        let config = args.last().unwrap();
+        for flag in [
+            "'-Zunstable-options'",
+            "'-Cpanic=immediate-abort'",
+            "'--cfg', 'sha2_backend_soft=\"compact\"'",
+            "--remap-path-prefix",
+        ] {
+            assert!(config.contains(flag), "{flag}: {config}");
+        }
+
+        for profile in ["dev", "profile"] {
+            let (args, bootstrap, c_flags) = described(profile);
+            let line = args.join(" ");
+            assert!(!line.contains("build-std"), "{line}");
+            assert!(!line.contains("immediate-abort"), "{line}");
+            assert!(!line.contains("-Zunstable-options"), "{line}");
+            assert!(!line.contains("sha2_backend_soft"), "{line}");
+            assert_eq!(bootstrap, None, "{profile}");
+            assert_eq!(c_flags, None, "{profile}");
+        }
+    }
+
+    #[test]
+    fn the_c_objects_are_rebuilt_when_their_flags_change() {
+        let dir = crate::test_dir("sf-xtask-c-flags-test");
+        let stamp = c_flags_stamp(&dir);
+        assert!(c_objects_are_stale(&stamp));
+        record_c_flags(&stamp).unwrap();
+        assert!(!c_objects_are_stale(&stamp));
+        std::fs::write(&stamp, "-O3").unwrap();
+        assert!(c_objects_are_stale(&stamp));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_c_library_of_the_web_release_is_cleaned() {
+        let args: Vec<String> = clean_c_objects_command()
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "clean",
+                "-p",
+                "raylib-sys",
+                "--target",
+                "wasm32-unknown-emscripten",
+                "--profile",
+                "web"
+            ]
+        );
     }
 
     #[test]

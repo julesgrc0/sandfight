@@ -291,13 +291,16 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
         } else {
             Device::Keyboard
         };
-        let hint = Controls {
+        let controls = Controls {
             device,
             keys: &ctx.settings.bindings,
             names: ctx.key_names,
             pad: &ctx.settings.gamepad,
-        }
-        .hatch(hatch);
+        };
+        let hints: Vec<_> = [Some(controls.hatch(hatch)), controls.missile(game)]
+            .into_iter()
+            .flatten()
+            .collect();
         let top = hud.top_bar.y + hud.top_bar.h;
         let zone = ViewRect {
             x: safe.area.x,
@@ -306,7 +309,11 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
             h: safe.notice(0, false).1 - top,
         };
         let measure = |line: &str| ctx.ui.text_width(line, scale);
-        let size = chip_size(&hint, None, &ctx.ui.text_metrics(scale, &measure));
+        let metrics = ctx.ui.text_metrics(scale, &measure);
+        let sizes: Vec<_> = hints
+            .iter()
+            .map(|hint| chip_size(hint, None, &metrics))
+            .collect();
         let label_height = 2 * ctx.ui.text_size(world_text_scale(scale));
         let bodies = ctx
             .battle
@@ -321,8 +328,8 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
             .map(|(_, rect)| rect)
             .collect();
         let raised_top = top + 2 * scale;
-        let chips = hatch_chip(&zone, scale, size, &bodies, raised_top, &buttons);
-        ctx.ui.draw_hints(d, &[hint], &chips, 1.0, scale);
+        let chips = hatch_chip(&zone, scale, &sizes, &bodies, raised_top, &buttons);
+        ctx.ui.draw_hints(d, &hints, &chips, 1.0, scale);
     }
     hatch
 }

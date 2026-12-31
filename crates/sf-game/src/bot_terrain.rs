@@ -293,6 +293,28 @@ impl<'a> Environment<'a> {
         (reach.safe && arrived(&reach.unit)).then_some(reach)
     }
 
+    pub(crate) fn wade(
+        &self,
+        start: &Unit,
+        walk: Walk,
+        max_columns: i32,
+        arrived: impl Fn(&Unit) -> bool,
+    ) -> Option<Reach> {
+        let mut traveler = Traveler::new(start.clone(), self.touches_hazard(start));
+        let mut stalled = 0;
+        for _ in 0..walk.ticks {
+            if arrived(&traveler.unit) {
+                return Some(traveler.into_reach(self));
+            }
+            self.stride(&mut traveler, walk, &mut stalled);
+            let strayed = (traveler.unit.center().x - start.center().x).abs() > max_columns;
+            if traveler.died || traveler.crossed_hazard || traveler.crossed_mine || strayed {
+                return None;
+            }
+        }
+        None
+    }
+
     fn stride(&self, traveler: &mut Traveler, walk: Walk, stalled: &mut u32) {
         let mut pressed = facing_button(walk.facing);
         let grounded = traveler.unit.motion == Motion::Grounded;

@@ -347,6 +347,11 @@ impl Game {
                     projectile.weapon == WeaponKind::Banana && projectile.fuse.is_none()
                 }
                 Load::Shell | Load::Bullet => projectile.fuse.is_none(),
+                Load::Cruise(_) => {
+                    projectile.weapon == WeaponKind::HomingMissile
+                        && projectile.homing.is_some()
+                        && projectile.fuse.is_none()
+                }
                 Load::Girder(_) => {
                     projectile.weapon == WeaponKind::Girder
                         && projectile.homing.is_some()
@@ -378,7 +383,8 @@ impl Game {
                     && projectile.load == Load::Weapon
                     && projectile.fuse.is_none();
                 let lobbed = matches!(projectile.load, Load::Girder(_) | Load::Kit(_));
-                (missile || lobbed) && self.world.in_bounds(target.x, target.y)
+                let cruise = matches!(projectile.load, Load::Cruise(_));
+                (missile || lobbed || cruise) && self.world.in_bounds(target.x, target.y)
             })
         })
     }
@@ -791,6 +797,10 @@ fn write_load(hasher: &mut StateHasher, load: Load) {
         Load::Shell => hasher.write_u8(2),
         Load::Bullet => hasher.write_u8(3),
         Load::Banana => hasher.write_u8(4),
+        Load::Cruise(vehicle) => {
+            hasher.write_u8(8);
+            hasher.write_u8(vehicle);
+        }
         Load::Girder(lean) => {
             hasher.write_u8(5);
             hasher.write_u8(lean as u8);
@@ -813,6 +823,7 @@ mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
     use crate::projectile::{GirderLean, Load, Projectile};
+    use crate::tuning::{BORE_BITES, BORE_CLOCK, VERTICAL_DEGREES};
     use crate::tuning::{
         BULLET_TICKS, CLONE_MAX_TICKS, DRILL_IDLE_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS,
         PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS,
@@ -899,6 +910,26 @@ mod tests {
             },
         ];
         let game = parked_game();
+        assert!(Game::load(&game.save()).is_ok());
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_corrupt(&changed);
+        }
+    }
+
+    #[test]
+    fn load_rejects_broken_borers() {
+        let changes: [fn(&mut Game); 6] = [
+            |game| game.vehicles[1].clock = BORE_CLOCK,
+            |game| game.vehicles[1].rounds = BORE_BITES + 1,
+            |game| game.vehicles[1].aim_held = 2,
+            |game| game.vehicles[1].aim_tenths = 10,
+            |game| game.vehicles[1].aim_tenths = VERTICAL_DEGREES * 15,
+            |game| game.vehicles[1].motion = VehicleMotion::Flying,
+        ];
+        let mut game = parked_game();
+        game.vehicles[1].kind = VehicleKind::Borer;
         assert!(Game::load(&game.save()).is_ok());
         for change in changes {
             let mut changed = game.clone();

@@ -22,7 +22,7 @@ use crate::input::ALL_KEYS;
 use crate::lesson_layout::tool_text;
 use crate::screens::{DEV_ITEMS, menu_items, online_items, play_items};
 use crate::settings_screen::SETTINGS_TABS;
-use crate::setup::{LocalSetup, RULE_FIELDS, SetupField, SetupTab};
+use crate::setup::{LocalSetup, RULE_FIELDS, SHAPED_FIELDS, SetupField, SetupTab};
 use crate::time_view::BUTTON_LABELS;
 use crate::tutorial::{VEHICLES, VEHICLES_TAB, defeat_text, subjects, vehicle_name};
 
@@ -328,7 +328,7 @@ fn every_game_table_is_in_the_catalogue() {
     }
     texts.extend(WeaponCategory::ALL.map(WeaponCategory::name_fr));
     texts.extend(MapSize::ALL.map(MapSize::name_fr));
-    texts.extend([TerrainMode::Drawn, TerrainMode::Generated].map(TerrainMode::name_fr));
+    texts.extend(TerrainMode::ALL.map(TerrainMode::name_fr));
     texts.extend(AimGuide::ALL.map(AimGuide::name_fr));
     texts.extend(Material::ALL.map(|material| material.props().name_fr));
     texts.extend(sf_game::Season::ALL.map(sf_game::Season::name_fr));
@@ -344,8 +344,7 @@ fn every_game_table_is_in_the_catalogue() {
 fn every_menu_table_is_in_the_catalogue() {
     let mut texts: Vec<String> = Vec::new();
     let setup = LocalSetup::default();
-    let fields: Vec<SetupField> = setup
-        .map_fields()
+    let fields: Vec<SetupField> = SHAPED_FIELDS
         .iter()
         .chain(&RULE_FIELDS)
         .copied()
@@ -375,8 +374,14 @@ fn every_menu_table_is_in_the_catalogue() {
     );
     texts.extend(Category::ALL.map(|category| category.name_fr().to_string()));
     texts.extend(
-        [Hatch::Board, Hatch::Leave, Hatch::Land, Hatch::Detonate]
-            .map(|hatch| hatch.label().to_string()),
+        [
+            Hatch::Board,
+            Hatch::Leave,
+            Hatch::Land,
+            Hatch::Quit,
+            Hatch::Detonate,
+        ]
+        .map(|hatch| hatch.label().to_string()),
     );
     assert_translated(texts.iter().map(String::as_str).filter(|text| worded(text)));
 }

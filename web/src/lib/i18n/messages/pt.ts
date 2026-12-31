@@ -70,7 +70,8 @@ export const pt: Messages = {
 		loading: 'Carregando...',
 		error: 'Erro',
 		back: 'Voltar',
-		loadFailed: 'Não foi possível carregar o jogo.'
+		loadFailed: 'Não foi possível carregar o jogo.',
+		crashed: 'O jogo parou. Recarregue a página para jogar de novo.'
 	},
 	credits: {
 		home: 'Início',

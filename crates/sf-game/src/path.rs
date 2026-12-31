@@ -38,6 +38,7 @@ pub fn line_walk(from: IVec2, to: IVec2) -> LineWalk {
 impl Iterator for LineWalk {
     type Item = IVec2;
 
+    #[inline(always)]
     fn next(&mut self) -> Option<IVec2> {
         if self.x == self.end.x && self.y == self.end.y {
             return None;

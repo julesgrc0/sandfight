@@ -316,11 +316,27 @@ pub fn touch_ui_scale(screen_px: (i32, i32), device_pixel_ratio: f32, touch: boo
     (ui_scale(css, true) as f32 * ratio).ceil() as i32
 }
 
+const HINT_CELLS: usize = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelContent {
+    Brushes(usize),
+    Skyline,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkylinePanel {
+    pub hint: Rect,
+    pub reshape: Rect,
+    pub level: Rect,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub scale: i32,
     pub panel: Rect,
     pub viewport: Rect,
+    pub hint: Rect,
     pub materials: Vec<Rect>,
     pub tools: [Rect; 3],
     pub brush_slider: Rect,
@@ -341,6 +357,15 @@ impl Layout {
     pub fn build_pause(&self) -> Option<Rect> {
         self.fold?;
         Some(self.floating.map_or(self.tools[2], |bar| bar.pause))
+    }
+
+    pub fn skyline(&self) -> SkylinePanel {
+        let paused_here = self.build_pause() == Some(self.tools[2]);
+        SkylinePanel {
+            hint: self.hint,
+            reshape: span(self.tools[0], self.tools[if paused_here { 1 } else { 2 }]),
+            level: self.brush_slider,
+        }
     }
 
     pub fn over_floating(&self, p: (f32, f32)) -> bool {
@@ -385,7 +410,12 @@ impl Layout {
         let mut rects: Vec<&mut Rect> = self.materials.iter_mut().collect();
         rects.extend(self.tools.iter_mut());
         rects.push(&mut self.brush_slider);
-        rects.extend([&mut self.budget, &mut self.timer, &mut self.done]);
+        rects.extend([
+            &mut self.hint,
+            &mut self.budget,
+            &mut self.timer,
+            &mut self.done,
+        ]);
         rects.extend(self.fold.iter_mut());
         if let Some(bar) = self.floating.as_mut() {
             rects.extend([
@@ -426,7 +456,12 @@ impl Layout {
         let mut rects: Vec<&mut Rect> = self.materials.iter_mut().collect();
         rects.extend(self.tools.iter_mut());
         rects.push(&mut self.brush_slider);
-        rects.extend([&mut self.budget, &mut self.timer, &mut self.done]);
+        rects.extend([
+            &mut self.hint,
+            &mut self.budget,
+            &mut self.timer,
+            &mut self.done,
+        ]);
         for rect in rects {
             rect.y -= shift;
         }
@@ -484,7 +519,8 @@ impl Layout {
         let mut all = self.materials.clone();
         all.extend_from_slice(&self.tools);
         all.push(self.brush_slider);
-        all.extend([self.budget, self.timer, self.done]);
+        all.extend([self.hint, self.budget, self.timer, self.done]);
+        all.retain(|rect| rect.w > 0);
         all
     }
 
@@ -547,20 +583,46 @@ pub fn inset_layout(
     coarse: bool,
     view: PanelView,
 ) -> Layout {
+    content_layout(
+        screen,
+        insets,
+        PanelContent::Brushes(material_count),
+        coarse,
+        view,
+    )
+}
+
+pub fn skyline_layout(screen: (i32, i32), coarse: bool, view: PanelView) -> Layout {
+    content_layout(
+        screen,
+        Insets::default(),
+        PanelContent::Skyline,
+        coarse,
+        view,
+    )
+}
+
+pub fn content_layout(
+    screen: (i32, i32),
+    insets: Insets,
+    content: PanelContent,
+    coarse: bool,
+    view: PanelView,
+) -> Layout {
     let area = safe_area(screen, insets);
     let size = (area.w, area.h);
     let wanted = ui_scale(screen, coarse);
-    let layout = layout_at(size, material_count, wanted, coarse);
+    let layout = layout_at(size, content, wanted, coarse);
     let shrinks = wanted > 1 && !coarse && layout.content_bottom() > size.1;
     let chosen = if shrinks {
-        layout_at(size, material_count, 1, coarse)
+        layout_at(size, content, 1, coarse)
     } else {
         layout
     };
     chosen.with_view(size, coarse, view).placed(screen, area)
 }
 
-fn layout_at(screen: (i32, i32), material_count: usize, scale: i32, coarse: bool) -> Layout {
+fn layout_at(screen: (i32, i32), content: PanelContent, scale: i32, coarse: bool) -> Layout {
     let row = if coarse { TOUCH_ROW } else { ROW };
     let mut cursor = Cursor {
         scale,
@@ -580,6 +642,42 @@ fn layout_at(screen: (i32, i32), material_count: usize, scale: i32, coarse: bool
         w: (screen.0 - panel.w).max(1),
         h: screen.1.max(1),
     };
+    let mut blank = Layout {
+        scale,
+        panel,
+        viewport,
+        hint: Rect::default(),
+        materials: Vec::new(),
+        tools: [Rect::default(); 3],
+        brush_slider: Rect::default(),
+        budget: Rect::default(),
+        timer: Rect::default(),
+        done: Rect::default(),
+        content: 0,
+        scroll: 0,
+        max_scroll: 0,
+        collapsed: false,
+        fold: None,
+        floating: None,
+        track: (0, screen.1.max(1)),
+        row,
+    };
+    let material_count = match content {
+        PanelContent::Brushes(count) => count,
+        PanelContent::Skyline => {
+            let [first, second] = cursor.row::<HINT_CELLS>(1);
+            blank.hint = Rect {
+                h: second.y + second.h - first.y,
+                ..first
+            };
+            blank.tools = cursor.row::<3>(3);
+            [blank.brush_slider] = cursor.row::<1>(1);
+            [blank.timer] = cursor.row::<1>(1);
+            [blank.done] = cursor.row::<1>(1);
+            blank.content = blank.done.y + blank.done.h;
+            return blank;
+        }
+    };
     let material_rows = material_count.div_ceil(2) as i32;
     let materials = (0..material_count as i32)
         .map(|i| cursor.cell(2, i % 2, i / 2))
@@ -596,25 +694,15 @@ fn layout_at(screen: (i32, i32), material_count: usize, scale: i32, coarse: bool
     cursor.gap();
     let [left, _, right] = cursor.row::<3>(3);
     let done = span(left, right);
-    let content = done.y + done.h;
     Layout {
-        scale,
-        panel,
-        viewport,
         materials,
         tools,
         brush_slider,
         budget,
         timer,
         done,
-        content,
-        scroll: 0,
-        max_scroll: 0,
-        collapsed: false,
-        fold: None,
-        floating: None,
-        track: (0, screen.1.max(1)),
-        row,
+        content: done.y + done.h,
+        ..blank
     }
 }
 
@@ -878,6 +966,57 @@ mod tests {
             layout((1280, 720), 10, false, PanelView::default()).build_pause(),
             None
         );
+    }
+
+    #[test]
+    fn the_skyline_panel_keeps_its_buttons_apart() {
+        for screen in PHONES {
+            for coarse in [false, true] {
+                let l = skyline_layout(screen, coarse, PanelView::default());
+                let panel = l.skyline();
+                let timer_and_done = [l.timer, l.done];
+                let parts = [panel.hint, panel.reshape, panel.level];
+                for (index, part) in parts.iter().enumerate() {
+                    for other in parts.iter().skip(index + 1).chain(&timer_and_done) {
+                        assert!(!part.intersects(other), "{screen:?} {part:?} {other:?}");
+                    }
+                    if let Some(pause) = l.build_pause() {
+                        assert!(!part.intersects(&pause), "{screen:?} {part:?}");
+                    }
+                    assert!(part.x + part.w <= l.panel.w, "{screen:?} {part:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_skyline_panel_shows_the_time_and_done_without_scrolling() {
+        for (screen, _) in crate::setup_layout::TEST_SCREENS {
+            for coarse in [false, true] {
+                let l = skyline_layout(screen, coarse, PanelView::default());
+                let panel = l.skyline();
+                assert_eq!(l.max_scroll, 0, "{screen:?} {coarse}");
+                let mut rects = vec![panel.hint, panel.reshape, panel.level, l.timer, l.done];
+                rects.extend(l.build_pause());
+                for (index, rect) in rects.iter().enumerate() {
+                    assert!(rect.w > 0 && rect.h > 0, "{screen:?} {coarse} {rect:?}");
+                    assert!(
+                        rect.x >= 0 && rect.x + rect.w <= screen.0,
+                        "{screen:?} {coarse} {rect:?}"
+                    );
+                    assert!(
+                        rect.y >= 0 && rect.y + rect.h <= screen.1,
+                        "{screen:?} {coarse} {rect:?}"
+                    );
+                    for other in &rects[index + 1..] {
+                        assert!(
+                            !rect.intersects(other),
+                            "{screen:?} {coarse} {rect:?} {other:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

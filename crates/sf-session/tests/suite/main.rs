@@ -12,6 +12,7 @@ mod lockstep;
 mod nearby;
 mod profile;
 mod protocol;
+mod shaped;
 mod silence;
 mod stress;
 mod support;

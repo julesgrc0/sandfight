@@ -1,6 +1,7 @@
 use crate::arsenal::{
     UnfoldingGirder, fist_reach, fist_targets, girder_lean, girder_of, girder_rock_cells,
-    range_end, rifle_ray_among, teleport_rect, unfolding_cells, wall_of, xray_end, xray_targets,
+    range_end, rifle_ray_among, teleport_rect, unfolding_cells, wall_built, wall_of, xray_end,
+    xray_targets,
 };
 use crate::building::Building;
 use crate::building::Kit;
@@ -27,13 +28,13 @@ use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
     ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, BANANA_PIECE_DAMAGE,
     BANANA_PIECE_KNOCKBACK, BANANA_PIECE_RADIUS, BANANA_PIECES, BLESSING_TICKS,
-    BURST_INTERVAL_TICKS, BURST_SPREAD_TENTHS, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT,
-    FRAGMENTS, GIRDER_UNFOLD_TICKS, GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET, LAUNCHER_SALVO,
-    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS, NAPALM_OIL_RADIUS, PLACE_OFFSET,
-    POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS,
-    SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, SHEEP_TICKS,
-    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
-    TURN_INTRO_TICKS, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX,
+    BURST_INTERVAL_TICKS, BURST_SPREAD_TENTHS, CRUISE_DAMAGE, CRUISE_RADIUS, DROP_MAX_TICKS,
+    DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GIRDER_UNFOLD_TICKS, GRAPPLE_RETREAT_TICKS,
+    LAUNCH_OFFSET, LAUNCHER_SALVO, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS,
+    NAPALM_OIL_RADIUS, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS,
+    RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK,
+    SHARD_RADIUS, SHEEP_TICKS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
+    SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX,
 };
 use crate::unit::{Air, Facing, Motion, Unit, UnitControl, step_unit_in};
 use crate::vehicle::Vehicle;
@@ -333,6 +334,7 @@ impl Game {
         self.step_seasons_in_turn();
         self.stamp_units();
         self.step_world();
+        self.burn_fuses();
         self.wreck_vehicles();
         self.wreck_buildings();
         self.drop_broken_holds();
@@ -785,9 +787,7 @@ impl Game {
         for cell in cells {
             self.world.place(cell.x, cell.y, Material::Rock);
         }
-        self.events.push(GameEvent::WallBuilt {
-            cells: cells.len() as u32,
-        });
+        self.events.push(wall_built(cells));
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -826,9 +826,8 @@ impl Game {
             self.world.place(cell.x, cell.y, Material::Rock);
         }
         if remaining == 0 {
-            self.events.push(GameEvent::WallBuilt {
-                cells: girder_rock_cells(&self.world, lean, center),
-            });
+            let cells = girder_rock_cells(&self.world, lean, center);
+            self.events.push(wall_built(&cells));
         }
     }
 
@@ -1147,6 +1146,11 @@ impl Game {
             }
             Load::Bullet => {
                 self.detonate_bullet(at, projectile.owner);
+                return;
+            }
+            Load::Cruise(_) => {
+                let knockback = spec.knockback;
+                self.explode_at(at, CRUISE_RADIUS, CRUISE_DAMAGE, knockback, by);
                 return;
             }
             Load::Girder(_) => {
@@ -1585,7 +1589,7 @@ impl Game {
     }
 
     fn fresh_world(&self) -> (World, Vec<(i32, i32)>) {
-        if self.settings.terrain == TerrainMode::Generated {
+        if !self.settings.terrain.is_handmade() {
             let round_seed = Rng::new(self.world.seed() ^ u64::from(self.round)).next_u64();
             return mapgen::generate_scene(&self.settings, self.player_count, round_seed);
         }
@@ -1594,7 +1598,7 @@ impl Game {
     }
 
     pub fn map_from(&self, seed: u64) -> Cow<'_, [u8]> {
-        if seed == self.world.seed() || self.settings.terrain == TerrainMode::Drawn {
+        if seed == self.world.seed() || self.settings.terrain.is_handmade() {
             return Cow::Borrowed(&self.map_snapshot);
         }
         let (map, _) = mapgen::generate_scene(&self.settings, self.player_count, seed);
