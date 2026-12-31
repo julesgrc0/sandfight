@@ -4,7 +4,7 @@ use sf_game::{Buttons, Command, Phase, TickInput, WeaponKind};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const PATIENCE: u32 = 3000;
-const SIGNS: [i32; 0] = [];
+const SIGNS: [i32; 2] = [1, -1];
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Slip {

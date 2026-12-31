@@ -90,14 +90,14 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             Mission {
                 steps: &[step(
                     "Détruire la tourelle ennemie sans tomber",
-                    Goal::See(Signal::BuildingWrecked, Some(area(372, 118, 382, 129))),
+                    Goal::See(Signal::BuildingWrecked, Some(area(388, 118, 398, 129))),
                     &[Tip::Aim, Tip::Fire],
                 )],
                 ammo: 2,
                 also: Some(WeaponKind::Rocket),
                 others: &[target(440, 0, 100)],
                 relief: &[(0, 130), (310, 130), (322, 104), (334, 104), (346, 130)],
-                buildings: &[(BuildingKind::Turret, spot(372, 0))],
+                buildings: &[(BuildingKind::Turret, spot(388, 0))],
                 par: shots(2),
                 ..SENTRY
             },

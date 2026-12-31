@@ -346,9 +346,9 @@ fn sand_buries_the_target_on_the_platform() {
 #[test]
 fn two_sand_bombs_fill_the_pit() {
     steady(WeaponKind::SandBomb, Level::Hard, |pupil| {
-        pupil.throw(-10, 82);
+        pupil.throw(10, 60);
         pupil.next_turn();
-        pupil.throw(17, 52);
+        pupil.throw(-10, 90);
         pupil.next_turn();
         pupil.hop_right();
     });
@@ -436,10 +436,10 @@ fn the_easy_flask_misses_the_room() {
 #[test]
 fn two_walls_span_the_wide_gap() {
     steady(WeaponKind::RockWall, Level::Medium, |pupil| {
-        pupil.walk_to(317);
-        pupil.shoot(15);
+        pupil.walk_to(314);
+        pupil.shoot(0);
         pupil.next_turn();
-        pupil.shoot(50);
+        pupil.shoot(30);
         pupil.next_turn();
         pupil.hop_right();
     });

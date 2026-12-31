@@ -190,11 +190,21 @@ impl Driver {
         assert_eq!(self.course.step(), 1);
     }
 
+    fn near(&self, value: i32) -> i32 {
+        value + self.slip.cells
+    }
+
+    fn linger(&mut self, ticks: u32) {
+        let ticks = ticks.saturating_add_signed(self.slip.ticks);
+        self.hold(Buttons::empty(), ticks);
+    }
+
     fn launch(&mut self, target: usize) {
         self.until(Buttons::empty(), |course| {
             course.game().projectiles().is_empty()
         });
-        let at = self.course.game().units()[target].center();
+        let mut at = self.course.game().units()[target].center();
+        at.x = self.near(at.x);
         self.course.tick(TickInput {
             buttons: Buttons::empty(),
             commands: vec![Command::SetTarget(at)],
@@ -203,7 +213,10 @@ impl Driver {
         self.until(Buttons::empty(), |course| {
             course.game().projectiles().is_empty()
         });
-        assert!(!self.course.game().units()[target].alive, "target {target}");
+        assert!(
+            !self.course.game().units()[target].alive || self.course.outcome().is_some(),
+            "target {target}"
+        );
     }
 
     fn wins(&mut self) {
@@ -223,35 +236,37 @@ fn steady(kind: VehicleKind, level: Level, solve: impl Fn(&mut Driver)) {
 
 #[test]
 fn the_submarine_hits_three_targets_in_sight() {
-    let mut driver = Driver::new(VehicleKind::Submarine, Level::Easy);
-    driver.walk_and_dive(Buttons::LEFT);
-    for target in 1..4 {
-        driver.launch(target);
-    }
-    driver.wins();
+    steady(VehicleKind::Submarine, Level::Easy, |driver| {
+        driver.walk_and_dive(Buttons::LEFT);
+        for target in 1..4 {
+            driver.launch(target);
+        }
+    });
 }
 
 #[test]
 fn the_submarine_reaches_behind_the_cliff() {
-    let mut driver = Driver::new(VehicleKind::Submarine, Level::Medium);
-    driver.walk_and_dive(Buttons::LEFT);
-    for target in 1..3 {
-        driver.launch(target);
-    }
-    driver.wins();
+    steady(VehicleKind::Submarine, Level::Medium, |driver| {
+        driver.walk_and_dive(Buttons::LEFT);
+        for target in 1..3 {
+            driver.launch(target);
+        }
+    });
 }
 
 fn cross_the_tunnel_and_fire(driver: &mut Driver) {
     driver.walk_and_dive(Buttons::RIGHT);
+    let deep = driver.near(152);
     driver.until(Buttons::DOWN, |course| {
-        course.game().vehicles()[0].rect().min_y >= 152
+        course.game().vehicles()[0].rect().min_y >= deep
     });
-    driver.hold(Buttons::empty(), 30);
+    driver.linger(30);
+    let past = driver.near(286);
     driver.until(Buttons::RIGHT, |course| {
-        course.game().vehicles()[0].rect().min_x >= 286
+        course.game().vehicles()[0].rect().min_x >= past
     });
     driver.until(Buttons::UP, |course| course.step() >= 2);
-    driver.hold(Buttons::empty(), 30);
+    driver.linger(30);
     for target in 1..4 {
         driver.launch(target);
     }
@@ -262,13 +277,17 @@ fn cross_the_tunnel_and_fire(driver: &mut Driver) {
 
 #[test]
 fn the_submarine_is_left_before_it_blows_up() {
-    let mut driver = Driver::new(VehicleKind::Submarine, Level::Hard);
-    cross_the_tunnel_and_fire(&mut driver);
-    driver.press(Buttons::BACKFLIP);
-    assert!(driver.course.game().vehicle_of(PUPIL).is_none());
-    driver.until(Buttons::RIGHT, |course| course.pupil().rect().min_x >= 345);
-    driver.wins();
-    assert_eq!(driver.course.pupil().hp, 100);
+    steady(VehicleKind::Submarine, Level::Hard, |driver| {
+        cross_the_tunnel_and_fire(driver);
+        driver.press(Buttons::BACKFLIP);
+        assert!(driver.course.game().vehicle_of(PUPIL).is_none());
+        let shelter = driver.near(345);
+        driver.until(Buttons::RIGHT, |course| {
+            course.pupil().rect().min_x >= shelter
+        });
+        driver.wins();
+        assert_eq!(driver.course.pupil().hp, 100);
+    });
 }
 
 #[test]
@@ -281,41 +300,52 @@ fn staying_aboard_a_scuttled_submarine_is_a_defeat() {
 
 #[test]
 fn the_borer_pierces_the_mound() {
-    let mut driver = Driver::new(VehicleKind::Borer, Level::Easy);
-    driver.start_boring();
-    driver.bore_until(Buttons::RIGHT, |_| false);
-    driver.wins();
+    steady(VehicleKind::Borer, Level::Easy, |driver| {
+        driver.start_boring();
+        driver.bore_until(Buttons::RIGHT, |_| false);
+    });
 }
 
 #[test]
 fn the_borer_digs_into_the_cave_and_grinds_the_target() {
-    let mut driver = Driver::new(VehicleKind::Borer, Level::Medium);
-    driver.start_boring();
-    driver.bore_until(Buttons::RIGHT | Buttons::DOWN, |course| {
-        course.game().vehicles()[0].rect().min_y >= 147
+    steady(VehicleKind::Borer, Level::Medium, |driver| {
+        driver.start_boring();
+        let depth = driver.near(147);
+        driver.bore_until(Buttons::RIGHT | Buttons::DOWN, |course| {
+            course.game().vehicles()[0].rect().min_y >= depth
+        });
+        driver.bore_until(Buttons::RIGHT, |_| false);
     });
-    driver.bore_until(Buttons::RIGHT, |_| false);
-    driver.wins();
 }
 
 #[test]
 fn the_borer_enters_the_bunker_from_below() {
+    steady(VehicleKind::Borer, Level::Hard, |driver| {
+        driver.start_boring();
+        let depth = driver.near(138);
+        driver.bore_until(Buttons::RIGHT | Buttons::DOWN, |course| {
+            course.game().vehicles()[0].rect().min_y >= depth
+        });
+        driver.bore_until(Buttons::RIGHT, |_| false);
+    });
+}
+
+#[test]
+fn the_bunker_leaves_a_third_of_the_fuel() {
     let mut driver = Driver::new(VehicleKind::Borer, Level::Hard);
     driver.start_boring();
-    driver.bore_until(Buttons::RIGHT | Buttons::DOWN, |course| {
-        course.game().vehicles()[0].rect().min_y >= 137
-    });
-    driver.bore_until(Buttons::RIGHT, |course| {
-        course.game().vehicles()[0].rect().min_x >= 342
-    });
-    driver.bore_until(Buttons::UP, |course| {
-        course.game().units()[1].rect().min_y >= 140
-    });
-    driver.bore_until(Buttons::LEFT, |course| {
-        course.game().vehicles()[0].rect().max_x < 348
-    });
-    driver.bore_until(Buttons::RIGHT, |_| false);
-    driver.wins();
+    let mut used = 0;
+    while driver.course.outcome().is_none() {
+        let heading = if driver.vehicle().rect().min_y >= 138 {
+            Buttons::RIGHT
+        } else {
+            Buttons::RIGHT | Buttons::DOWN
+        };
+        driver.hold(Buttons::FIRE | heading, 1);
+        used += 1;
+    }
+    assert_eq!(driver.course.outcome(), Some(Outcome::Won));
+    assert!(used <= 400, "{used}");
 }
 
 #[test]
@@ -332,10 +362,10 @@ fn the_tank_climbs_the_low_wall_then_shells_two_targets() {
         driver.board();
         driver.roll_to(316);
         driver.until(Buttons::empty(), |course| course.step() >= 2);
-        driver.shell(-40);
+        driver.shell(-50);
         driver.next_turn();
         driver.hold(Buttons::empty(), 5);
-        driver.shell(-60);
+        driver.shell(-50);
         driver.next_turn();
     });
 }

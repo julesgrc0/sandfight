@@ -311,31 +311,31 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
         Mission {
             subject: Subject::Weapon(WeaponKind::RockWall),
             title: "Le pont",
-            landmark: area(322, 130, 363, 165),
+            landmark: area(322, 130, 355, 165),
             steps: &[
                 step(
                     "Poser un mur au-dessus du vide",
-                    Goal::AtLeast(area(322, 110, 363, 129), Material::Rock, 70),
+                    Goal::AtLeast(area(322, 110, 355, 129), Material::Rock, 70),
                     &[Tip::Move, Tip::Aim, Tip::Fire],
                 ),
                 step(
                     "Rejoindre l'instructeur",
-                    Goal::Reach(area(378, 112, 402, 131)),
+                    Goal::Reach(area(370, 112, 394, 131)),
                     TRAVEL,
                 ),
             ],
             ammo: 3,
             start: spot(290, 0),
-            others: &[guide(388, 0)],
-            relief: &[(321, 130), (322, 166), (363, 166), (364, 130)],
-            blocks: &[rock(322, 166, 363, 180), lava(322, 160, 363, 165)],
+            others: &[guide(380, 0)],
+            relief: &[(321, 130), (322, 166), (355, 166), (356, 130)],
+            blocks: &[rock(322, 166, 355, 180), lava(322, 160, 355, 165)],
             par: seconds(15),
             ..PLAIN
         },
         Mission {
             subject: Subject::Weapon(WeaponKind::RockWall),
             title: "Le pont",
-            landmark: area(300, 86, 372, 129),
+            landmark: area(300, 92, 372, 129),
             steps: &[
                 step(
                     "Poser un mur pour monter",
@@ -344,15 +344,15 @@ pub(super) static MATERIALS: [(Subject, [Mission; 3]); 6] = [
                 ),
                 step(
                     "Rejoindre l'instructeur",
-                    Goal::Reach(area(346, 66, 372, 87)),
+                    Goal::Reach(area(346, 72, 372, 93)),
                     TRAVEL,
                 ),
             ],
             ammo: 2,
             start: spot(290, 0),
             others: &[guide(360, 0)],
-            relief: &[(339, 130), (340, 86)],
-            blocks: &[rock(340, 86, 344, 129)],
+            relief: &[(339, 130), (340, 92)],
+            blocks: &[rock(340, 92, 344, 129)],
             par: seconds(15),
             ..PLAIN
         },

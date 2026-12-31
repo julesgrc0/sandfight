@@ -636,10 +636,10 @@ fn one_turret_covers_both_walkers() {
 fn two_rockets_wreck_the_enemy_turret() {
     steady(WeaponKind::Turret, Level::Hard, |pupil| {
         pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
-        pupil.throw(50, 54);
+        pupil.throw(40, 60);
         pupil.next_turn();
         pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
-        pupil.throw(50, 54);
+        pupil.throw(40, 60);
     });
 }
 
