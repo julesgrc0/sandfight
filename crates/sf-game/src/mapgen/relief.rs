@@ -159,7 +159,7 @@ pub(crate) fn follow(
         .collect();
     keep_land(&mut raw, sea_level(height) - LAND_HEIGHT);
     join_zones(&mut raw, height, zones);
-    ease_slopes(&mut raw, shape_bounds(height), CLIFF_SLOPE);
+    center_slopes(&mut raw, shape_bounds(height), CLIFF_SLOPE);
     let mut terrain = Terrain::bare(biome, smoothed(&raw), inland);
     terrain.ceiling = height / SKY_FRACTION + BUILD_RISE;
     terrain
@@ -191,6 +191,28 @@ fn join_zones(raw: &mut [i32], height: i32, zones: usize) {
             let row = &mut raw[x as usize];
             *row = (*row).clamp(middle - reach, middle + reach);
         }
+    }
+}
+
+fn center_slopes(raw: &mut [i32], bounds: (i32, i32), slope: i32) {
+    let mut filled = raw.to_vec();
+    ease_slopes(raw, bounds, 2 * slope);
+    fill_slopes(&mut filled, bounds, 2 * slope);
+    for (row, fill) in raw.iter_mut().zip(filled) {
+        *row = (*row + fill) / 2;
+    }
+    ease_slopes(raw, bounds, slope);
+}
+
+fn fill_slopes(raw: &mut [i32], (highest, lowest): (i32, i32), slope: i32) {
+    for level in raw.iter_mut() {
+        *level = (*level).clamp(highest, lowest);
+    }
+    for x in 1..raw.len() {
+        raw[x] = raw[x].min(raw[x - 1] + slope);
+    }
+    for x in (1..raw.len()).rev() {
+        raw[x - 1] = raw[x - 1].min(raw[x] + slope);
     }
 }
 
@@ -390,6 +412,7 @@ mod tests {
     const SIZE: (i32, i32) = (640, 324);
     const ZONES: usize = 2;
     const DRIFT: i32 = 6;
+    const RAMP_DRIFT: i32 = 7;
 
     fn shaped(seed: u64, biome: Biome, options: &MapOptions) -> Terrain {
         let mut rng = Rng::new(seed);
@@ -420,32 +443,82 @@ mod tests {
         )
     }
 
+    fn walls(first: i32, last: i32, top: i32, base: i32) -> Vec<i32> {
+        (0..SIZE.0)
+            .map(|x| {
+                if (first..=last).contains(&x) {
+                    top
+                } else {
+                    base
+                }
+            })
+            .collect()
+    }
+
     #[test]
     fn a_drawn_mesa_keeps_its_top_and_its_walls() {
         let zone = SIZE.0 / ZONES as i32;
         let (first, last) = (zone / 3, 2 * zone / 3 - 1);
         let (top, base) = (SIZE.1 * 25 / 100, SIZE.1 * 60 / 100);
-        let on_plateau = |x: i32| (first..=last).contains(&x);
-        let line: Vec<i32> = (0..SIZE.0)
-            .map(|x| if on_plateau(x) { top } else { base })
-            .collect();
+        let half = (top + base) / 2;
+        let width = last - first + 1;
         for seed in 0..SEEDS as u32 {
-            let terrain = followed(&line, seed);
+            let terrain = followed(&walls(first, last, top, base), seed);
             let level = (first..=last)
                 .filter(|&x| (terrain.surface_at(x) - top).abs() <= DRIFT)
-                .count();
-            let width = (last - first + 1) as usize;
-            assert!(level * 100 >= width * 55, "seed {seed}: {level} of {width}");
+                .count() as i32;
+            assert!(level * 100 >= width * 75, "seed {seed}: {level} of {width}");
+            let across = (0..zone).filter(|&x| terrain.surface_at(x) <= half).count() as i32;
+            assert!(
+                (across - width).abs() <= DRIFT,
+                "seed {seed}: {across} wide for {width}"
+            );
             for x in 0..zone {
-                let inside = (x - first).min(last - x) + 1;
-                let ramp = if on_plateau(x) {
-                    top.max(base - CLIFF_SLOPE * inside)
-                } else {
-                    base
-                };
-                let gap = terrain.surface_at(x) - ramp;
-                assert!(gap <= DRIFT, "seed {seed} column {x}: {gap}");
+                let inside = (x - first).min(last - x);
+                let ramp = (half - CLIFF_SLOPE * (2 * inside + 1) / 2).clamp(top, base);
+                let gap = (terrain.surface_at(x) - ramp).abs();
+                assert!(gap <= RAMP_DRIFT, "seed {seed} column {x}: {gap}");
             }
+        }
+    }
+
+    #[test]
+    fn a_drawn_tower_keeps_most_of_its_height() {
+        let (first, last) = (100, 111);
+        let (top, base) = (SIZE.1 * 25 / 100, SIZE.1 * 60 / 100);
+        for seed in 0..SEEDS as u32 {
+            let terrain = followed(&walls(first, last, top, base), seed);
+            let height = base - terrain.surface_at((first + last) / 2);
+            assert!(
+                height >= (base - top) / 2 - DRIFT,
+                "seed {seed}: {height} of {}",
+                base - top
+            );
+        }
+    }
+
+    #[test]
+    fn centred_slopes_are_never_steeper_than_asked() {
+        let bounds = (SIZE.1 * 22 / 100, SIZE.1 * 88 / 100);
+        let (top, base) = bounds;
+        let sawtooth = (0..SIZE.0).map(|x| top + 9 * (x % 23 - 11).abs()).collect();
+        let step = walls(0, SIZE.0 / 2, top, base);
+        let tower = walls(100, 111, top, base);
+        let comb = (0..SIZE.0)
+            .map(|x| if x / 3 % 2 == 0 { top } else { base })
+            .collect();
+        let mut lines: Vec<Vec<i32>> = vec![sawtooth, step, tower, comb];
+        for seed in 0..SEEDS {
+            let mut rng = Rng::new(seed);
+            lines.push((0..SIZE.0).map(|_| rng.range_i32(0, SIZE.1)).collect());
+        }
+        for (index, mut line) in lines.into_iter().enumerate() {
+            center_slopes(&mut line, bounds, CLIFF_SLOPE);
+            for (x, pair) in line.windows(2).enumerate() {
+                let gap = (pair[1] - pair[0]).abs();
+                assert!(gap <= CLIFF_SLOPE, "line {index} column {x}: {gap}");
+            }
+            assert!(line.iter().all(|row| (top..=base).contains(row)));
         }
     }
 
