@@ -288,6 +288,18 @@ fn a_bot_does_not_target_a_bubble() {
 }
 
 #[test]
+fn a_bot_never_boards_a_borer() {
+    let mut game = field(&flat_map(), 1, &[100, 400]);
+    parked(&mut game, VehicleKind::Borer, 112);
+    let mut bots = bots_of(&[BotLevel::Fort, BotLevel::Fort], 5);
+    for _ in 0..4 {
+        let events = play_turn(&mut game, &mut bots);
+        assert!(!entered(&events));
+        to_phase(&mut game, Phase::Action);
+    }
+}
+
+#[test]
 fn a_weak_bot_ignores_vehicles() {
     let mut game = field(&flat_map(), 1, &[100, 400]);
     parked(&mut game, VehicleKind::Tank, 112);

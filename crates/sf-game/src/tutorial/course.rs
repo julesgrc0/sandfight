@@ -611,10 +611,11 @@ impl Course {
             return false;
         };
         let tank = vehicle.kind == VehicleKind::Tank;
+        let helicopter = vehicle.kind == VehicleKind::Helicopter;
         let manoeuvring = matches!(phase, Phase::Action | Phase::Retreat);
         match tip {
-            Tip::Drive => tank && manoeuvring,
-            Tip::Fly => !tank && phase == Phase::Action,
+            Tip::Drive => !helicopter && manoeuvring,
+            Tip::Fly => helicopter && phase == Phase::Action,
             Tip::Aim => tank && phase == Phase::Action,
             Tip::Fire => phase == Phase::Action && (!tank || !self.game.shot_fired),
             Tip::Leave => manoeuvring,
