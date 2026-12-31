@@ -6,7 +6,7 @@ use crate::mission_framing::TextMetrics;
 use crate::stage_camera::StageView;
 use crate::touch::{PadLayout, PadParts};
 use sf_core::IRect;
-use sf_game::{Motion, Unit};
+use sf_game::{Motion, Unit, WeaponKind};
 
 pub(crate) const ACTOR_SPRITE: (i32, i32) = (8, 10);
 
@@ -61,7 +61,26 @@ pub(crate) fn veiled_parts(
     veiled
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    pub step: usize,
+    pub weapon: WeaponKind,
+    pub bubble: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldShift {
+    stamp: Stamp,
+    screen: (i32, i32),
+    level: i32,
+    obstacles: Vec<Rect>,
+    shift: (i32, i32),
+    hidden: bool,
+    spill: i32,
+}
+
 pub(crate) struct Staging<'a> {
+    pub stamp: Stamp,
     pub screen: (i32, i32),
     pub grid: (i32, i32),
     pub bounded: bool,
@@ -92,14 +111,19 @@ impl Staging<'_> {
         camera
     }
 
-    fn spills(&self, camera: &Camera, slack: i32) -> bool {
-        self.core.is_some_and(|(core, room)| {
+    fn spill(&self, camera: &Camera, slack: i32) -> i32 {
+        self.core.map_or(0, |(core, room)| {
             let from = camera.cell_to_screen((core.min_x, core.min_y), self.screen);
             let to = camera.cell_to_screen((core.max_x + 1, core.max_y + 1), self.screen);
-            from.0 < room.x - slack
-                || from.1 < room.y - slack
-                || to.0 > room.x + room.w + slack
-                || to.1 > room.y + room.h + slack
+            [
+                room.x - slack - from.0,
+                room.y - slack - from.1,
+                to.0 - room.x - room.w - slack,
+                to.1 - room.y - room.h - slack,
+            ]
+            .into_iter()
+            .map(|over| over.max(0))
+            .sum()
         })
     }
 
@@ -114,13 +138,22 @@ impl Staging<'_> {
         })
     }
 
+    fn standing(&self, view: StageView) -> (bool, i32) {
+        let camera = self.camera(view);
+        let pieces = actor_rects(&camera, self.screen, self.pupil, self.text);
+        (
+            self.hidden(&pieces, (0, 0)),
+            self.spill(&camera, view.level),
+        )
+    }
+
     fn cost(&self, view: StageView, seen: &Seen) -> (bool, bool, bool) {
         let camera = self.camera(view);
         let at = camera.cell_to_screen((0, 0), self.screen);
         let moved = (at.0 - seen.anchor.0, at.1 - seen.anchor.1);
         (
             self.hidden(&seen.pupil, moved),
-            self.spills(&camera, view.level),
+            self.spill(&camera, view.level) > 0,
             seen.target
                 .is_some_and(|target| self.hidden(&target, moved)),
         )
@@ -136,7 +169,7 @@ impl Staging<'_> {
         }
     }
 
-    fn shifts(&self, view: StageView, seen: &Seen) -> Vec<(i32, i32)> {
+    fn offsets(&self, view: StageView, seen: &Seen) -> (Vec<i32>, Vec<i32>) {
         let mut across = vec![0];
         let mut down = vec![0];
         if let Some((core, room)) = self.core {
@@ -159,32 +192,82 @@ impl Staging<'_> {
             axis.sort_unstable();
             axis.dedup();
         }
-        let mut shifts: Vec<(i32, i32)> = across
-            .iter()
-            .flat_map(|dx| down.iter().map(|dy| (*dx, *dy)))
-            .collect();
-        shifts.sort_unstable_by_key(|(dx, dy)| (dx.abs() + dy.abs(), *dx, *dy));
-        shifts
+        (across, down)
     }
 
-    pub(crate) fn clear(&self, view: StageView) -> StageView {
+    fn search(&self, view: StageView, from: (i32, i32)) -> (i32, i32) {
         let seen = self.seen(view);
-        let clear = (false, false, false);
-        let mut best = (self.cost(view, &seen), view);
-        if best.0 == clear {
-            return view;
-        }
-        for shift in self.shifts(view, &seen) {
-            let moved = self.shifted(view, shift);
-            let cost = self.cost(moved, &seen);
-            if cost < best.0 {
-                best = (cost, moved);
-                if cost == clear {
-                    break;
-                }
-            }
+        let (across, down) = self.offsets(view, &seen);
+        let single: Vec<(i32, i32)> = across
+            .iter()
+            .flat_map(|dx| [(*dx, 0), (*dx, from.1)])
+            .chain(down.iter().flat_map(|dy| [(0, *dy), (from.0, *dy)]))
+            .chain([from])
+            .collect();
+        let mut best = (self.cost(view, &seen), (0, 0));
+        self.improve(view, &seen, from, single, &mut best);
+        if best.0.0 {
+            let pairs = across
+                .iter()
+                .flat_map(|dx| down.iter().map(|dy| (*dx, *dy)))
+                .collect();
+            self.improve(view, &seen, from, pairs, &mut best);
         }
         best.1
+    }
+
+    fn improve(
+        &self,
+        view: StageView,
+        seen: &Seen,
+        from: (i32, i32),
+        mut shifts: Vec<(i32, i32)>,
+        best: &mut ((bool, bool, bool), (i32, i32)),
+    ) {
+        let away = |(dx, dy): (i32, i32)| (dx - from.0).abs() + (dy - from.1).abs();
+        shifts.sort_unstable_by_key(|shift| (away(*shift), *shift));
+        for shift in shifts {
+            let cost = self.cost(self.shifted(view, shift), seen);
+            if (cost, away(shift)) < (best.0, away(best.1)) {
+                *best = (cost, shift);
+            }
+            if cost == (false, false, false) {
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn clear(
+        &self,
+        view: StageView,
+        held: Option<&HeldShift>,
+    ) -> (StageView, HeldShift) {
+        let held = held.filter(|held| {
+            held.stamp == self.stamp
+                && held.screen == self.screen
+                && held.level == view.level
+                && held.obstacles == self.obstacles
+        });
+        if let Some(held) = held {
+            let moved = self.shifted(view, held.shift);
+            let (hidden, spill) = self.standing(moved);
+            if hidden <= held.hidden && spill <= held.spill {
+                return (moved, held.clone());
+            }
+        }
+        let shift = self.search(view, held.map_or((0, 0), |held| held.shift));
+        let moved = self.shifted(view, shift);
+        let (hidden, spill) = self.standing(moved);
+        let held = HeldShift {
+            stamp: self.stamp,
+            screen: self.screen,
+            level: view.level,
+            obstacles: self.obstacles.clone(),
+            shift,
+            hidden,
+            spill,
+        };
+        (moved, held)
     }
 }
 

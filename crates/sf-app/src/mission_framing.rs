@@ -6,7 +6,7 @@ use crate::mission_layout::{
     ChipSize, MissionPanel, PanelContent, cap_width, clear_rects, hint_chips, hint_zone,
     mission_panel,
 };
-use crate::pad_clearance::Staging;
+use crate::pad_clearance::{HeldShift, Staging, Stamp};
 use crate::safe_layout::SafeScreen;
 use crate::stage_camera::{StageView, chosen_room, core_of, stage_view};
 use crate::touch::{PadControl, PadLayout, PadPart, PadParts};
@@ -32,7 +32,9 @@ pub struct MissionFraming {
     pub zone: Rect,
     pub wrap: bool,
     pub clear: Vec<Rect>,
+    pub staged: StageView,
     pub view: StageView,
+    pub held: Option<HeldShift>,
 }
 
 pub fn mission_parts(allowed: PadParts) -> PadParts {
@@ -139,6 +141,7 @@ pub fn mission_framing(
     controls: &Controls,
     text: &TextMetrics,
     hinting: Hinting,
+    held: Option<&HeldShift>,
 ) -> MissionFraming {
     let scale = base.scale;
     let cap = hint_cap(controls);
@@ -197,14 +200,27 @@ pub fn mission_framing(
         &clear,
         scale.min(HIGHEST_LOWEST_LEVEL),
     );
-    let view = match pad.as_ref().filter(|_| !clear.is_empty()) {
+    let (view, held) = match pad.as_ref().filter(|_| !clear.is_empty()) {
         Some(pad) => {
             let core = core_of(course.stage(), (center.x as f32, center.y as f32));
             let (fitting, room) = chosen_room(core, &clear, safe.screen);
-            let held = (fitting >= staged.level).then_some((core, room));
-            clear_of_pad(staged, course, pad, covered, held, safe.screen, text)
+            let kept = (fitting >= staged.level).then_some((core, room));
+            let stamp = Stamp {
+                step: current_step(course),
+                weapon,
+                bubble: bubble.is_some(),
+            };
+            let scene = PadScene {
+                stamp,
+                core: kept,
+                pad,
+                covered,
+                screen: safe.screen,
+            };
+            let (view, held) = clear_of_pad(course, scene, text, staged, held);
+            (view, Some(held))
         }
-        None => staged,
+        None => (staged, None),
     };
     MissionFraming {
         panel,
@@ -213,7 +229,9 @@ pub fn mission_framing(
         zone,
         wrap,
         clear,
+        staged,
         view,
+        held,
     }
 }
 
@@ -237,35 +255,43 @@ fn nearest_target(course: &Course) -> Option<&Unit> {
         })
 }
 
-fn clear_of_pad(
-    view: StageView,
-    course: &Course,
-    pad: &PadLayout,
-    covered: Rect,
+struct PadScene<'a> {
+    stamp: Stamp,
     core: Option<(IRect, Rect)>,
+    pad: &'a PadLayout,
+    covered: Rect,
     screen: (i32, i32),
+}
+
+fn clear_of_pad(
+    course: &Course,
+    scene: PadScene,
     text: &TextMetrics,
-) -> StageView {
-    let fused = course.game().selected_weapon().spec().uses_fuse;
+    view: StageView,
+    held: Option<&HeldShift>,
+) -> (StageView, HeldShift) {
+    let fused = scene.stamp.weapon.spec().uses_fuse;
     let settings = course.game().settings();
-    let obstacles = pad
+    let obstacles = scene
+        .pad
         .parts()
         .into_iter()
         .filter(|(part, _)| fused || *part != PadPart::Button(PadControl::Fuse))
         .map(|(_, rect)| rect)
-        .chain(std::iter::once(covered))
+        .chain(std::iter::once(scene.covered))
         .collect();
     Staging {
-        screen,
+        stamp: scene.stamp,
+        screen: scene.screen,
         grid: settings.grid_size(),
         bounded: settings.sea_margin() > 0,
         obstacles,
         pupil: course.pupil(),
         target: nearest_target(course),
-        core,
+        core: scene.core,
         text,
     }
-    .clear(view)
+    .clear(view, held)
 }
 
 #[cfg(test)]
@@ -290,8 +316,8 @@ mod tests {
     use crate::tutorial::subjects;
     use crate::widget_style::border;
     use sf_assets::{Catalog, Font, SpriteId};
-    use sf_game::WeaponKind;
     use sf_game::tutorial::Subject;
+    use sf_game::{Buttons, TickInput, WeaponKind};
     use std::collections::BTreeMap;
 
     const LABEL_GAP: i32 = 2;
@@ -329,8 +355,15 @@ mod tests {
                 for weapon in WeaponKind::ALL {
                     let course = Course::new(Subject::Weapon(weapon), Level::Easy);
                     let base = SafeScreen::new(screen, Insets::default(), scale);
-                    let framing =
-                        mission_framing(base, &course, touch, &controls, &text, Hinting::default());
+                    let framing = mission_framing(
+                        base,
+                        &course,
+                        touch,
+                        &controls,
+                        &text,
+                        Hinting::default(),
+                        None,
+                    );
                     let center = course.pupil().center();
                     let core = core_of(course.stage(), (center.x as f32, center.y as f32));
                     let (fitting, room) = chosen_room(core, &framing.clear, screen);
@@ -418,6 +451,7 @@ mod tests {
                         &controls,
                         &text,
                         Hinting::default(),
+                        None,
                     );
                     let view = framing.view;
                     let grid = course.game().settings().grid_size();
@@ -513,6 +547,111 @@ mod tests {
             })
     }
 
+    #[test]
+    fn a_walk_never_makes_the_view_jump() {
+        let font = Font::load();
+        let (keys, names, pads) = (
+            Bindings::default(),
+            KeyNames::default(),
+            PadBindings::default(),
+        );
+        let mut jumps = Vec::new();
+        for screen in [(844, 390), (667, 375)] {
+            let scale = ui_scale(screen, true);
+            let measure =
+                |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
+            let text = TextMetrics {
+                scale,
+                line: font.height() as i32 * scale,
+                measure: &measure,
+            };
+            let controls = Controls {
+                device: Device::Touch,
+                keys: &keys,
+                names: &names,
+                pad: &pads,
+            };
+            for subject in subjects() {
+                for level in Level::ALL {
+                    let mut course = Course::new(subject, level);
+                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let mut before: Option<(StageView, StageView, (usize, WeaponKind))> = None;
+                    let mut held = None;
+                    for tick in 0..600 {
+                        let buttons = if tick < 300 {
+                            Buttons::RIGHT
+                        } else {
+                            Buttons::LEFT
+                        };
+                        course.tick(TickInput {
+                            buttons,
+                            ..TickInput::default()
+                        });
+                        let framing = mission_framing(
+                            base,
+                            &course,
+                            Some(PadParts::ALL),
+                            &controls,
+                            &text,
+                            Hinting::default(),
+                            held.as_ref(),
+                        );
+                        held = framing.held.clone();
+                        let view = framing.view;
+                        let armed = (current_step(&course), course.game().selected_weapon());
+                        let now = (view, framing.staged, armed);
+                        if let Some((last, staged, held_with)) = before.replace(now) {
+                            let moved = apart(view, last);
+                            let reframed = held_with != armed
+                                || staged.level != framing.staged.level
+                                || apart(staged, framing.staged) > 6.0;
+                            if moved > 6.0
+                                && !reframed
+                                && !just_covered(&framing, &course, last, screen, &text)
+                            {
+                                jumps.push((screen, subject, level, tick, moved));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            jumps.is_empty(),
+            "JUMPS {}: {:?}",
+            jumps.len(),
+            jumps.iter().take(12).collect::<Vec<_>>()
+        );
+    }
+
+    fn apart(one: StageView, other: StageView) -> f32 {
+        (one.center.0 - other.center.0).hypot(one.center.1 - other.center.1)
+    }
+
+    fn just_covered(
+        framing: &MissionFraming,
+        course: &Course,
+        last: StageView,
+        screen: (i32, i32),
+        text: &TextMetrics,
+    ) -> bool {
+        let settings = course.game().settings();
+        let mut camera = Camera::at(last.level as f32, last.center);
+        let reach = last.reach(settings.grid_size(), camera.zoom);
+        keep_in_view(&mut camera, reach, screen, settings.sea_margin() > 0);
+        let pad = played_pad(framing, course);
+        actor_rects(&camera, screen, course.pupil(), text)
+            .into_iter()
+            .any(|piece| {
+                piece.x < 0
+                    || piece.y < 0
+                    || piece.x + piece.w > screen.0
+                    || piece.y + piece.h > screen.1
+                    || piece.intersects(&framing.panel.frame)
+                    || pad.parts().iter().any(|(_, rect)| piece.intersects(rect))
+            })
+    }
+
     const DRAFT_HINT: &str = "Montez le canon à mi-hauteur puis maintenez Tirer : le vent pousse la roquette vers la droite, visez à gauche.";
 
     #[test]
@@ -551,7 +690,8 @@ mod tests {
                     text: DRAFT_HINT,
                     open: true,
                 };
-                let framing = mission_framing(base, &course, touch, &controls, &text, hinting);
+                let framing =
+                    mission_framing(base, &course, touch, &controls, &text, hinting, None);
                 let bubble = framing.bubble.as_ref().expect("bubble").frame;
                 assert!(framing.clear.iter().all(|room| !room.intersects(&bubble)));
                 if let Some(parts) = touch {
@@ -682,8 +822,15 @@ mod tests {
                 for weapon in WeaponKind::ALL {
                     let course = Course::new(Subject::Weapon(weapon), Level::Easy);
                     let base = SafeScreen::new(screen, Insets::default(), scale);
-                    let framing =
-                        mission_framing(base, &course, touch, &controls, &text, Hinting::default());
+                    let framing = mission_framing(
+                        base,
+                        &course,
+                        touch,
+                        &controls,
+                        &text,
+                        Hinting::default(),
+                        None,
+                    );
                     let view = framing.view;
                     let grid = course.game().settings().grid_size();
                     let mut camera = Camera::at(view.level as f32, view.center);
