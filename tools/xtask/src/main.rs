@@ -19,6 +19,7 @@ mod slot;
 mod state;
 mod suite;
 mod tree;
+mod wasm_order;
 mod watch;
 mod web;
 
