@@ -58,7 +58,7 @@ pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
 pub use skyline::SkylineGuides;
-pub use tutorial::{MarkView, PanelView, TutorialAction, TutorialDrawn, TutorialView};
+pub use tutorial::{MarkView, PanelPress, PanelView, TutorialAction, TutorialDrawn, TutorialView};
 
 const SLIDER_GAP: i32 = 2;
 const TITLE_ICON: i32 = 16;

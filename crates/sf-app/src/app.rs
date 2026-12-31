@@ -123,6 +123,7 @@ use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overl
 use crate::timestep::Timestep;
 use crate::touch::{PadControl, PadPart, pad_parts};
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons, draw_pad};
+use crate::tutorial::DefeatStreak;
 use crate::tutorial_layout::Entry;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
@@ -227,15 +228,17 @@ mod reload;
 mod tutorial_page;
 
 #[cfg(any(debug_assertions, feature = "profile"))]
+use crate::level_scene::LevelRequest;
+#[cfg(any(debug_assertions, feature = "profile"))]
 use crate::showcase_scene::SceneRequest;
 use battle::{
     announce_anchor, backdrop_color, chat_sender, local_human_turn, player_label,
     starts_second_action, terrain_palette, watching_now,
 };
 use input::{any_key_used, read_input, screen_size, user_has_gestured};
-#[cfg(any(debug_assertions, feature = "profile"))]
-use launch::launch_scene_request;
 use launch::record_setup;
+#[cfg(any(debug_assertions, feature = "profile"))]
+use launch::{launch_level_request, launch_scene_request};
 use launch::{launch_record_plan, launch_stress_requested, launch_timings_requested, timed};
 pub(crate) use match_run::keep_in_view;
 use match_run::{MatchRun, WorldPass, canvas_of, visible_part, zone_camera};
@@ -253,6 +256,7 @@ pub struct App {
     tutorial_scroll: PageScroll,
     tutorial_notice_row: i32,
     tutorial_target: Option<Entry>,
+    defeats: DefeatStreak,
     tutorial_focus: usize,
     lesson: Option<Box<lesson::LessonRun>>,
     stats: FrameStats,
@@ -322,6 +326,8 @@ pub struct App {
     stress_pending: bool,
     #[cfg(any(debug_assertions, feature = "profile"))]
     scene_pending: Option<SceneRequest>,
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    level_pending: Option<LevelRequest>,
     bench_scenery: bool,
     menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
@@ -394,6 +400,7 @@ impl App {
             tutorial_scroll: PageScroll::default(),
             tutorial_notice_row: 0,
             tutorial_target: None,
+            defeats: DefeatStreak::default(),
             tutorial_focus: 0,
             lesson: None,
             stats: FrameStats::new(),
@@ -463,6 +470,8 @@ impl App {
             stress_pending: launch_stress_requested(),
             #[cfg(any(debug_assertions, feature = "profile"))]
             scene_pending: launch_scene_request(),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            level_pending: launch_level_request(),
             bench_scenery: true,
             menu_probe: None,
             key_names: KeyNames::default(),
@@ -679,6 +688,10 @@ impl App {
         #[cfg(any(debug_assertions, feature = "profile"))]
         if let Some(request) = self.scene_pending.take() {
             self.start_showcase(request);
+        }
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        if let Some(request) = self.level_pending.take() {
+            self.open_level(request);
         }
         if sf_profile::ENABLED {
             match std::mem::replace(&mut self.record_pending, Ok(None)) {

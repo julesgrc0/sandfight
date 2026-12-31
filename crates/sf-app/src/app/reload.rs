@@ -113,6 +113,7 @@ impl App {
         #[cfg(any(debug_assertions, feature = "profile"))]
         {
             self.scene_pending = None;
+            self.level_pending = None;
         }
         self.record_pending = Ok(None);
         true

@@ -5,6 +5,7 @@ use crate::quick_chat::FeedLine;
 use crate::stats::FrameBars;
 use crate::time_shader::TimeLook;
 use crate::tutorial::EndAction;
+use crate::ui::PanelPress;
 
 pub(super) struct HudCtx<'a> {
     pub(super) ui: &'a mut UiResources,
@@ -39,13 +40,14 @@ pub(super) struct HudCtx<'a> {
 
 pub(super) struct HudOutcome {
     pub(super) pause_clicked: bool,
+    pub(super) hint_clicked: bool,
     pub(super) end_action: Option<EndAction>,
 }
 
 pub(super) fn draw_hud_layer(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> HudOutcome {
     draw_flash(d, ctx);
     draw_stats::section(Category::Hud);
-    let pause_clicked = draw_mission_or_hud(d, ctx);
+    let pressed = draw_mission_or_hud(d, ctx);
     draw_playground(d, ctx);
     #[cfg(any(debug_assertions, feature = "profile"))]
     draw_room(d, ctx);
@@ -59,7 +61,8 @@ pub(super) fn draw_hud_layer(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> H
     draw_veil(d, ctx.plan.screen, ctx.veil);
     draw_stats::report();
     HudOutcome {
-        pause_clicked,
+        pause_clicked: pressed == Some(PanelPress::Pause),
+        hint_clicked: pressed == Some(PanelPress::Hint),
         end_action,
     }
 }
@@ -79,7 +82,7 @@ fn draw_flash(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) {
     }
 }
 
-fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> bool {
+fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<PanelPress> {
     let plan = ctx.plan;
     let screen = plan.screen;
     let scale = plan.scale;
@@ -98,7 +101,7 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> bool {
     let mission = &ctx.mission;
     let feed_lines = ctx.feed_lines;
     let feed_rise = ctx.feed_rise;
-    let mut pause_clicked = false;
+    let mut pressed = None;
     if let Some(mission) = &mission {
         let pause_button = (ctx.touch.shown() && !ending)
             .then(|| {
@@ -118,14 +121,14 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> bool {
                 camera: view_camera,
                 screen: (viewport.w, viewport.h),
                 area: safe.area,
-                panel: hud.top_bar,
+                panel: mission.covered,
                 pause: pause_button,
                 clock: run.clock,
                 animated: graphics.animations,
                 scale,
             },
         );
-        pause_clicked = mission.draw_overlay(d, ctx.ui, ctx.battle, scale);
+        pressed = mission.draw_overlay(d, ctx.ui, ctx.battle, scale);
     } else {
         ctx.battle.draw_hud(
             d,
@@ -158,7 +161,7 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> bool {
             },
         );
     }
-    pause_clicked
+    pressed
 }
 
 fn draw_playground(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) {
