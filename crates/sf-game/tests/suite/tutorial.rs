@@ -223,10 +223,11 @@ fn the_rope_swings_over_the_lava() {
 fn the_pill_offers_two_futures() {
     steady(WeaponKind::TimePill, Level::Easy, |pupil| {
         pupil.fire();
-        pupil.reach(1);
-        pupil.throw(45, 40);
-        pupil.reach(2);
-        pupil.throw(45, 55);
+        for step in [1, 2] {
+            pupil.reach(step);
+            pupil.wait(10);
+            pupil.throw(20, 68);
+        }
         pupil.reach(3);
         pupil.wait(30);
         pupil.fire();

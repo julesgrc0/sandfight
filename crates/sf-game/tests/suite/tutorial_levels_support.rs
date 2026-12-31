@@ -328,11 +328,11 @@ fn two_ropes_cross_the_wide_gap() {
     steady(WeaponKind::Grapple, Level::Medium, |pupil| {
         pupil.walk_to(322);
         pupil.shoot(50);
-        pupil.hold(Buttons::RIGHT, pupil.timed(83));
+        pupil.hold(Buttons::RIGHT, pupil.timed(70));
         release_and_fly(pupil);
         pupil.hold(Buttons::RIGHT, 10);
-        pupil.shoot(61);
-        pupil.hold(Buttons::RIGHT, pupil.timed(22));
+        pupil.shoot(60);
+        pupil.hold(Buttons::RIGHT, pupil.timed(40));
         release_and_fly(pupil);
         pupil.hold(Buttons::RIGHT, 200);
     });
@@ -395,7 +395,7 @@ fn the_better_future_clears_the_hill() {
 #[test]
 fn one_rocket_per_future_against_the_wind() {
     steady(WeaponKind::TimePill, Level::Hard, |pupil| {
-        two_futures(pupil, 45, 56);
+        two_futures(pupil, 15, 90);
     });
 }
 

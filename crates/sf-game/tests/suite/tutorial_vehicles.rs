@@ -184,7 +184,7 @@ fn steady(kind: VehicleKind, level: Level, solve: impl Fn(&mut Driver)) {
 fn the_tank_shells_its_first_target() {
     steady(VehicleKind::Tank, Level::Easy, |driver| {
         driver.board();
-        driver.shell(-30);
+        driver.shell(-50);
     });
 }
 
@@ -206,8 +206,8 @@ fn the_tank_climbs_the_low_wall_then_shells_two_targets() {
 fn the_tank_tops_the_hill_to_reach_the_hidden_target() {
     steady(VehicleKind::Tank, Level::Hard, |driver| {
         driver.board();
-        driver.roll_to(295);
-        driver.shell(-100);
+        driver.roll_to(285);
+        driver.shell(-90);
         driver.wins();
         assert_eq!(driver.course.pupil().hp, 100);
     });

@@ -36,7 +36,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
         [
             Mission {
                 steps: &[board(), step("Détruire la cible", Goal::Destroy, SHELL)],
-                others: &[target(356, 0, 15)],
+                others: &[target(348, 0, 15)],
                 par: seconds(15),
                 ..TANK
             },
@@ -58,7 +58,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
             },
             Mission {
                 steps: &[board(), step("Détruire la cible", Goal::Destroy, SHELL)],
-                others: &[target(400, 0, 15)],
+                others: &[target(400, 0, 8)],
                 relief: &[(0, 130), (290, 130), (312, 116), (328, 116), (350, 130)],
                 landmark: area(290, 108, 362, 130),
                 wind: -5,
