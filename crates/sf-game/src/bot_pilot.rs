@@ -15,7 +15,7 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::projectile::Surroundings;
 use crate::trajectory::projectile_trajectory;
 use crate::tuning::{
-    CRUISE_DAMAGE, CRUISE_RADIUS, HELICOPTER_ACCELERATION, SHELL_DAMAGE, SHELL_KNOCKBACK,
+    CRUISE_DAMAGE, CRUISE_RADIUS, HELICOPTER_LEAST, HELICOPTER_RATE, SHELL_DAMAGE, SHELL_KNOCKBACK,
     SHELL_RADIUS, TANK_AIM_MAX, TANK_AIM_MIN, UNIT_WIDTH,
 };
 use crate::unit::{Facing, Motion, Unit};
@@ -23,7 +23,7 @@ use crate::vehicle::submarine::{shore_spot, submerged};
 use crate::vehicle::tank::shell;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, hull_distance};
 use crate::weapon::WeaponKind;
-use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_core::{Fx, FxVec2, IRect, IVec2, ease_toward};
 use sf_sim::{Material, MaterialKind, World};
 
 pub const VEHICLE_WALK_COLUMNS: i32 = 60;
@@ -660,7 +660,13 @@ fn ally_below(game: &Game, helicopter: &Vehicle, player: u8, column: i32) -> boo
 }
 
 fn stopping(speed: Fx) -> i32 {
-    (speed * speed.abs() / (HELICOPTER_ACCELERATION * 2)).round()
+    let mut speed = speed;
+    let mut travel = Fx::ZERO;
+    while speed != Fx::ZERO {
+        speed = ease_toward(speed, Fx::ZERO, HELICOPTER_LEAST, HELICOPTER_RATE);
+        travel += speed;
+    }
+    travel.round()
 }
 
 fn steer(predicted: i32, goal: i32, slack: i32, short: Buttons, past: Buttons) -> Buttons {

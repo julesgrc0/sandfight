@@ -4,15 +4,14 @@ use crate::input::Buttons;
 use crate::path::offset;
 use crate::projectile::{Load, Projectile};
 use crate::tuning::{
-    SUBMARINE_ACCELERATION, SUBMARINE_DIVE_TICKS, SUBMARINE_DRAFT, SUBMARINE_FUSE_TICKS,
-    SUBMARINE_MAX_X, SUBMARINE_MAX_Y, SUBMARINE_RISE_TICKS, SUBMARINE_SHORE_CLIMB,
+    SUBMARINE_DIVE_TICKS, SUBMARINE_DRAFT, SUBMARINE_FUSE_TICKS, SUBMARINE_LEAST, SUBMARINE_MAX_X,
+    SUBMARINE_MAX_Y, SUBMARINE_RATE, SUBMARINE_RISE_TICKS, SUBMARINE_SHORE_CLIMB,
     SUBMARINE_SHORE_REACH, SUBMARINE_WATERLINE, SUBMARINE_WIDTH, UNIT_HEIGHT, UNIT_WIDTH,
 };
 use crate::unit::Facing;
-use crate::vehicle::helicopter::approach;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, afloat, bobs_up, hull_row, scalding};
 use crate::weapon::WeaponKind;
-use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_core::{Fx, FxVec2, IRect, IVec2, ease_toward};
 use sf_sim::{Material, MaterialKind, World};
 
 #[derive(Copy, Clone, Default)]
@@ -181,8 +180,8 @@ impl Game {
         }
         let goal_x = SUBMARINE_MAX_X * across;
         let goal_y = SUBMARINE_MAX_Y * along;
-        submarine.vel.x = approach(submarine.vel.x, goal_x, SUBMARINE_ACCELERATION);
-        submarine.vel.y = approach(submarine.vel.y, goal_y, SUBMARINE_ACCELERATION);
+        submarine.vel.x = ease_toward(submarine.vel.x, goal_x, SUBMARINE_LEAST, SUBMARINE_RATE);
+        submarine.vel.y = ease_toward(submarine.vel.y, goal_y, SUBMARINE_LEAST, SUBMARINE_RATE);
         if across != 0 {
             submarine.facing = if across < 0 {
                 Facing::Left

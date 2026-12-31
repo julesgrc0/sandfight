@@ -1,18 +1,20 @@
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::Buttons;
+use crate::path::offset;
 use crate::projectile::{Load, Projectile};
 use crate::settings::GameSettings;
 use crate::tuning::{
-    BORER_TICKS_PER_CELL, CRUSH_DAMAGE, CRUSH_TICKS, PRECISE_AIM_TICKS, SHELL_DAMAGE,
-    SHELL_FIRE_RADIUS, SHELL_KNOCKBACK, SHELL_RADIUS, SHELL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN,
-    TANK_COARSE_TENTHS, TANK_FINE_TICKS, TANK_STEP_UP, TANK_TICKS_PER_CELL, TRACK_DEPTH,
-    TRACK_SHADES,
+    BORER_LEAST, BORER_RATE, BORER_SPEED, CLIMB_KEEPS, CRUSH_DAMAGE, CRUSH_TICKS,
+    PRECISE_AIM_TICKS, SHELL_DAMAGE, SHELL_FIRE_RADIUS, SHELL_KNOCKBACK, SHELL_RADIUS, SHELL_SPEED,
+    SLOPE_DROP, SLOPE_PUSH, SLOPE_TOP, TANK_AIM_MAX, TANK_AIM_MIN, TANK_COARSE_TENTHS,
+    TANK_FINE_TICKS, TANK_LEAST, TANK_RATE, TANK_SPEED, TANK_STEP_UP, TANK_SWING_TICKS,
+    TRACK_DEPTH, TRACK_SHADES,
 };
 use crate::unit::Facing;
-use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, flooded, obstructed};
+use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, flooded, obstructed, supported};
 use crate::weapon::WeaponKind;
-use sf_core::{FxVec2, IRect, IVec2};
+use sf_core::{Fx, FxVec2, IRect, IVec2, ease_toward};
 use sf_sim::{Cell, Material, World};
 
 fn climb(world: &World, rect: IRect, direction: i32, kind: VehicleKind) -> Option<IVec2> {
@@ -48,10 +50,48 @@ fn mark_tracks(world: &mut World, rect: IRect) {
 
 pub(crate) fn barrel_step(held: u8) -> i32 {
     if held < TANK_FINE_TICKS {
-        1
-    } else {
-        TANK_COARSE_TENTHS
+        return 1;
     }
+    let swung = i32::from(held - TANK_FINE_TICKS) + 1;
+    (1 + (TANK_COARSE_TENTHS - 1) * swung / i32::from(TANK_SWING_TICKS)).min(TANK_COARSE_TENTHS)
+}
+
+struct Gait {
+    top: Fx,
+    least: Fx,
+    rate: Fx,
+}
+
+impl Gait {
+    fn of(kind: VehicleKind) -> Gait {
+        if kind == VehicleKind::Borer {
+            Gait {
+                top: BORER_SPEED,
+                least: BORER_LEAST,
+                rate: BORER_RATE,
+            }
+        } else {
+            Gait {
+                top: TANK_SPEED,
+                least: TANK_LEAST,
+                rate: TANK_RATE,
+            }
+        }
+    }
+}
+
+fn lowered(world: &World, rect: IRect, kind: VehicleKind) -> Option<i32> {
+    if supported(world, rect, kind) {
+        return None;
+    }
+    (1..=SLOPE_DROP).find(|&drop| {
+        let below = offset(rect, 0, drop);
+        !obstructed(world, below, kind) && supported(world, below, kind)
+    })
+}
+
+fn centred(x: Fx) -> Fx {
+    Fx::from_int(x.floor()) + Fx::HALF
 }
 
 pub(crate) fn shell(tank: &Vehicle, gunner: u8) -> Projectile {
@@ -115,7 +155,10 @@ impl Game {
         }
         let step = barrel_step(tank.aim_held);
         if !precise {
-            tank.aim_held = tank.aim_held.saturating_add(1).min(TANK_FINE_TICKS);
+            tank.aim_held = tank
+                .aim_held
+                .saturating_add(1)
+                .min(TANK_FINE_TICKS + TANK_SWING_TICKS);
         }
         tank.aim_tenths =
             (tank.aim_tenths + delta * step).clamp(TANK_AIM_MIN * 10, TANK_AIM_MAX * 10);
@@ -182,39 +225,77 @@ impl Game {
     pub(crate) fn drive_tank(&mut self, index: usize, buttons: Buttons) {
         let direction = i32::from(buttons.contains(Buttons::RIGHT))
             - i32::from(buttons.contains(Buttons::LEFT));
-        if direction == 0 {
-            return;
-        }
         let tank = &mut self.vehicles[index];
-        tank.facing = if direction < 0 {
-            Facing::Left
-        } else {
-            Facing::Right
-        };
+        let moving = tank.vel.x.signum();
+        if direction != 0 && moving * direction >= 0 {
+            tank.facing = if direction < 0 {
+                Facing::Left
+            } else {
+                Facing::Right
+            };
+        }
         let rect = tank.rect();
-        if tank.motion != VehicleMotion::Grounded || flooded(&self.world, rect) {
+        if tank.motion != VehicleMotion::Grounded {
             return;
         }
-        let kind = tank.kind;
-        let pace = if kind == VehicleKind::Borer {
+        if flooded(&self.world, rect) {
+            tank.vel.x = Fx::ZERO;
+            return;
+        }
+        let gait = Gait::of(tank.kind);
+        if direction != 0 && tank.kind == VehicleKind::Borer {
             tank.aim_tenths = 0;
-            BORER_TICKS_PER_CELL
+        }
+        let goal = if moving * direction < 0 {
+            Fx::ZERO
         } else {
-            TANK_TICKS_PER_CELL
+            gait.top * direction
         };
-        tank.clock = tank.clock.saturating_add(1);
-        if tank.clock < pace {
+        if moving == 0 {
+            if direction == 0 {
+                return;
+            }
+            tank.pos.x = centred(tank.pos.x);
+        }
+        tank.vel.x = ease_toward(tank.vel.x, goal, gait.least, gait.rate);
+        if tank.vel.x == Fx::ZERO {
+            tank.pos.x = centred(tank.pos.x);
             return;
         }
-        tank.clock = 0;
-        match climb(&self.world, rect, direction, kind) {
-            Some(cell) => {
-                tank.pos = FxVec2::from_ints(cell.x, cell.y);
-                let moved = tank.rect();
-                mark_tracks(&mut self.world, moved);
-            }
-            None if kind == VehicleKind::Tank => self.topple(rect, direction),
-            None => {}
+        self.roll(index, direction != 0);
+    }
+
+    fn roll(&mut self, index: usize, driven: bool) {
+        let tank = &mut self.vehicles[index];
+        let rect = tank.rect();
+        let kind = tank.kind;
+        let next = tank.pos.x + tank.vel.x;
+        let step = next.floor() - rect.min_x;
+        if step == 0 {
+            tank.pos.x = next;
+            return;
         }
+        let Some(cell) = climb(&self.world, rect, step, kind) else {
+            tank.vel.x = Fx::ZERO;
+            tank.pos.x = centred(tank.pos.x);
+            if kind == VehicleKind::Tank {
+                self.topple(rect, step);
+            }
+            return;
+        };
+        tank.pos = FxVec2::new(next, Fx::from_int(cell.y));
+        for _ in cell.y..rect.min_y {
+            tank.vel.x *= CLIMB_KEEPS;
+        }
+        if let Some(drop) = lowered(&self.world, tank.rect(), kind) {
+            tank.pos.y += Fx::from_int(drop);
+            if driven {
+                let top = Gait::of(kind).top;
+                let pushed = tank.vel.x.abs() + top * SLOPE_PUSH * drop;
+                tank.vel.x = pushed.min(top * SLOPE_TOP).max(tank.vel.x.abs()) * step;
+            }
+        }
+        let moved = tank.rect();
+        mark_tracks(&mut self.world, moved);
     }
 }

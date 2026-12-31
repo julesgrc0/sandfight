@@ -1,4 +1,5 @@
 mod angle;
+mod ease;
 mod fixed;
 mod hasher;
 mod order;
@@ -7,6 +8,7 @@ mod rng;
 mod vec2;
 
 pub use angle::Angle;
+pub use ease::ease_toward;
 pub use fixed::Fx;
 pub use hasher::StateHasher;
 pub use order::sort_by_rank;

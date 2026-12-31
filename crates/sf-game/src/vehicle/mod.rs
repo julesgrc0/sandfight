@@ -19,7 +19,7 @@ use crate::tuning::{
     HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED,
     SUBMARINE_BLAST_DAMAGE, SUBMARINE_BLAST_RADIUS, SUBMARINE_FUSE_TICKS, SUBMARINE_HEIGHT,
     SUBMARINE_HP, SUBMARINE_MISSILES, SUBMARINE_WATERLINE, SUBMARINE_WIDTH, TANK_AIM_MAX,
-    TANK_AIM_MIN, TANK_FINE_TICKS, TANK_HEIGHT, TANK_TICKS_PER_CELL, TANK_WIDTH, TURRET_ROW,
+    TANK_AIM_MIN, TANK_FINE_TICKS, TANK_HEIGHT, TANK_SWING_TICKS, TANK_WIDTH, TURRET_ROW,
     UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS, VEHICLE_DROWN_DAMAGE,
     VEHICLE_HP, VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES, WRECK_DAMAGE, WRECK_KNOCKBACK,
     WRECK_RADIUS,
@@ -445,10 +445,16 @@ impl Game {
             unit: self.units[unit].id,
         });
         if working && self.shot_fired {
-            self.vehicles[vehicle].aim_held = 0;
+            self.halt_borer(vehicle);
             self.enter_resolve();
         }
         true
+    }
+
+    fn halt_borer(&mut self, vehicle: usize) {
+        let borer = &mut self.vehicles[vehicle];
+        borer.aim_held = 0;
+        borer.vel = FxVec2::ZERO;
     }
 
     pub(crate) fn hatch_exit(&self, unit: u8) -> Option<IVec2> {
@@ -680,12 +686,17 @@ impl Game {
                 }
                 _ => self.vehicles[index].fall(&self.world),
             }
-            if !boring && self.vehicles[index].kind == VehicleKind::Borer {
-                self.vehicles[index].aim_held = 0;
+            if !boring && self.vehicles[index].boring() {
+                self.halt_borer(index);
             }
             let steered = !boring && self.steered(&self.vehicles[index]);
-            if steered {
-                self.drive_tank(index, buttons);
+            let wheeled = matches!(
+                self.vehicles[index].kind,
+                VehicleKind::Tank | VehicleKind::Borer
+            );
+            if wheeled && !boring {
+                let throttle = if steered { buttons } else { Buttons::empty() };
+                self.drive_tank(index, throttle);
             }
             let moved = self.vehicles[index].pos.floor() != from;
             if moved
@@ -874,7 +885,7 @@ impl Game {
     pub(crate) fn vehicles_at_rest(&self) -> bool {
         self.vehicles
             .iter()
-            .all(|vehicle| vehicle.motion == VehicleMotion::Grounded)
+            .all(|vehicle| vehicle.motion == VehicleMotion::Grounded && vehicle.vel.x == Fx::ZERO)
     }
 
     pub(crate) fn vehicles_consistent(&self) -> bool {
@@ -920,9 +931,9 @@ impl Game {
                 !matches!(
                     vehicle.motion,
                     VehicleMotion::Flying | VehicleMotion::Landing
-                ) && vehicle.clock < TANK_TICKS_PER_CELL
+                ) && vehicle.clock == 0
                     && vehicle.rounds == 0
-                    && vehicle.aim_held <= TANK_FINE_TICKS
+                    && vehicle.aim_held <= TANK_FINE_TICKS + TANK_SWING_TICKS
             }
             VehicleKind::Borer => {
                 !matches!(

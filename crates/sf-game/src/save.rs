@@ -828,8 +828,8 @@ mod tests {
     use crate::tuning::{BORE_BITES, BORE_CLOCK, CALM_TICKS, VERTICAL_DEGREES};
     use crate::tuning::{
         BULLET_TICKS, CLONE_MAX_TICKS, DRILL_IDLE_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS,
-        PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS,
-        TANK_TICKS_PER_CELL, VEHICLE_HP,
+        PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS, TANK_SWING_TICKS,
+        VEHICLE_HP,
     };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
@@ -878,7 +878,7 @@ mod tests {
             |game| game.vehicles[1].pos.y = Fx::from_int(game.world.height()),
             |game| game.vehicles[1].aim_tenths = i32::MAX,
             |game| game.vehicles[1].aim_tenths = TANK_AIM_MAX * 10 + 1,
-            |game| game.vehicles[1].aim_held = TANK_FINE_TICKS + 1,
+            |game| game.vehicles[1].aim_held = TANK_FINE_TICKS + TANK_SWING_TICKS + 1,
             |game| game.vehicles[1].under = vec![unknown_unit(game)],
             |game| game.vehicles[1].under = vec![1, 1],
             |game| game.vehicles[1].hp = VEHICLE_HP + 1,
@@ -887,7 +887,7 @@ mod tests {
             |game| game.vehicles[1].id = game.vehicles[0].id,
             |game| game.vehicles[0].motion = VehicleMotion::Flying,
             |game| game.vehicles[0].motion = VehicleMotion::Landing,
-            |game| game.vehicles[1].clock = TANK_TICKS_PER_CELL,
+            |game| game.vehicles[1].clock = 1,
             |game| game.vehicles[1].rounds = 1,
             |game| {
                 game.vehicles[1].kind = VehicleKind::Helicopter;
