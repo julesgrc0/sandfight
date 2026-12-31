@@ -9,7 +9,7 @@ import {
 	type Mode,
 	type Screen
 } from './button-presses';
-import { decode, GamePage } from './game-frames';
+import { decode, GamePage, type Pad } from './game-frames';
 
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
@@ -1269,8 +1269,8 @@ async function padUpright() {
 
 	await capture(page, 'portrait-partie');
 	const rest = await yellows();
-	const precise = await colored(page, preciseArea, 'white');
-	expect('debout: Precis affiche', precise > 150, precise);
+	const precise = await live(page, 'visee-fine');
+	expect('debout: Precis affiche', precise);
 	await hold(page, session, [uprightPoint(DPAD_UP), uprightPoint(PRECISE)]);
 	const both = await yellows();
 	expect('debout deux doigts: tenus', both[0] > 200 && both[1] > 200, both);
@@ -1281,10 +1281,10 @@ async function padUpright() {
 		after
 	]);
 
+	const flush = await offered(page, 'croix');
 	await notch(page, UPRIGHT_NOTCH);
 	const area = uprightArea(NOTCHED_DPAD_AREA);
-	const moved = await colored(page, area, 'white');
-	expect('debout encoche: manette rentree', moved > 600, moved);
+	await movedIn(page, 'debout encoche', flush);
 	const idle = await colored(page, area, 'yellow');
 	await hold(page, session, [uprightPoint(NOTCHED_DPAD_UP)]);
 	const pressed = await colored(page, area, 'yellow');
@@ -1418,13 +1418,23 @@ async function colored(page: Page, area: Area, wanted: 'white' | 'yellow'): Prom
 	);
 }
 
-async function matchStarted(page: Page, place = (area: Area) => area): Promise<boolean> {
+async function offered(page: Page, name: string) {
+	return page.evaluate(
+		(wanted) => (window.sandfightPads ??= []).find((pad) => pad.name === wanted),
+		name
+	);
+}
+
+async function live(page: Page, name: string): Promise<boolean> {
+	const pad = await offered(page, name);
+	return pad !== undefined && !pad.idle;
+}
+
+async function matchStarted(page: Page): Promise<boolean> {
 	const until = Date.now() + 60000;
 	while (Date.now() < until) {
-		const pad = await colored(page, place(DPAD_AREA), 'white');
-		const precise = await colored(page, place(PRECISE_AREA), 'white');
-		if (pad > 600 && precise > 150) return true;
 		await settled(page, 1000);
+		if ((await live(page, 'croix')) && (await live(page, 'visee-fine'))) return true;
 	}
 	return false;
 }
@@ -1435,7 +1445,7 @@ async function startMatch(page: Page, session: CDPSession, label: string) {
 		const at = upright ? uprightPoint({ x, y }) : { x, y };
 		await touch(page, session, at.x, at.y);
 	}
-	const started = await matchStarted(page, upright ? uprightArea : undefined);
+	const started = await matchStarted(page);
 	expect(`${label}: partie demarree`, started);
 	if (!started) {
 		await capture(page, `${label}-sans-partie`);
@@ -1463,6 +1473,17 @@ async function notch(page: Page, sides: Record<string, number>) {
 		}
 	}, sides);
 	await settled(page, 900);
+}
+
+async function movedIn(page: Page, label: string, flush: Pad | undefined) {
+	const moved = await offered(page, 'croix');
+	const followed =
+		flush !== undefined &&
+		moved !== undefined &&
+		flush.x < NOTCH.left &&
+		moved.x >= NOTCH.left &&
+		moved.y + moved.height <= LANDSCAPE.height - NOTCH.bottom;
+	expect(`${label}: manette rentree`, followed, [flush, moved]);
 }
 
 async function phoneLifts() {
@@ -1504,8 +1525,8 @@ async function phoneLifts() {
 	const cancelled = await colored(page, DPAD_AREA, 'yellow');
 	expect('croix: relachee apres touchcancel', cancelled - rest[0] < LIT, [rest[0], cancelled]);
 
-	const precise = await colored(page, PRECISE_AREA, 'white');
-	expect('deux doigts: Precis affiche', precise > 150, precise);
+	const precise = await live(page, 'visee-fine');
+	expect('deux doigts: Precis affiche', precise);
 	await hold(page, session, [DPAD_UP, PRECISE]);
 	const both = [
 		await colored(page, DPAD_AREA, 'yellow'),
@@ -1524,9 +1545,9 @@ async function phoneLifts() {
 		rest,
 		after
 	]);
+	const flush = await offered(page, 'croix');
 	await notch(page, NOTCH);
-	const moved = await colored(page, NOTCHED_DPAD_AREA, 'white');
-	expect('encoche: manette rentree', moved > 600, moved);
+	await movedIn(page, 'encoche', flush);
 	const idle = await colored(page, NOTCHED_DPAD_AREA, 'yellow');
 	await hold(page, session, [NOTCHED_DPAD_UP]);
 	const pressed = await colored(page, NOTCHED_DPAD_AREA, 'yellow');
