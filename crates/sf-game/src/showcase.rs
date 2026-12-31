@@ -56,6 +56,7 @@ const HOOK_ANGLES: [i32; 8] = [45, 55, 35, 65, 25, 75, 15, 85];
 const HOOK_LENGTH: i32 = 30;
 const GIRDER_HEADROOM: i32 = 30;
 const TELEPORT_HEIGHT: i32 = 2 * UNIT_HEIGHT;
+const TELEPORT_ASIDE: i32 = 20;
 const BUILD_OFFSETS: [i32; 8] = [14, 18, 22, 28, 34, 40, -14, -22];
 const REAR_BUILD_OFFSETS: [i32; 8] = [-14, -18, -22, -28, 14, 18, 22, 28];
 const VEHICLES: [VehicleKind; 2] = [VehicleKind::Tank, VehicleKind::Helicopter];
@@ -646,7 +647,7 @@ fn weapon_script(game: &mut Game, weapon: WeaponKind) -> Vec<Cue> {
     ];
     let target = spec.aiming.needs_target().then(|| match weapon {
         WeaponKind::Teleporter => IVec2 {
-            x: enemy.x,
+            x: enemy.x + (shooter.x - enemy.x).signum() * TELEPORT_ASIDE,
             y: enemy.y - TELEPORT_HEIGHT,
         },
         WeaponKind::Girder => IVec2 {
