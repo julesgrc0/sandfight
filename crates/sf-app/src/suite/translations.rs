@@ -317,14 +317,14 @@ fn every_game_table_is_in_the_catalogue() {
     for subject in subjects() {
         for level in Level::ALL {
             let mission = Mission::of(subject, level);
-            texts.push(mission.title);
+            texts.extend([mission.title, mission.hint]);
             texts.extend(mission.steps.iter().map(|step| step.text));
         }
     }
     texts.extend(Level::ALL.map(Level::name_fr));
     for lesson in &LESSONS {
         texts.extend([lesson.title, lesson.fact]);
-        texts.extend(lesson.tasks.iter().map(|task| task.text));
+        texts.extend(lesson.tasks.iter().flat_map(|task| [task.text, task.hint]));
     }
     texts.extend(WeaponCategory::ALL.map(WeaponCategory::name_fr));
     texts.extend(MapSize::ALL.map(MapSize::name_fr));

@@ -1,6 +1,3 @@
-Brûler les deux cabanes
-Сожгите обе хижины
-
 Difficile
 Сложно
 
@@ -10,14 +7,8 @@ Facile
 Moyen
 Средне
 
-Percer le plafond à l'acide
-Прожгите потолок кислотой
-
 Plus de munitions
 Боеприпасы кончились
-
-Poser un mur pour monter
-Поставьте стену, чтобы подняться
 
 {0} : {1}
 {0}: {1}
@@ -82,9 +73,6 @@ Poser un mur pour monter
 Abandonner
 Сдаться
 
-Abattre les deux cibles
-Сбейте обе мишени
-
 Accrocher
 Зацепить
 
@@ -96,12 +84,6 @@ Acier
 
 Activez la localisation
 Включите геолокацию
-
-Arroser les trois cibles
-Залейте все три цели
-
-Balayer les trois cibles
-Сметите все три цели
 
 Banane explosive
 Банан-бомба
@@ -118,23 +100,11 @@ Boum
 Choisir une cible
 Выберите цель
 
-Contourner le mur avec le missile
-Обогните стену ракетой
-
 Coup de circuit
 Хоум-ран
 
-Cribler la cible
-Изрешетите цель
-
 Maintenir le tir pour cribler la cible
 Удерживайте огонь, чтобы изрешетить цель
-
-Envoyer la cible dans la lave
-Отправьте цель в лаву
-
-Exploser près de la cible
-Взорвите возле цели
 
 Faire exploser
 Взорвать
@@ -171,9 +141,6 @@ Mitraillette
 
 Mouton explosif
 Овца-бомба
-
-Poser une poutre au-dessus du vide
-Положите балку над пропастью
 
 Poutre
 Балка
@@ -295,6 +262,9 @@ Au suivant !
 Au tour de {0}
 Ход: {0}
 
+Pas à pas
+Шаг за шагом
+
 Au-dessus de la lave
 Над лавой
 
@@ -318,9 +288,6 @@ Autorisez le Bluetooth dans les réglages
 
 Avaler
 Глотать
-
-Avaler la pilule
-Проглотите пилюлю
 
 Avec
 С ним
@@ -421,9 +388,6 @@ Brrr...
 Brûler la cabane
 Сожгите хижину
 
-Brûler la cabane et son occupant
-Сожгите хижину вместе с жильцом
-
 Bulle de protection
 Защитный пузырь
 
@@ -513,9 +477,6 @@ Chaud chaud !
 
 Chaud devant !
 Берегись, горячо!
-
-Choisir le futur gagnant
-Выберите победное будущее
 
 Choisir un futur
 Выберите будущее
@@ -655,9 +616,6 @@ Creuse un cratère
 Maintenir pour creuser
 Удерживайте, чтобы копать
 
-Creuser jusqu'à la grotte
-Докопайтесь до пещеры
-
 Croix
 Крест
 
@@ -730,9 +688,6 @@ description locale absente
 Désert
 Пустыня
 
-Désigner les trois cibles
-Отметьте три мишени
-
 Désigner un point
 Выбрать точку
 
@@ -762,9 +717,6 @@ Tracez l'horizon de votre zone
 
 Mer
 Море
-
-Détruire la cible sans se blesser
-Уничтожьте мишень и не пораньтесь
 
 Deuil
 Траур
@@ -862,17 +814,11 @@ Engins
 Enseveli
 Засыпан
 
-Enterrer la cible dans le puits
-Заройте мишень в колодце
-
 Entrée
 Enter
 
 Entrez un code
 Введите код
-
-Envoyer le clone au bout du tunnel
-Отправьте клона в конец туннеля
 
 Équilibré
 Баланс
@@ -1234,14 +1180,8 @@ Lâcher la corde
 Lacs
 Озера
 
-Laisser venir la cible
-Подпустите цель
-
 Lancer
 Начать
-
-Lancer la grenade dans le trou
-Бросьте гранату в яму
 
 Lave
 Лава
@@ -1639,9 +1579,6 @@ Num Enter
 Percer la butte à l'explosif
 Пробейте холм взрывом
 
-Percer la dalle
-Пробейте плиту
-
 Personnalisé
 Свои
 
@@ -1669,23 +1606,11 @@ Pose et cours
 Poser
 Поставить
 
-Poser la bulle et marcher sur la mine
-Наденьте пузырь и наступите на мину
-
-Poser un mur au-dessus du vide
-Положите стену над пустотой
-
-Poser une mine sur son chemin
-Поставьте мину на пути
-
 Poudre
 Порох
 
 Poudre noire
 Порох
-
-Pousser la cible dans la lave
-Столкните мишень в лаву
 
 Précis
 Точно
@@ -1722,9 +1647,6 @@ Quitter la leçon
 
 Quitter la mission
 Покинуть миссию
-
-Raser la forteresse
-Снесите крепость
 
 Raté !
 Мимо!
@@ -1771,20 +1693,11 @@ Rejoindre
 Rejoindre l'autre bord
 Доберитесь до того края
 
-Rejoindre l'instructeur
-Доберитесь до инструктора
-
-Rejoindre l'instructeur enfermé
-Спасите инструктора
-
 Rejoindre un autre salon ? Vous quitterez la partie en cours.
 Войти в другую комнату? Вы покинете эту игру.
 
 Rejouer
 Снова
-
-Rejouer le même tour
-Переиграйте тот же ход
 
 Relief
 Рельеф
@@ -2032,9 +1945,6 @@ Tir réussi
 Tirer
 Стрелять
 
-Tirer une première roquette
-Выпустите первую ракету
-
 Tirs
 Стволы
 
@@ -2043,15 +1953,6 @@ Touché !
 
 Touche retirée de {0}
 Клавиша убрана: {0}
-
-Toucher les deux cibles
-Поразите обе мишени
-
-Toucher les deux cibles cachées
-Поразите две скрытые мишени
-
-Toucher les trois cibles
-Поразите три мишени
 
 Toucher pour exploser
 Коснитесь: взрыв
@@ -2121,9 +2022,6 @@ Vengeance
 
 Vent
 Ветер
-
-Verser l'acide sur le pont
-Залейте мост кислотой
 
 Version différente
 Другая версия
@@ -2206,14 +2104,8 @@ Toucher les trois cibles groupées
 Derrière la butte
 За холмом
 
-Arroser les cibles derrière la butte
-Накройте цели за холмом
-
 Averse dispersée
 Рассеянный ливень
-
-Abattre les trois cibles dispersées
-Уничтожьте три разбросанные цели
 
 Bâtiments
 Здания
@@ -2230,15 +2122,6 @@ Pas la place
 La sentinelle
 Часовой
 
-Poser la tourelle à portée du marcheur
-Поставь турель рядом с путником
-
-Couvrir les deux marcheurs avec une tourelle
-Прикрой обоих путников одной турелью
-
-Détruire la tourelle ennemie sans tomber
-Уничтожь вражескую турель и выживи
-
 Véhicules
 Техника
 
@@ -2247,24 +2130,6 @@ Niveau suivant
 
 Monter à bord
 Сядьте в машину
-
-Détruire la cible
-Уничтожьте цель
-
-Rouler jusqu'à la zone
-Доедьте до зоны
-
-Détruire les deux cibles
-Уничтожьте обе цели
-
-Voler jusqu'à la zone
-Долетите до зоны
-
-Passer le défilé
-Пролетите ущелье
-
-Cribler les deux cibles
-Изрешетите обе цели
 
 Se poser dans la zone
 Сядьте в зоне
@@ -2293,32 +2158,8 @@ Escalier
 Fort
 Форт
 
-Poser un escalier de bois
-Поставить деревянную лестницу
-
 Monter sur la corniche
 Подняться на выступ
-
-Poser un escalier au-dessus de la lave
-Поставить лестницу над лавой
-
-Enchaîner deux escaliers
-Соединить две лестницы
-
-Dresser un fort face à la tourelle
-Возвести форт против турели
-
-Dresser le fort
-Возвести форт
-
-Atteindre la cible cachée depuis le haut
-Поразить скрытую цель сверху
-
-Monter sur la butte et dresser le fort
-Подняться на холм и возвести форт
-
-Rejoindre l'instructeur sur les hauteurs
-Добраться до инструктора наверху
 
 L'escalier
 Лестница
@@ -2332,29 +2173,11 @@ Missile de défense
 La défense
 Оборона
 
-Arrêter la roquette avec la défense
-Остановите ракету обороной
-
-Arrêter la frappe aérienne
-Остановите авиаудар
-
-Survivre à la roquette et à la frappe
-Переживите ракету и авиаудар
-
 Tesla
 Башня Теслы
 
 La tesla
 Тесла
-
-Attirer le marcheur près de la tesla
-Заманить ходока к тесле
-
-Électrocuter la cible par l'eau
-Ударить цель током через воду
-
-Sortir de l'eau
-Выйти из воды
 
 Électrocuter la cible sans se mouiller
 Ударить цель током, не намокнув
@@ -2370,9 +2193,6 @@ Toucher la cible hors de portée grâce au souffle
 
 Franchir la fosse grâce au souffle
 Перепрыгни яму с помощью ветра
-
-Détourner la roquette
-Отклони ракету
 
 Sous-marin
 Подводная лодка
@@ -2428,14 +2248,1061 @@ Derrière la falaise
 Passer le tunnel
 Пройти туннель
 
-Détruire les trois cibles
-Уничтожить три цели
-
-Sauve qui peut
-Спасайся кто может
-
 Indice
 Подсказка
 
 Peindre un pont d'une rive à l'autre, au-dessus de la lave
 Нарисуйте мост от берега до берега, над лавой
+
+Abattre la cible au fusil depuis le haut
+Убить цель из винтовки сверху
+
+Abattre la cible au sol et celle du rocher
+Поразить цель на земле и на камне
+
+Toucher la cible cachée
+Поразить скрытую цель
+
+Abattre la cible proche et celle de la colline
+Поразить ближнюю цель и цель на холме
+
+Abattre les deux cibles perchées
+Убить обе цели на высоте
+
+Abattre les trois, malgré le vent
+Убить троих вопреки ветру
+
+Abattre les trois cibles
+Убить все три цели
+
+Activer la bulle près de la première mine, puis courir à droite en sautant
+Включите пузырь у первой мины и бегите вправо прыжками
+
+Activer la bulle sur place, puis avancer vers la droite jusqu'à la mine
+Включите пузырь на месте и идите вправо до мины
+
+Aller et retour
+Туда и обратно
+
+Aller sur la petite butte, dresser le fort, puis continuer à droite jusqu'en haut
+Дойти до холмика, поставить форт и идти вправо наверх
+
+Appeler entre les deux dernières cibles : le vent ramène le feu vers la gauche
+Вызвать между двумя последними целями: ветер сносит огонь влево
+
+Appeler entre les deux premières cibles : le vent pousse les bombes à droite
+Вызвать между двумя первыми целями: ветер сносит бомбы вправо
+
+Appeler la bombe, puis se mettre à l'abri
+Вызвать бомбу и укрыться
+
+Appeler sur la cible de gauche, puis au tour suivant un peu avant celle de droite
+Вызвать на левую цель, на следующем ходу чуть до правой
+
+Appeler un peu avant la première cible, puis entre les deux cibles les plus hautes
+Вызвать чуть до первой цели, затем между двумя верхними
+
+Arroser la pente en comptant le vent
+Обработать склон с учётом ветра
+
+Arroser les cibles de la pente en deux appels
+Обработать цели на склоне за два вызова
+
+Arroser les deux cibles derrière la butte
+Накрыть две цели за холмиком
+
+Arroser les trois cibles de napalm
+Накрыть три цели напалмом
+
+Arroser les trois cibles étagées sur les marches
+Накрыть три цели на ступенях
+
+Arrêter le clone contre la cible, au milieu
+Остановить клона у цели, в середине
+
+Au bord, poser un mur à plat, puis un second à 30 degrés, et traverser en sautant
+У края плоская стена, потом под 30 градусов, и перепрыгнуть
+
+Au bout du couloir
+В конце коридора
+
+Au-delà du muret
+За низкой стеной
+
+Aux abris
+В укрытие
+
+Avaler la pilule des deux essais
+Таблетка на две попытки
+
+Avancer au bord, tirer la corde à 55 degrés, se balancer et sauter en face
+К краю, канат под 55 градусов, раскачаться и прыгнуть
+
+Avancer au bord, tirer à 60 degrés, prendre un long élan, puis sauter
+К краю, выстрел под 60 градусов, долгий замах и прыжок
+
+Avancer au contact de la cible et frapper
+Подойти к цели и ударить
+
+Avancer au contact face à la cible, viser à 55 degrés et frapper
+Подойти лицом к цели, угол 55 градусов и ударить
+
+Avancer au contact face à la cible, viser à 75 degrés et frapper
+Подойти лицом к цели, угол 75 градусов и ударить
+
+Avancer au contact, viser à 5 degrés et frapper
+Подойти, угол 5 градусов и ударить
+
+Aligner les deux cibles, tirer
+Совместить цели и стрелять
+
+Avancer presque au-dessus de la première salle, puis viser 40 degrés vers le bas
+Почти над первой комнатой навести на 40 градусов вниз
+
+Avancer près de la cible, poser, puis reculer vers la gauche avant l'explosion
+Подойти к цели, заложить и отойти влево до взрыва
+
+Avancer près de la première mine, activer la bulle, puis courir vers la droite
+Подойти к первой мине, включить пузырь и бежать вправо
+
+Avancer près du bord, viser à 10 degrés, poser le mur, puis traverser en sautant
+У края навести 10 градусов, поставить стену и перепрыгнуть
+
+Avancer vers la droite en sautant jusqu'à la cible, puis frapper
+Идти вправо прыжками до цели и ударить
+
+Avancer à l'aplomb de la grotte, puis creuser droit vers le bas
+Встать над пещерой и копать прямо вниз
+
+Balayage
+Очередь по дуге
+
+Balayer le sol puis la corniche
+Прочесать землю и уступ
+
+Balayer les trois cibles d'un seul coup
+Смести три цели разом
+
+Bien aligné
+Точная линия
+
+Bien compté
+Точный расчёт
+
+Brûler les deux cabanes
+Сжечь две хижины
+
+Choisir le futur qui touche la cible
+Выбрать будущее с попаданием
+
+Cibles perchées
+Цели на высоте
+
+Combler le fossé de lave avec du sable
+Засыпать ров с лавой песком
+
+Contourner la roche noire vers la grotte
+Обойти чёрную скалу к пещере
+
+Contre le vent
+Против ветра
+
+Courant dans l'eau
+Ток в воде
+
+Couvrir le grand vide avec deux murs
+Закрыть широкий провал двумя стенами
+
+Creuser jusqu'à la grotte marquée
+Копать до отмеченной пещеры
+
+Creuser vers le bas pour broyer la cible
+Копать вниз и размолоть цель
+
+Cribler la cible au-delà du défilé
+Обстрелять цель за ущельем
+
+Cribler la cible cachée derrière le muret
+Обстрелять цель за низкой стеной
+
+Cribler de chaque côté du pic
+Обстрелять с двух сторон
+
+Cribler à gauche du pic, le survoler pour l'autre cible, puis se poser
+Обстрелять слева от пика, перелететь и сесть
+
+Dans la cuvette
+В котловине
+
+Dans le mille
+Прямо в яблочко
+
+Depuis la corniche
+С уступа
+
+Depuis les créneaux
+С зубцов
+
+Dernière pilule
+Крайняя таблетка
+
+Derrière la colline
+За холмом
+
+Derrière le mur
+За стеной
+
+Des deux côtés
+С двух сторон
+
+Descendre profond avant la lave, puis creuser vers la droite
+Спуститься глубоко до лавы и копать вправо
+
+Descendre près de la cible, poser, puis fuir vers la gauche en sautant
+Спуститься к цели, заложить и бежать влево прыжками
+
+Descendre à gauche du socle, puis creuser vers la droite jusqu'à la grotte
+Спуститься левее породы и копать вправо к пещере
+
+Deux bassins
+Два бассейна
+
+Deux cabanes
+Две хижины
+
+Deux cordes
+Два каната
+
+Deux marcheurs
+Два ходока
+
+Deux mines
+Две мины
+
+Deux obus
+Два снаряда
+
+Deux sauts
+Два прыжка
+
+Deux volées
+Два пролёта
+
+Deux étages
+Два этажа
+
+Double attaque
+Двойная атака
+
+Double portée
+Двойной пролёт
+
+Dresser le fort sur place, puis grimper dessus vers la droite
+Поставить форт здесь и лезть по нему вправо
+
+Dresser le fort, avancer en haut, prendre le fusil et viser 20 degrés vers le bas
+Поставить форт, подняться, взять винтовку, 20 градусов вниз
+
+Dresser un fort pour se cacher de la tourelle
+Поставить форт, чтобы укрыться от турели
+
+Dresser un fort face au muret
+Форт перед низкой стеной
+
+Désigner chaque cible derrière la falaise et tirer : les missiles passent au-dessus
+Отметить каждую цель за утёсом и стрелять: ракеты пройдут сверху
+
+Désigner la cible de gauche : le souffle emporte toute la forteresse
+Отметить левую цель: взрыв снесёт всю крепость
+
+Désigner, puis plonger dans la grotte
+Отметить и нырнуть в пещеру
+
+Désigner la cible du milieu : le feu couvre les trois
+Отметить среднюю цель: огонь накроет все три
+
+Désigner la cible du milieu : une frappe couvre les trois
+Отметить среднюю цель: один удар накроет три
+
+Désigner la cible et tirer à 70 degrés et 100 % : le missile se faufile
+Отметить цель и стрелять под 70 градусов и 100%: ракета пролезет
+
+Désigner la cible, puis passer entre les deux murs
+Отметить цель и пройти между двумя стенами
+
+Désigner la cible, puis tirer par-dessus le mur
+Отметить цель и стрелять поверх стены
+
+Désigner la cible, puis tirer à 70 degrés et 100 %
+Отметить цель, 70 градусов и 100%
+
+Désigner la cible, puis tirer à 85 degrés et 67 %
+Отметить цель, 85 градусов и 67%
+
+Désigner la salle du haut, puis au tour suivant le sol de la salle basse
+Отметить верхнюю комнату, затем пол нижней
+
+Désigner le bord de la fosse de lave, puis monter les marches
+Отметить край рва с лавой и подняться по ступеням
+
+Désigner le bord gauche du vide, un peu au-dessus du sol, puis sauter en face
+Отметить левый край провала чуть выше земли и перепрыгнуть
+
+Désigner le centre de la forteresse, puis courir à gauche sous l'abri
+Отметить центр крепости и бежать влево под навес
+
+Désigner le milieu de la petite salle, puis tirer
+Отметить середину маленькой комнаты и выстрелить
+
+Désigner le milieu du vide, juste sous le niveau du sol, puis traverser
+Отметить середину провала чуть ниже земли и перейти
+
+Désigner le mur de gauche, puis au tour suivant le milieu de la forteresse
+Отметить левую стену, затем середину крепости
+
+Désigner le sol de la salle, à gauche de l'instructeur, puis tirer
+Отметить пол комнаты левее инструктора и выстрелить
+
+Désigner le sol juste avant la corniche, puis monter en sautant
+Отметить землю перед уступом и подняться прыжком
+
+Désigner le sol sur la route du marcheur, puis passer son tour jusqu'à sa venue
+Отметить землю на пути ходока и пропускать ходы
+
+Désigner le sol tout au bord de l'eau : le courant atteint la cible au loin
+Отметить землю у самой воды: ток дойдёт до цели
+
+Désigner le sol un peu à droite de soi, puis attendre la roquette
+Отметить землю чуть правее и ждать ракету
+
+Désigner le sol un peu à droite de soi, puis laisser tomber les bombes
+Отметить землю чуть правее и дать упасть бомбам
+
+Désigner le sol à mi-chemin du marcheur : la tourelle tire toute seule
+Отметить землю на полпути: турель стреляет сама
+
+Désigner les cibles au fond de la cuvette
+Отметить цели на дне котловины
+
+Désigner les trois cibles derrière la montagne
+Отметить три цели за горой
+
+Frapper les trois cibles malgré le vent
+Поразить три цели вопреки ветру
+
+Détruire la cible au canon
+Уничтожить цель из пушки
+
+Détruire la tourelle ennemie à la roquette
+Уничтожить вражескую турель ракетами
+
+Détruire les deux cibles au canon
+Уничтожить две цели из пушки
+
+Frapper les cibles du bassin
+Поразить троих из воды
+
+Embarquer, puis désigner chaque cible et tirer
+Сесть, отметить каждую цель и стрелять
+
+Enchaîner deux cordes au-dessus du grand vide
+Связать два каната над широким провалом
+
+Ensevelir la cible au fond du puits
+Засыпать цель на дне колодца
+
+Ensevelir la cible perchée dans son puits
+Засыпать цель на высоте в её колодце
+
+Entre deux murs
+Меж двух стен
+
+Entre les deux
+Между ними
+
+Entrer dans le couloir, poser juste avant la cible, puis ressortir vers la gauche
+Войти в коридор, заложить перед целью и выйти влево
+
+Envoyer la cible dans la lave à la batte
+Битой отправить цель в лаву
+
+Envoyer la cible dans le trou étroit
+Отправить цель в узкую яму
+
+Envoyer le clone au bout du tunnel, sur la cible
+Отправить клона в конец туннеля, на цель
+
+Envoyer le clone par le passage du bas
+Отправить клона нижним проходом
+
+Face au vent
+Навстречу ветру
+
+Exploser entre les deux cibles
+Взорвать между целями
+
+Faire exploser le mouton près de la cible
+Взорвать овцу возле цели
+
+Faire fondre le toit au-dessus de la cible
+Расплавить крышу над целью
+
+Faire passer la cible par-dessus le mur
+Перебросить цель через стену
+
+Faire sauter le mouton au-delà des deux blocs
+Заставить овцу перепрыгнуть два блока
+
+Figer toute la largeur de la coulée
+Застудить поток по всей ширине
+
+Forer en descendant jusque sous le mur, puis avancer tout droit sur la cible
+Бурить ниже стены и идти прямо на цель
+
+Forer en descendant vers la droite, puis avancer à plat jusqu'à la cible
+Бурить вниз вправо, затем ровно к цели
+
+Forer la butte jusqu'à la zone
+Пробурить холмик до зоны
+
+Forteresse enterrée
+Зарытая крепость
+
+Frapper la cible de gauche en allant vers elle, puis au tour suivant celle de droite
+Бить левую цель на ходу, затем правую
+
+Frapper la cible pour la jeter dans la lave
+Отправить цель ударом в лаву
+
+Gagner la berge à gauche en sautant, puis poser la tesla tout au bord de l'eau
+Прыгнуть на левый берег и поставить теслу у воды
+
+Gagner la corniche et frapper la cible
+Добраться до уступа и ударить цель
+
+Gagner la première salle, celle du haut
+Добраться до первой комнаты, верхней
+
+Gagner la seconde salle, en contrebas
+Добраться до второй комнаты, внизу
+
+Gagner les hauteurs par les créneaux
+Выбраться наверх по зубцам
+
+Glisser la grenade dans la fosse étroite
+Забросить гранату в узкий ров
+
+Glisser la grenade sous l'abri
+Забросить гранату под навес
+
+Gonfler la bulle et marcher sur les mines
+Надуть пузырь и наступить на мины
+
+Gonfler la bulle juste avant les mines
+Надуть пузырь перед минами
+
+Grimper rejoindre l'instructeur
+Забраться к инструктору
+
+Haut plafond
+Высокий потолок
+
+Hors de la fosse
+Из рва
+
+Pousser une cible dans chaque fosse
+Столкнуть по цели в каждую яму
+
+L'escalade
+Восхождение
+
+La crypte
+Склеп
+
+La pente
+Склон
+
+La poser un peu à droite de soi, entre les deux marcheurs
+Поставить чуть правее, между двумя ходоками
+
+La rampe
+Пандус
+
+Lancer la grenade dans la fosse, sur la cible
+Бросить гранату в ров, на цель
+
+Lancer par-dessus le mur sans se blesser
+Бросить через стену и не пораниться
+
+Lancer par-dessus le mur sur la cabane
+Бросить через стену в хижину
+
+Lancer à 10 degrés et 67 %, puis 10 degrés vers le bas et 100 %, et traverser
+Бросок 10 градусов и 67%, потом 10 вниз и 100%, и идти
+
+Le bon choix
+Верный выбор
+
+Le défilé
+Ущелье
+
+Le détour
+Обход
+
+Le grand bassin
+Большой бассейн
+
+Le grand saut
+Большой прыжок
+
+Le grand vide
+Широкий провал
+
+Le plafond
+Потолок
+
+Le pont épais
+Толстый мост
+
+Les marches
+Ступени
+
+Les pieds au sec
+Сухими ногами
+
+Lober la roquette par-dessus la butte sur la cible
+Навесить ракету через холмик на цель
+
+Lâcher le mouton et le faire exploser entre les cibles, après environ 8 secondes
+Выпустить овцу и взорвать между целями секунд через 8
+
+Lâcher le mouton et le faire exploser près de la cible, après environ 8 secondes
+Выпустить овцу и взорвать у цели секунд через 8
+
+Lâcher le mouton, puis le faire exploser quand il arrive à hauteur de la cible
+Выпустить овцу и взорвать, когда поравняется с целью
+
+Maintenir le tir jusqu'à 95 % de la jauge, puis relâcher
+Держать выстрел до 95% шкалы и отпустить
+
+Mettre le feu à la cabane et à son occupant
+Поджечь хижину и её жильца
+
+Miner la zone, sur la route des marcheurs
+Заминировать зону на пути ходоков
+
+Miner le début de la zone, reculer, puis poser la seconde mine un peu plus loin
+Мина в начале зоны, отойти, вторую поставить дальше
+
+Monter face au passage, le traverser, puis tirer au-dessus de la cible
+Подняться к проходу, пролететь и стрелять над целью
+
+Monter haut, puis voler droit vers la droite jusqu'à la zone
+Подняться высоко и лететь прямо вправо до зоны
+
+Monter rejoindre l'instructeur
+Забраться к инструктору
+
+Monter sur la corniche d'en face
+Забраться на уступ напротив
+
+Monter sur la haute corniche
+Забраться на высокий уступ
+
+Monter sur la petite butte et y dresser un fort
+Забраться на холмик и поставить форт
+
+Monter sur la rive d'en face
+Забраться на дальний берег
+
+Monter à bord, baisser le canon de 5 degrés et tirer
+Сесть, опустить ствол на 5 градусов и выстрелить
+
+Monter à bord, lancer le forage et garder le cap vers la droite
+Сесть, включить бур и держать вправо
+
+Mèche à 1 seconde, viser à 15 degrés et lâcher à 67 %
+Запал 1 секунда, угол 15 градусов, отпустить на 67%
+
+Mèche à 1 seconde, viser à 10 degrés et lâcher à 67 %
+Запал 1 секунда, угол 10 градусов, отпустить на 67%
+
+Mèche à 1 seconde, viser à 65 degrés et lâcher à 75 %
+Запал 1 секунда, угол 65 градусов, отпустить на 75%
+
+Mèche à 3 secondes, viser à 65 degrés et lâcher à 75 %
+Запал 3 секунды, угол 65 градусов, отпустить на 75%
+
+Mèche à 2 secondes, viser à 10 degrés et lâcher à 67 %
+Запал 2 секунды, угол 10 градусов, отпустить на 67%
+
+Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher à 67 %
+Запал 3 секунды, 5 градусов вниз, отпустить на 67%
+
+Mèche à 3 secondes, viser à 15 degrés et lâcher à 67 %
+Запал 3 секунды, угол 15 градусов, отпустить на 67%
+
+Mèche à 3 secondes, viser à 30 degrés et lâcher à 67 %
+Запал 3 секунды, угол 30 градусов, отпустить на 67%
+
+Mèche à 3 secondes, viser à 35 degrés et lâcher à 50 %
+Запал 3 секунды, угол 35 градусов, отпустить на 50%
+
+Mèche à 3 secondes, viser à 5 degrés et lâcher à 100 %
+Запал 3 секунды, угол 5 градусов, отпустить на 100%
+
+Mèche à 3 secondes, viser à 50 degrés et lâcher à 50 %
+Запал 3 секунды, угол 50 градусов, отпустить на 50%
+
+Ouvrir le sol à l'acide
+Вскрыть пол кислотой
+
+Par la meurtrière
+Через бойницу
+
+Par le bas
+Снизу
+
+Par-dessus la butte
+Через холмик
+
+Par-dessus le mur
+Через стену
+
+Passer entre les deux rochers
+Пройти между двумя скалами
+
+Passer sous la lave sans se blesser
+Пройти под лавой и не пораниться
+
+Entrer par-dessous et broyer
+Войти снизу и размолоть
+
+Passer sous le mur par le tunnel
+Пройти под стеной по туннелю
+
+Peindre de la terre dans le fossé jusqu'à le remplir à ras bord
+Заполнить ров землёй до краёв
+
+Peindre la poudre au pied du mur, en un tas bien épais
+Насыпать порох у подножия стены толстой кучей
+
+Peindre une ligne de bois d'un bord à l'autre du trou
+Провести деревянную полосу от края до края ямы
+
+Petite chambre
+Маленькая комната
+
+Placer l'unique mine dans la zone
+Одна мина в зону
+
+Plonger sous le mur, remonter, frapper chaque cible, puis sortir et courir à droite
+Нырнуть под стену, всплыть, поразить цели, выйти и бежать вправо
+
+Plonger, puis tirer sur les trois cibles
+Нырнуть и стрелять по трём целям
+
+Plongée en grotte
+Пике в пещеру
+
+Pluie de bombes
+Град бомб
+
+Miner le fond du couloir, puis ressortir
+Заминировать тупик и выйти
+
+Poser deux poutres bout à bout
+Положить две балки встык
+
+Poser la dynamite dans la fosse, puis sauter dehors
+Заложить динамит во рву и выпрыгнуть
+
+Poser la dynamite près de la cible, puis fuir
+Заложить динамит у цели и бежать
+
+Poser la défense : une frappe aérienne approche
+Поставить защиту: идёт авиаудар
+
+Poser la défense : une roquette arrive en fin de tour
+Поставить защиту: ракета прилетит в конце хода
+
+Poser la défense un peu à gauche de soi, puis laisser venir les deux attaques
+Поставить защиту чуть левее и ждать обе атаки
+
+Poser la mine au début de la zone pointillée, puis reculer vers la gauche
+Мина в начале пунктирной зоны, затем отойти влево
+
+Poser la mine dans la zone, sur la route du marcheur
+Поставить мину в зоне на пути ходока
+
+Poser la mine un peu après le début de la zone, puis reculer vers la gauche
+Мина чуть дальше начала зоны, затем отойти влево
+
+Poser la seconde mine plus loin, puis reculer
+Поставить вторую мину дальше и отойти
+
+Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
+Вентилятор позади, к краю и прыгнуть вправо
+
+Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
+Вентилятор позади, выстрел 30 градусов и 67%
+
+Poser la tesla au bord de l'eau pour toucher la cible
+Поставить теслу у кромки воды, чтобы достать цель
+
+Poser la tesla et y attirer le marcheur
+Поставить теслу и заманить ходока
+
+Poser la tourelle entre soi et le marcheur
+Поставить турель между собой и ходоком
+
+Poser la tourelle à portée des deux marcheurs
+Поставить турель в зоне обоих ходоков
+
+Poser un escalier de bois contre la corniche
+Поставить деревянную лестницу к уступу
+
+Poser un escalier par-dessus la lave
+Поставить лестницу над лавой
+
+Empiler deux escaliers
+Две лестницы друг на друга
+
+Poser un mur pour grimper la falaise
+Поставить стену и влезть на обрыв
+
+Poser un mur sur le vide, au-dessus de la lave
+Поставить стену над провалом, над лавой
+
+Défendre : deux attaques arrivent
+Оборона: будет две атаки
+
+Poser une poutre en marche vers la rive haute
+Поставить балку ступенькой к высокому берегу
+
+Poser une poutre près du bord gauche, la seconde à la suite, puis traverser
+Балка у левого края, вторая следом, затем перейти
+
+Poser une poutre à plat sur le vide
+Уложить балку плашмя над провалом
+
+Premier obus
+Первый снаряд
+
+Premier vol
+Первый полёт
+
+Franchir le vide d'un grand élan
+Перелететь пропасть одним махом
+
+Quitter le navire et courir à l'abri
+Покинуть корабль и бежать в укрытие
+
+Raser la forteresse d'une seule bombe
+Снести крепость одной бомбой
+
+Raser les étages enterrés avec deux bombes
+Снести подземные этажи двумя бомбами
+
+Faire rebondir la grenade sous le toit
+Отбить гранату под крышу
+
+Reculer et attendre que le marcheur passe
+Отойти и ждать, пока пройдёт ходок
+
+Reculer et laisser venir le marcheur
+Отойти и дать ходоку подойти
+
+Refroidir d'abord la coulée marquée
+Сначала остудить отмеченный поток
+
+Refroidir la lave avec de l'eau
+Остудить лаву водой
+
+Refroidir la seconde coulée
+Остудить второй поток
+
+Rejoindre l'instructeur au bout
+Дойти до инструктора в конце
+
+Rejoindre l'instructeur dans la salle close
+Дойти до инструктора в закрытой комнате
+
+Rejouer le tour avec un autre tir
+Повторить ход с другим выстрелом
+
+Relâcher à 67 % : le clone s'arrête contre la cible
+Отпустить на 67%: клон встанет у цели
+
+Remplir de glace le cadre au-dessus de la pierre
+Заполнить льдом рамку над камнем
+
+Toucher les trois cibles de la crypte
+Задеть три цели в склепе
+
+Renvoyer la roquette avec la soufflerie
+Вернуть ракету вентилятором
+
+Retour à l'envoyeur
+Назад отправителю
+
+Revenir au puits de gauche, se tourner à droite, puis relâcher à 90 %
+Вернуться к левому колодцу, повернуть вправо, отпустить на 90%
+
+Ronger le sol épais sous la cible
+Разъесть толстый пол под целью
+
+Rouler au pied de la colline, baisser le canon de 10 degrés et tirer
+К подножию холма, ствол вниз на 10 градусов и огонь
+
+Rouler dans la zone, puis tirer deux obus, canon baissé de 5 degrés
+В зону и два выстрела, ствол на 5 градусов вниз
+
+Rouler jusqu'à la zone en franchissant le muret
+Доехать до зоны, перебравшись через низкую стену
+
+S'accrocher au plafond pour franchir la lave
+Зацепиться за потолок и пересечь лаву
+
+S'approcher de la falaise, viser à 50 degrés, poser le mur, puis monter en sautant
+К утёсу, 50 градусов, поставить стену и подняться прыжками
+
+Sable en hauteur
+Песок наверху
+
+Sans bouger, viser 20 degrés vers le bas et tirer
+Не двигаясь, навести 20 градусов вниз и выстрелить
+
+Saut porté
+Прыжок на ветру
+
+Saute-mouton
+Овца вприпрыжку
+
+Sauter jusqu'à la corniche d'en face
+Прыгнуть на уступ напротив
+
+Se protéger d'une bulle, puis marcher sur la mine
+Защититься пузырём и наступить на мину
+
+Se tourner à gauche, poser la soufflerie de ce côté, puis attendre
+Повернуть влево, поставить вентилятор там и ждать
+
+Sortir de l'eau par la berge de gauche
+Выйти из воды по левому берегу
+
+Sous l'abri
+Под навесом
+
+Sous la lave
+Под лавой
+
+Sous le toit
+Под крышей
+
+Sur la butte
+На холмике
+
+Tir croisé
+Перекрёстный огонь
+
+Tirer deux roquettes à 40 degrés, lâchées à 67 %
+Две ракеты под 40 градусов, на 67%
+
+Tirer par-dessus la falaise depuis le bassin
+Стрелять через утёс из бассейна
+
+Tirer une première roquette d'essai
+Выпустить первую пробную ракету
+
+Tirer à 10 degrés et 100 %, puis à 15 degrés et 100 % au tour suivant
+10 градусов и 100%, затем 15 градусов и 100%
+
+Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
+15 градусов по первой цели, 45 по самой высокой
+
+Tirer à 15 degrés et 100 % à chaque essai, puis choisir le futur gagnant
+Каждый раз 15 градусов и 100%, затем выбрать лучшее будущее
+
+Tirer à 20 degrés et 75 %, puis choisir le futur qui touche
+20 градусов, на 75%, затем выбрать будущее с попаданием
+
+Tirer à 25 degrés et 100 %, puis à 10 degrés et 67 %
+25 градусов и 100%, затем 10 градусов и 67%
+
+Tirer à 30 degrés et 75 % à chaque essai, puis choisir
+30 градусов, на 75%, каждый раз, затем выбрать
+
+Tirer à 40 degrés et 75 %, puis à 15 degrés et 100 %
+40 градусов и 75%, затем 15 и 100%
+
+Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
+50 градусов, отцепиться в полёте, снова 60 и отцепиться
+
+Tirer à plat une seconde, puis relever le canon jusqu'à 35 degrés sans lâcher
+Секунду ровно, затем поднять до 35 градусов, не отпуская
+
+Tirer à plat, puis relever le canon à 10 degrés pour la seconde balle
+Стрелять ровно, затем поднять ствол до 10 для второй пули
+
+Tirer à plat, puis à 30 degrés ; au tour suivant, à 10 degrés par la meurtrière
+Ровно, потом 30 градусов; на следующем ходу 10 через бойницу
+
+Toucher la butte à la base pour y poser des charges, jusqu'à la percer
+Касайтесь основания холмика, ставя заряды, пока не пробьёте
+
+Toucher les cibles au sol et celle de l'étage
+Поразить цели на земле и на этаже
+
+Toucher les cibles des deux côtés du mur
+Поразить цели по обе стороны стены
+
+Toucher les deux cibles avec un seul régime
+Поразить обе цели одной гроздью
+
+Toucher les deux cibles malgré le vent
+Поразить обе цели, несмотря на ветер
+
+Toucher les trois cibles d'un seul éclatement
+Поразить три цели одним взрывом
+
+Tourelle ennemie
+Вражеская турель
+
+Traverser jusqu'à l'instructeur
+Перейти к инструктору
+
+Traverser jusqu'à l'instructeur en face
+Перейти к инструктору напротив
+
+Traverser la grande coulée
+Перейти большой поток
+
+Traverser la roche pour toucher les deux salles
+Пронзить скалу и поразить обе комнаты
+
+Traverser les trois salles avec un seul rayon
+Пронзить три комнаты одним лучом
+
+Traverser sur la croûte jusqu'à l'instructeur
+Перейти по корке к инструктору
+
+Traverser sur la poutre
+Перейти по балке
+
+Traverser sur les deux poutres
+Перейти по двум балкам
+
+Trois salles
+Три комнаты
+
+Trou étroit
+Узкая яма
+
+Un de chaque côté
+С двух боков
+
+Un escalier au pied, un second depuis son sommet contre la corniche, puis grimper
+Лестница у подножия, вторая с её верха к уступу, и лезть
+
+Un seul passage
+Один заход
+
+Une seule mine
+Одна мина
+
+Verser beaucoup d'acide dans la zone, entre les murets, pour percer la dalle
+Лейте много кислоты в зону между стенками, пока не пробьёт плиту
+
+Verser beaucoup de sable dans le bassin : il coule au fond et chasse l'eau
+Лейте много песка в бассейн: он тонет и вытесняет воду
+
+Verser de l'eau au-dessus de la lave pour la changer en obsidienne
+Лейте воду на лаву, чтобы получить обсидиан
+
+Verser de l'huile sur l'eau, d'un bord à l'autre
+Лейте масло на воду от края до края
+
+Verser de la lave sur le bloc de glace jusqu'à le faire fondre
+Лейте лаву на ледяной блок, пока не растает
+
+Verser de la lave sur le toit de la cabane, puis attendre
+Лейте лаву на крышу хижины и ждите
+
+Verser de la lave, puis de l'eau dessus, pour faire de l'obsidienne
+Лейте лаву, затем воду сверху, чтобы получить обсидиан
+
+Verser l'acide aux pieds de la cible
+Лейте кислоту к ногам цели
+
+Verser l'eau sur la plateforme de gauche : elle coule jusqu'au bassin
+Лейте воду на левую площадку: она стечёт в бассейн
+
+Verser la lave sur la passerelle et laisser le feu prendre
+Лейте лаву на мостик и дайте огню разгореться
+
+Verser le sable au-dessus de l'entonnoir : il coule seul dans le bac
+Сыпьте песок в воронку: он сам стечёт в бак
+
+Verser un peu de lave sur la nappe d'huile pour l'enflammer
+Плесните лавы на пятно масла, чтобы поджечь
+
+Verser un peu de lave sur la poudre, puis regarder le mur sauter
+Плесните лавы на порох и смотрите, как взлетит стена
+
+Viser 20 degrés vers le bas : un seul rayon traverse les deux salles
+Навести 20 градусов вниз: один луч пройдёт обе комнаты
+
+Viser juste dans la petite salle close
+Целиться точно в маленькую закрытую комнату
+
+Viser à 10 degrés et lâcher à 67 %
+Угол 10 градусов, отпустить на 67%
+
+Viser à 10 degrés et lâcher à 100 %
+Угол 10 градусов, отпустить на 100%
+
+Viser à 15 degrés et lâcher à 75 % : le sol fond et la cible tombe
+Угол 15 градусов, на 75%: пол растает
+
+Viser à 15 degrés et lâcher à 100 %
+Угол 15 градусов, отпустить на 100%
+
+Viser à 20 degrés et lâcher à 67 %
+Угол 20 градусов, отпустить на 67%
+
+Viser à 25 degrés et 67 %, puis à 10 degrés et 100 %
+Угол 25 градусов и 67%, затем 10 и 100%
+
+Viser à 30 degrés, lâcher à 67 %, puis courir en face
+Угол 30 градусов, на 67%, затем бегом на ту сторону
+
+Viser à 30 degrés, lâcher à 50 %, puis traverser en sautant
+Угол 30 градусов, на 50%, затем перейти прыжками
+
+Viser à 35 degrés, lâcher à 67 % : le rocher partage l'eau, puis courir
+Угол 35 градусов, на 67%: скала разделит воду, затем бежать
+
+Viser à 45 degrés et lâcher à 67 %
+Угол 45 градусов, отпустить на 67%
+
+Viser à 45 degrés et lâcher à 75 %
+Угол 45 градусов, отпустить на 75%
+
+Viser à 55 degrés et lâcher à 75 %
+Угол 55 градусов, отпустить на 75%
+
+Viser à 60 degrés et lâcher à 67 %
+Угол 60 градусов, отпустить на 67%
+
+Viser à plat et garder le tir enfoncé jusqu'à la chute de la cible
+Ровный прицел, стрелять, пока цель не падёт
+
+Viser à plat et tirer en continu environ trois secondes, sur deux tours
+Ровный прицел, стрелять секунды три, за два хода
+
+Voler jusqu'à la zone, au-dessus de la lave
+Долететь до зоны над лавой
+
+À bonne distance
+Вдали от взрыва
