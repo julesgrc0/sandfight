@@ -36,7 +36,8 @@ const groups = [
 		bandWaitsOffline,
 		bandWithoutMarker,
 		bandAtArrival,
-		rotationWithoutBand
+		rotationWithoutBand,
+		deadBand
 	],
 	[touchButtons]
 ];
@@ -127,7 +128,10 @@ type Probe = Window & {
 	__lifted?: string[];
 	__viewport?: number[];
 	__padReads?: number;
-	__pad?: { buttons: { pressed: boolean; touched: boolean; value: number }[]; timestamp: number };
+	__pad?: {
+		buttons: { pressed: boolean; touched: boolean; value: number }[];
+		timestamp: number;
+	};
 	__plugged?: boolean;
 	__turnedAt?: number;
 	__metas?: { at: number; cover: boolean }[];
@@ -671,6 +675,222 @@ async function gamepad() {
 		expect(`${label}: aucune erreur de page`, errors.length === 0, errors);
 		await context.close();
 	}
+}
+
+const TOOLBAR_GAME = { width: 784, height: 331 };
+const TOOLBAR_NARROW = { width: 725, height: 331 };
+const TOOLBAR_UPRIGHT = { width: 393, height: 852 };
+const SHORT_PHONE = { width: 844, height: 356 };
+const TOOLBAR_PAGE_UPRIGHT = { width: 393, height: 671 };
+const UPRIGHT_GAME = { width: 1007, height: 590 };
+const UPRIGHT_PADS = [
+	{ name: 'Saut', x: 921, y: 448 },
+	{ name: 'Salto', x: 787, y: 448 }
+];
+const TOOLBAR_INSETS = {
+	left: ISLAND_GAP,
+	top: 0,
+	right: 0,
+	bottom: ISLAND_BOTTOM
+};
+const DEAD_FROM = TOOLBAR_GAME.width - ISLAND_GAP;
+const PRESSED = 600;
+const UNDER_THE_ROOF = [
+	[420, 146],
+	[420, 242],
+	[162, 100],
+	[755, 216]
+];
+const MATCH_TAPS = [
+	[420, 163],
+	[420, 131],
+	[421, 82],
+	[605, 142],
+	[605, 192],
+	[748, 30]
+];
+const WEAPON_BUTTON = [742, 252];
+const GRENADE_SLOT = [344, 155];
+const BEFORE_HARD_GRENADE = {
+	tutorial: {
+		levels: [
+			...['Rocket', 'Rifle', 'MachineGun', 'GrenadeLauncher', 'HomingMissile', 'XRay'].flatMap(
+				(weapon) => ['Easy', 'Medium', 'Hard'].map((level) => [{ Weapon: weapon }, level])
+			),
+			[{ Weapon: 'Grenade' }, 'Easy'],
+			[{ Weapon: 'Grenade' }, 'Medium']
+		]
+	}
+};
+
+type Pad = {
+	name: string;
+	from: 'left' | 'right' | 'middle';
+	dx: number;
+	y: number;
+	least?: number;
+	again?: boolean;
+};
+
+const BATTLE_PADS: Pad[] = [
+	{ name: 'Saut', from: 'right', dx: 48, y: 237 },
+	{ name: 'Salto', from: 'right', dx: 116, y: 237 },
+	{ name: 'meche', from: 'right', dx: 55, y: 76 },
+	{ name: 'Precis', from: 'left', dx: 52, y: 77 },
+	{ name: 'Tir', from: 'right', dx: 81, y: 272 },
+	{ name: 'pause', from: 'middle', dx: 0, y: 39 }
+];
+
+const MISSION_PADS: Pad[] = [
+	{ name: 'Saut', from: 'right', dx: 48, y: 237 },
+	{ name: 'Salto', from: 'right', dx: 116, y: 237 },
+	{ name: 'meche', from: 'right', dx: 55, y: 55 },
+	{ name: 'Precis', from: 'left', dx: 52, y: 55 },
+	{ name: 'ampoule', from: 'middle', dx: 142, y: 19, least: 200, again: true },
+	{ name: 'Tir', from: 'right', dx: 81, y: 272 },
+	{ name: 'pause', from: 'middle', dx: 0, y: 53 }
+];
+
+async function toolbarSurface(page: Page) {
+	await page.addInitScript(({ width, height }) => {
+		Object.defineProperties(window.screen, {
+			width: { get: () => width },
+			height: { get: () => height }
+		});
+	}, TOOLBAR_UPRIGHT);
+	await page.addInitScript(
+		({ insets, wide, narrow, deadFrom }) => {
+			const apply = () => {
+				const held = window.innerWidth === wide || window.innerWidth === narrow;
+				for (const [side, value] of Object.entries(insets)) {
+					const name = `--sf-safe-${side}`;
+					if (held) document.documentElement.style.setProperty(name, `${value}px`);
+					else document.documentElement.style.removeProperty(name);
+				}
+				document.querySelector('[data-dead-band]')?.remove();
+				if (window.innerWidth !== wide) return;
+				const band = document.createElement('div');
+				band.dataset.deadBand = '';
+				band.style.cssText = `position:fixed;top:0;bottom:0;right:0;left:${deadFrom}px;z-index:2147483647;touch-action:none`;
+				document.body.appendChild(band);
+			};
+			document.addEventListener('DOMContentLoaded', apply);
+			window.addEventListener('resize', apply);
+		},
+		{
+			insets: TOOLBAR_INSETS,
+			wide: TOOLBAR_GAME.width,
+			narrow: TOOLBAR_NARROW.width,
+			deadFrom: DEAD_FROM
+		}
+	);
+}
+
+function toolbarPoint({ from, dx, y }: Pad, rightInset: number) {
+	const left = ISLAND_GAP;
+	const right = TOOLBAR_GAME.width - rightInset;
+	const x = from === 'left' ? left + dx : from === 'right' ? right - dx : (left + right) / 2 + dx;
+	return { x: Math.round(x), y };
+}
+
+async function answers(page: GamePage, context: string, pads: Pad[]) {
+	const [, , rightInset] = await page.safeArea();
+	for (const pad of pads) {
+		const { x, y } = toolbarPoint(pad, rightInset);
+		const area = { x: x - 20, y: Math.max(0, y - 14), width: 40, height: 28 };
+		const before = await page.picture(`${context}-${pad.name}-avant`);
+		await page.hold(x, y, 6);
+		const during = await page.picture(`${context}-${pad.name}`);
+		if (shots) await Bun.write(`${shots}/${context}-${pad.name}.png`, during.png);
+		await page.release();
+		if (pad.again) {
+			await page.hold(x, y, 6);
+			await page.release();
+		}
+		const changed = changedPixels(before.png, during.png, area);
+		expect(
+			`bande morte (${context}): ${pad.name} repond`,
+			changed > (pad.least ?? PRESSED),
+			changed
+		);
+	}
+}
+
+function changedPixels(before: Buffer, after: Buffer, area: Area): number {
+	const first = decode(before);
+	const second = decode(after);
+	let found = 0;
+	for (let y = area.y; y < area.y + area.height; y++) {
+		for (let x = area.x; x < area.x + area.width; x++) {
+			const at = (y * first.width + x) * 4;
+			if (first.data.readUInt32BE(at) !== second.data.readUInt32BE(at)) found += 1;
+		}
+	}
+	return found;
+}
+
+async function toolbarPage(viewport: { width: number; height: number }, path: number[][]) {
+	const page = await GamePage.open(browser, origin, {
+		query: '',
+		touch: true,
+		settings: BEFORE_HARD_GRENADE,
+		viewport,
+		density: 3,
+		prepare: toolbarSurface
+	});
+	await page.step(60);
+	for (const [x, y] of path) await page.touch(x, y);
+	return page;
+}
+
+async function missionUnderToolbar(context: string, reload: boolean) {
+	const page = await toolbarPage(SHORT_PHONE, UNDER_THE_ROOF);
+	if (reload) {
+		await page.turn(TOOLBAR_UPRIGHT, 60);
+		await page.reloadedBy(TOOLBAR_NARROW);
+	}
+	await page.turn(TOOLBAR_GAME, 240);
+	await answers(page, context, MISSION_PADS);
+	await page.close();
+}
+
+async function matchUnderToolbar() {
+	const page = await toolbarPage(LANDSCAPE, MATCH_TAPS);
+	await page.step(600);
+	for (const [x, y] of [WEAPON_BUTTON, GRENADE_SLOT]) await page.touch(x, y);
+	await page.turn(TOOLBAR_GAME, 60);
+	await answers(page, 'bataille', BATTLE_PADS);
+	await page.close();
+}
+
+async function uprightUnderToolbar() {
+	const page = await toolbarPage(SHORT_PHONE, UNDER_THE_ROOF);
+	await page.turn(TOOLBAR_PAGE_UPRIGHT, 240);
+	const handed = await page.safeArea();
+	expect(
+		'bande morte (portrait): marges inchangees',
+		handed.every((side) => side === 0),
+		handed
+	);
+	const scale = TOOLBAR_PAGE_UPRIGHT.height / UPRIGHT_GAME.width;
+	for (const { name, x, y } of UPRIGHT_PADS) {
+		const area = { x: x - 20, y: y - 14, width: 40, height: 28 };
+		const before = await page.picture(`portrait-${name}-avant`);
+		await page.hold(TOOLBAR_PAGE_UPRIGHT.width - y * scale, x * scale, 6);
+		const during = await page.picture(`portrait-${name}`);
+		if (shots) await Bun.write(`${shots}/portrait-${name}.png`, during.png);
+		await page.release();
+		const changed = changedPixels(before.png, during.png, area);
+		expect(`bande morte (portrait): ${name} repond a sa place`, changed > PRESSED, changed);
+	}
+	await page.close();
+}
+
+async function deadBand() {
+	await uprightUnderToolbar();
+	await missionUnderToolbar('mission', false);
+	await missionUnderToolbar('apres rechargement', true);
+	await matchUnderToolbar();
 }
 
 async function loaded(page: Page, path = '/play') {

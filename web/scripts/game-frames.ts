@@ -13,6 +13,8 @@ export type OpenOptions = {
 	capture?: Size;
 	viewport?: Size;
 	pads?: boolean;
+	density?: number;
+	prepare?: (page: Page) => Promise<void>;
 };
 export type Pad = {
 	name: string;
@@ -48,6 +50,7 @@ declare global {
 		__clock: Clock;
 		sandfightScene?: SceneState;
 		sandfightPads?: Pad[];
+		sandfightSafeArea?: () => number[];
 	}
 }
 
@@ -163,6 +166,16 @@ function stayWindowed() {
 	Element.prototype.requestFullscreen = () => Promise.resolve();
 }
 
+async function started(page: Page) {
+	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
+		polling: 50,
+		timeout: 120000
+	});
+	await page.waitForFunction(() => window.__clock.waiting() > 0, null, {
+		polling: 20
+	});
+}
+
 export class GamePage {
 	private constructor(
 		private readonly page: Page,
@@ -174,7 +187,13 @@ export class GamePage {
 	static async open(browser: Browser, origin: string, options: OpenOptions): Promise<GamePage> {
 		const page = await browser.newPage(
 			options.touch
-				? { locale: 'fr-FR', viewport: options.viewport ?? PHONE, hasTouch: true, isMobile: true }
+				? {
+						locale: 'fr-FR',
+						viewport: options.viewport ?? PHONE,
+						deviceScaleFactor: options.density ?? 1,
+						hasTouch: true,
+						isMobile: true
+					}
 				: { locale: 'fr-FR', viewport: options.viewport ?? DESKTOP }
 		);
 		const address = `${origin}/play${options.query}`;
@@ -197,12 +216,9 @@ export class GamePage {
 				JSON.stringify(options.settings)
 			);
 		}
+		await options.prepare?.(page);
 		await page.goto(address);
-		await page.waitForFunction(() => document.querySelector('progress') === null, null, {
-			polling: 50,
-			timeout: 120000
-		});
-		await page.waitForFunction(() => window.__clock.waiting() > 0, null, { polling: 20 });
+		await started(page);
 		const session = options.touch ? await page.context().newCDPSession(page) : undefined;
 		return new GamePage(page, session, options.capture, logs);
 	}
@@ -236,6 +252,39 @@ export class GamePage {
 			}
 		}, sides);
 		await this.step(30);
+	}
+
+	async turn(size: Size, frames: number): Promise<void> {
+		await this.page.setViewportSize(size);
+		await this.page.waitForTimeout(RESIZE_MILLISECONDS * 6);
+		await this.step(frames);
+	}
+
+	async reloadedBy(size: Size): Promise<void> {
+		let loaded = false;
+		const onLoad = () => (loaded = true);
+		this.page.once('load', onLoad);
+		await this.page.setViewportSize(size);
+		for (let attempt = 0; !loaded && attempt < RESIZE_ATTEMPTS * 3; attempt++) {
+			await this.page.waitForTimeout(RESIZE_MILLISECONDS);
+			await this.step(RESIZE_FRAMES).catch(() => []);
+		}
+		if (!loaded) throw new Error(`aucun rechargement à la taille ${size.width}x${size.height}`);
+		await started(this.page);
+	}
+
+	async hold(x: number, y: number, frames: number): Promise<void> {
+		await this.fingers('touchStart', [{ x, y }]);
+		await this.step(frames);
+	}
+
+	async release(): Promise<void> {
+		await this.lift();
+		await this.step(40);
+	}
+
+	safeArea(): Promise<number[]> {
+		return this.page.evaluate(() => window.sandfightSafeArea!());
 	}
 
 	async shot(name: string): Promise<Shot> {

@@ -7,7 +7,7 @@
 		touchMark,
 		type TouchMark
 	} from './diagnostic.ts';
-	import { coverLost, islandGap } from './mobile.ts';
+	import { coverLost, islandGap, reachableInsets } from './mobile.ts';
 	import { probeSafeArea } from './safe-area.ts';
 
 	type Props = {
@@ -20,11 +20,13 @@
 	let { container, canvas, repairs, reloaded }: Props = $props();
 
 	const KEPT_TOUCHES = 30;
+	const STRIPE_STEP = 16;
 
 	let lines = $state<string[]>([]);
 	let marks = $state.raw<TouchMark[]>([]);
 	let ticks = $state<number[]>([]);
 	let width = $state(0);
+	let avoided = $state.raw({ left: 0, right: 0, stripes: 0 });
 
 	onMount(() => {
 		const safeArea = probeSafeArea(document);
@@ -43,6 +45,14 @@
 				screenHeight: window.screen.height,
 				insets
 			};
+			const usable = window.matchMedia('(pointer: coarse)').matches
+				? reachableInsets(seen)
+				: insets;
+			avoided = {
+				left: usable[0] - insets[0],
+				right: usable[2] - insets[2],
+				stripes: Math.ceil(window.innerHeight / STRIPE_STEP)
+			};
 			lines = diagnosticLines({
 				window: { width: across, height: window.innerHeight },
 				outer: { width: window.outerWidth, height: window.outerHeight },
@@ -57,6 +67,7 @@
 				canvas: { x: box.x, y: box.y, width: box.width, height: box.height },
 				pixels: { width: canvas.width, height: canvas.height },
 				insets,
+				usable,
 				covers: meta?.content.includes('viewport-fit=cover') ?? false,
 				lost: coverLost(seen),
 				band: islandGap(seen),
@@ -91,7 +102,18 @@
 </script>
 
 <div data-diagnostic class="pointer-events-none fixed inset-0 z-50 text-sm leading-tight text-white">
-	<div class="absolute top-22 left-1/2 w-max -translate-x-1/2 bg-black px-2 py-1 text-center">
+	{#each [['left-0', avoided.left], ['right-0', avoided.right]] as const as [side, band] (side)}
+		{#if band > 0}
+			<div data-avoided class="absolute inset-y-0 overflow-hidden {side}" style:width="{band}px">
+				{#each { length: avoided.stripes }, index (index)}
+					<div class="mb-2 h-2 bg-white/50"></div>
+				{/each}
+			</div>
+		{/if}
+	{/each}
+
+	<div
+		class="absolute top-22 left-1/2 grid w-max -translate-x-1/2 grid-cols-2 gap-x-4 bg-black px-2 py-1 text-center">
 		{#each lines as line, index (index)}
 			<p>{line}</p>
 		{/each}

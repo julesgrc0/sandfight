@@ -10,6 +10,7 @@ import {
 	createFullscreenKeeper,
 	enterFullscreen,
 	islandGap,
+	reachableInsets,
 	lockScroll,
 	renewCover,
 	lockViewport,
@@ -215,6 +216,37 @@ describe('islandGap', () => {
 		expect(islandGap(view(725, 331, [0, 0, 0, 0]))).toEqual(none);
 		expect(islandGap(view(393, 671, [0, 0, 0, 0]))).toEqual(none);
 		expect(islandGap(view(393, 671, [59, 0, 0, 20]))).toEqual(none);
+	});
+});
+
+describe('reachableInsets', () => {
+	const view = (
+		innerWidth: number,
+		innerHeight: number,
+		insets: [number, number, number, number],
+		screenWidth = 852,
+		screenHeight = 393
+	) => ({ innerWidth, innerHeight, screenWidth, screenHeight, insets });
+
+	it('mirrors the only side inset when a toolbar takes width', () => {
+		expect(reachableInsets(view(784, 331, [59, 0, 0, 20]))).toEqual([59, 0, 59, 20]);
+		expect(reachableInsets(view(784, 331, [0, 0, 59, 20]))).toEqual([59, 0, 59, 20]);
+		expect(reachableInsets(view(784, 331, [59, 0, 0, 20], 393, 852))).toEqual([59, 0, 59, 20]);
+	});
+
+	it('leaves the insets of a page that has its whole width', () => {
+		expect(reachableInsets(view(852, 393, [59, 0, 0, 20]))).toEqual([59, 0, 0, 20]);
+		expect(reachableInsets(view(823, 393, [59, 0, 0, 20]))).toEqual([59, 0, 0, 20]);
+	});
+
+	it('leaves a page held upright', () => {
+		expect(reachableInsets(view(393, 671, [59, 0, 0, 20]))).toEqual([59, 0, 0, 20]);
+		expect(reachableInsets(view(393, 671, [0, 0, 0, 0]))).toEqual([0, 0, 0, 0]);
+	});
+
+	it('leaves insets present on both sides or on neither', () => {
+		expect(reachableInsets(view(784, 331, [59, 0, 59, 20]))).toEqual([59, 0, 59, 20]);
+		expect(reachableInsets(view(784, 331, [0, 0, 0, 20]))).toEqual([0, 0, 0, 20]);
 	});
 });
 
