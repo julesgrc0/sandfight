@@ -20,7 +20,7 @@ use crate::hud::{
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::idle;
 use crate::interp::{Motion, pixel_offset};
-use crate::layout::{PAD, Rect as ViewRect};
+use crate::layout::Rect as ViewRect;
 use crate::lightning::shock_look;
 use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;

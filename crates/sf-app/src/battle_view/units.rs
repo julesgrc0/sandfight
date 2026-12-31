@@ -1,5 +1,6 @@
 use super::*;
 use crate::staging::split_slide;
+use crate::vehicle_view::ridden_icon_places;
 
 pub fn burn_tint(burning: bool) -> Color {
     if burning {
@@ -456,14 +457,10 @@ impl BattleView {
     ) {
         let colors = theme();
         let scale = frame.scale;
-        let (width, height) = vehicle.kind.size();
-        let origin = (
-            card.x + (card.w - width * scale) / 2,
-            card.y + (card.h - height * scale) / 2,
-        );
+        let (origin, text_x) =
+            ridden_icon_places(vehicle.kind, card, scale, |id| self.sprite_size(id).0);
         self.draw_dropped_vehicle(d, vehicle.kind, origin, scale as f32);
         let readout = vehicle_readout(vehicle.kind, frame.game.shot_fired(), vehicle.rounds);
-        let text_x = card.x + card.w + PAD * scale;
         ui.draw_text(d, readout.name, (text_x, card.y), scale, colors.text);
         ui.draw_text(
             d,

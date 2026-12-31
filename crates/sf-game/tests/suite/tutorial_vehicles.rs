@@ -1,5 +1,7 @@
 use crate::pupil::{Slip, every_slip};
-use sf_game::tutorial::{Course, Defeat, Level, MAX_STARS, Mission, Outcome, PUPIL, Subject, Tip};
+use sf_game::tutorial::{
+    Course, Defeat, Goal, Level, MAX_STARS, Mission, Outcome, PUPIL, Signal, Subject, Tip,
+};
 use sf_game::{Buttons, Command, Phase, TickInput, Vehicle, VehicleKind, WeaponKind};
 
 const PATIENCE: u32 = 20000;
@@ -522,7 +524,7 @@ fn vehicle_stages_stay_small_and_show_the_vehicle() {
 #[test]
 fn hints_follow_the_driver() {
     let mut driver = Driver::new(VehicleKind::Tank, Level::Easy);
-    assert_eq!(driver.course.tips(), [Tip::Move, Tip::Board]);
+    assert_eq!(driver.course.tips(), [Tip::Move]);
     driver.board();
     assert_eq!(driver.course.tips(), [Tip::Aim, Tip::Fire, Tip::Drive]);
     let mut digger = Driver::new(VehicleKind::Borer, Level::Easy);
@@ -544,7 +546,7 @@ fn a_pupil_who_leaves_the_tank_is_told_to_board_again() {
         commands: vec![Command::SkipTurn],
     });
     driver.next_turn();
-    assert_eq!(driver.course.tips(), [Tip::Move, Tip::Board]);
+    assert_eq!(driver.course.tips(), [Tip::Board]);
 }
 
 #[test]
@@ -585,4 +587,49 @@ fn a_pupil_on_foot_still_walks_in_a_vehicle_mission() {
     let start = driver.course.pupil().rect().min_x;
     driver.hold(Buttons::LEFT | Buttons::FIRE, 30);
     assert!(driver.course.pupil().rect().min_x < start);
+}
+
+#[test]
+fn the_frame_moves_to_the_hatch_once_the_pupil_can_board() {
+    for (kind, level) in [
+        (VehicleKind::Tank, Level::Medium),
+        (VehicleKind::Helicopter, Level::Easy),
+    ] {
+        let mut driver = Driver::new(kind, level);
+        assert!(driver.course.game().vehicle_in_reach(PUPIL).is_none());
+        assert_eq!(driver.course.tips(), [Tip::Move], "{kind:?}");
+        let parked = driver.course.game().vehicles()[0].center().x;
+        let toward = if parked < driver.course.pupil().center().x {
+            Buttons::LEFT
+        } else {
+            Buttons::RIGHT
+        };
+        driver.until(toward, |course| {
+            course.game().vehicle_in_reach(PUPIL).is_some()
+        });
+        assert_eq!(driver.course.tips(), [Tip::Board], "{kind:?}");
+    }
+}
+
+#[test]
+fn vehicle_missions_say_the_words_of_the_hatch_button() {
+    let mut boardings = 0;
+    for kind in KINDS {
+        for level in Level::ALL {
+            let mission = Mission::of(Subject::Vehicle(kind), level);
+            let steps = mission.steps.iter().map(|step| step.text);
+            for text in steps.chain([mission.title, mission.hint]) {
+                for old in ["à bord", "Descendre", "Quitter"] {
+                    assert!(!text.contains(old), "{kind:?} {level:?} {text}");
+                }
+            }
+            for step in mission.steps {
+                if matches!(step.goal, Goal::See(Signal::Boarded, _)) {
+                    boardings += 1;
+                    assert!(step.text.starts_with("Entrer"), "{}", step.text);
+                }
+            }
+        }
+    }
+    assert!(boardings > 0);
 }

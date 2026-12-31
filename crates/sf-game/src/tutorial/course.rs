@@ -702,11 +702,18 @@ impl Course {
         let Some(step) = self.current().filter(|_| playing) else {
             return Vec::new();
         };
+        let boards = step.tips.contains(&Tip::Board)
+            && !matches!(step.goal, Goal::See(Signal::Scuttled, _))
+            && self.hatch_open();
         step.tips
             .iter()
             .copied()
-            .filter(|tip| self.helps(*tip))
+            .filter(|tip| self.helps(*tip) && !(boards && *tip == Tip::Move))
             .collect()
+    }
+
+    fn hatch_open(&self) -> bool {
+        self.game.can_board() && self.game.vehicle_in_reach(PUPIL).is_some()
     }
 
     fn helps(&self, tip: Tip) -> bool {
@@ -720,7 +727,7 @@ impl Course {
             (Phase::Action, _) => match tip {
                 Tip::Move | Tip::Jump => true,
                 Tip::Fire => self.mission.vehicle.is_none(),
-                Tip::Board => self.game.can_board(),
+                Tip::Board => self.hatch_open(),
                 Tip::Switch => self.other_weapon().is_some(),
                 Tip::Aim => {
                     self.mission.vehicle.is_none()
