@@ -199,16 +199,16 @@ pub(crate) fn tesla_zone(tower: &Building) -> Point {
     cell_middle(center.x, center.y)
 }
 
-fn zone_arc(zone: Point, points: &[Point]) -> Vec<Point> {
-    within_zone(zone, TESLA_RADIUS as f32, points)
+fn zone_arc(zone: Point, halo: f32, points: &[Point]) -> Vec<Point> {
+    within_zone(zone, TESLA_RADIUS as f32 - halo / 2.0, points)
 }
 
 fn in_zone(zone: Point, at: Point) -> bool {
     span(zone, at) <= TESLA_RADIUS as f32 + 1e-3
 }
 
-fn link_arc(zone: Point, from: Point, to: Point, seed: u32) -> Option<Vec<Point>> {
-    in_zone(zone, to).then(|| zone_arc(zone, &arc_points(from, to, seed)))
+fn link_arc(zone: Point, from: Point, to: Point, seed: u32, halo: f32) -> Option<Vec<Point>> {
+    in_zone(zone, to).then(|| zone_arc(zone, halo, &arc_points(from, to, seed)))
 }
 
 pub(crate) fn surface_strike(cells: &[IVec2], ball: Point, zone: Point) -> Option<Point> {
@@ -778,7 +778,7 @@ fn draw_tesla_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
     for unit in victims {
         let center = unit.center();
         let to = cell_middle(center.x, center.y);
-        if let Some(arc) = link_arc(zone, ball, to, seed ^ u32::from(unit.id)) {
+        if let Some(arc) = link_arc(zone, ball, to, seed ^ u32::from(unit.id), ARC_HALO) {
             canvas.arc(&arc, ARC_HALO, ARC_CORE);
         }
     }
@@ -793,14 +793,14 @@ fn draw_tesla_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
         let angle = TAU * (draw % 360) as f32 / 360.0;
         let to = (ball.0 + radius * angle.cos(), ball.1 + radius * angle.sin());
         canvas.arc(
-            &zone_arc(zone, &crackle(ball, to, draw)),
+            &zone_arc(zone, ARC_HALO, &crackle(ball, to, draw)),
             ARC_HALO,
             ARC_CORE,
         );
     }
     let target = cell_middle(aim.x, aim.y);
     let tip = charge_tip(ball, target, charge);
-    let feeler = zone_arc(zone, &arc_points(ball, tip, seed));
+    let feeler = zone_arc(zone, ARC_CORE, &arc_points(ball, tip, seed));
     canvas.arc(&feeler, ARC_CORE, ARC_CORE / 2.0);
     let Some(blue) = palette_color(ELECTRIC_BLUE) else {
         return;
@@ -827,9 +827,14 @@ fn draw_discharge<D: RaylibDraw, F: Fn(Point) -> Vector2>(
             });
             prey_center(frame, Prey::Unit(id))
                 .filter(|_| linked)
-                .map(|to| zone_arc(discharge.zone, &arc_points(discharge.from, to, seed)))
+                .map(|to| {
+                    let points = arc_points(discharge.from, to, seed);
+                    zone_arc(discharge.zone, DISCHARGE_HALO, &points)
+                })
         }
-        DischargeEnd::Water(to) => link_arc(discharge.zone, discharge.from, to, seed),
+        DischargeEnd::Water(to) => {
+            link_arc(discharge.zone, discharge.from, to, seed, DISCHARGE_HALO)
+        }
     };
     if let Some(arc) = arc {
         canvas.arc(&arc, DISCHARGE_HALO, DISCHARGE_CORE);
@@ -959,18 +964,16 @@ mod tests {
             (zone.0, zone.1 + reach),
             (zone.0 + 80.0, zone.1),
         ]);
-        for seed in 0..200 {
+        for (seed, halo) in (0..200).flat_map(|seed| [(seed, ARC_HALO), (seed, DISCHARGE_HALO)]) {
             for &victim in &victims {
                 let arcs = [
-                    link_arc(zone, ball, victim, seed),
-                    Some(zone_arc(zone, &arc_points(ball, victim, seed))),
-                    Some(zone_arc(zone, &crackle(ball, victim, seed))),
+                    link_arc(zone, ball, victim, seed, halo),
+                    Some(zone_arc(zone, halo, &arc_points(ball, victim, seed))),
+                    Some(zone_arc(zone, halo, &crackle(ball, victim, seed))),
                 ];
                 for point in arcs.into_iter().flatten().flatten() {
-                    assert!(
-                        span(zone, point) <= reach + 0.01,
-                        "{seed} {victim:?} {point:?}"
-                    );
+                    let outer = span(zone, point) + halo / 2.0;
+                    assert!(outer <= reach + 0.01, "{seed} {victim:?} {point:?}");
                 }
             }
         }
@@ -981,10 +984,16 @@ mod tests {
         let tesla = tower(BuildingKind::Tesla);
         let (zone, ball) = (tesla_zone(&tesla), tesla_ball(&tesla));
         let near = (zone.0 + 30.0, zone.1);
-        let arc = link_arc(zone, ball, near, 3).expect("a victim in the zone");
+        let arc = link_arc(zone, ball, near, 3, ARC_HALO).expect("a victim in the zone");
         assert_eq!((arc.first(), arc.last()), (Some(&ball), Some(&near)));
-        assert_eq!(link_arc(zone, ball, (zone.0 + 45.5, zone.1), 3), None);
-        assert_eq!(link_arc(zone, ball, (zone.0 + 80.0, zone.1), 3), None);
+        assert_eq!(
+            link_arc(zone, ball, (zone.0 + 45.5, zone.1), 3, ARC_HALO),
+            None
+        );
+        assert_eq!(
+            link_arc(zone, ball, (zone.0 + 80.0, zone.1), 3, ARC_HALO),
+            None
+        );
     }
 
     #[test]
