@@ -1,7 +1,7 @@
 # Sand Fight
 
 Artillerie 2D au tour par tour sur un terrain de sable destructible, en pixel art, à 2 à 8 joueurs.
-Armes, bâtiments, char, hélicoptère et foreuse ; en local, contre des bots ou en ligne en pair à pair.
+Armes, bâtiments, char, hélicoptère, foreuse et sous-marin ; en local, contre des bots ou en ligne en pair à pair.
 Rust et raylib : navigateur, macOS, Windows, Linux, Android et iOS.
 
 ## Jouer
@@ -10,6 +10,7 @@ Rust et raylib : navigateur, macOS, Windows, Linux, Android et iOS.
 - Téléchargements : [la page d'accueil](https://julesgrc0.github.io/sandfight/) propose la dernière publication, APK compris.
 - macOS et Linux : `curl -fsSL https://julesgrc0.github.io/sandfight/sh | sh`
 - Windows : `irm https://julesgrc0.github.io/sandfight/ps.txt | iex`
+- Terrain "Forme de la carte" : chacun trace son horizon, le jeu construit la carte dessous.
 - Tutoriel (Jouer, puis Tutoriel) : des missions par arme et véhicule, jusqu'à trois étoiles, et une leçon par élément.
 
 | Action | Touches |
@@ -28,7 +29,7 @@ Rust à la version de `rust-toolchain.toml` ; règles de contribution dans [CLAU
 
 ## Commandes courantes
 
-`cargo xtask help` affiche toutes les commandes et leurs options ; à lancer avant un commit : `cargo xtask ci`.
+`cargo xtask` sans argument affiche les commandes ; à lancer avant un commit : `cargo xtask ci`.
 
 | Commande | Effet |
 | --- | --- |

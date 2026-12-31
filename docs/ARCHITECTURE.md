@@ -44,7 +44,7 @@ flowchart LR
     Paused -->|Abandon| Menu & Tutorial
 ```
 - Settings, Skins et Failed s'ouvrent depuis plusieurs écrans et reviennent à l'origine.
-- Le terrain Généré passe aussi par Build, qui lance la partie au premier tick.
+- Build sert au dessin et au tracé de la forme ; le terrain Généré y passe et lance la partie au premier tick.
 
 ## Page de jeu (web)
 `/play` charge le jeu en plein écran, en paysage (verrouillé, sinon scène tournée).
@@ -250,7 +250,7 @@ flowchart LR
 - La phase Drop attend que toutes les unités larguées soient au sol.
 
 ## Véhicules
-Char, hélicoptère et foreuse sont tamponnés dans la grille et arrêtent les tirs (`vehicle/`).
+Char, hélicoptère, foreuse et sous-marin sont tamponnés dans la grille et arrêtent les tirs (`vehicle/`).
 ```mermaid
 stateDiagram-v2
     [*] --> Parachute : gros porteur
@@ -258,14 +258,28 @@ stateDiagram-v2
     Parachute --> Falling : liquide
     Grounded --> Falling : appui perdu
     Falling --> Grounded : sol
-    Grounded --> Flying : hélicoptère monté
-    Flying --> Landing : retour, fin du vol ou salto
-    Flying --> Falling : détruit en vol
-    Landing --> Grounded : posé
+    Grounded --> Flying : vol ou plongée, pilote monté
+    Flying --> Landing : fin du vol ou de la plongée, salto
+    Flying --> Falling : hélicoptère détruit en vol
+    Flying --> Epave : sous-marin détruit en plongée
+    Landing --> Grounded : retour posé, ou remontée finie
     Grounded --> Epave : PV à zéro
     Falling --> Epave : PV à zéro, arrivé au sol
     Epave --> [*] : explosion
 ```
+Le sous-marin tire ses missiles en plongée, puis se saborde (`vehicle/submarine.rs`).
+```mermaid
+stateDiagram-v2
+    [*] --> Flot : largué dans une eau profonde
+    Flot --> Plongee : pilote à bord
+    Plongee --> Flot : fin de plongée, remontée
+    Plongee --> Missile : tir, un à la fois, 3 en tout
+    Missile --> Plongee : missile terminé
+    Missile --> Rebours : dernier missile terminé
+    Rebours --> Explosion : 30 s
+    Explosion --> [*]
+```
+- Le sous-marin n'est largué que s'il existe une eau assez profonde (`berths`).
 - On monte ou descend par un salto près d'un véhicule posé, avant d'avoir tiré, une fois par tour.
 - La foreuse creuse et mord tant que le tir est tenu ; les bots ne la montent pas.
 
@@ -276,6 +290,13 @@ flowchart LR
     Graine --> Biome --> Relief --> Ile --> Couches --> Cavernes --> Plan
     Plan -->|"trop de sols fermés, 4 plans au plus"| Plan
     Plan --> Structures --> Decor --> Mer --> Clusters --> Caisses
+```
+"Forme de la carte" : chaque joueur trace l'horizon de sa zone et la carte est générée sous la ligne (`skyline.rs`).
+```mermaid
+flowchart LR
+    Trace["Tracé de chaque zone"] --> Ligne["Skyline : une hauteur par colonne"]
+    Ligne -->|"en ligne, envoyée par l'hôte"| Bruit["Sous la ligne : bruit"]
+    Bruit --> Raccord["Raccord entre zones"] --> Parois["Parois centrées sur le trait"] --> Partie
 ```
 - Une option de carte ne change pas l'ordre des autres tirages.
 - Une liaison de caverne n'est gardée que si la vraie physique permet d'y entrer et d'en revenir (`walk.rs`).
@@ -334,7 +355,7 @@ sequenceDiagram
 
 | Sujet | Règle |
 | --- | --- |
-| Version | `PROTOCOL_VERSION` 19 ; une variante de `Message` s'ajoute à la fin |
+| Version | `PROTOCOL_VERSION` 20 ; une variante de `Message` s'ajoute à la fin |
 | Pair muet | un petit message toutes les 150 ms, sinon SCTP bloque la reprise |
 | Écart | somme tous les 60 ticks, puis `Resync` |
 | Triche | bornes, garde de débit, journal signé et votes (`guard.rs`, `council.rs`) |

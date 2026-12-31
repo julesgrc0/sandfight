@@ -9,9 +9,9 @@ description: Voir Sand Fight sans fenêtre (filmer une arme, un véhicule, un é
 
 | Filmer | Noms |
 | --- | --- |
-| une arme, un véhicule | `rocket`, `tesla`, `machine_gun`, `tank`, `helicopter`, `borer` |
+| une arme, un véhicule | `rocket`, `tesla`, `machine_gun`, `tank`, `helicopter`, `borer`, `submarine` |
 | un largage | `landing`, `supply`, `hauler` |
-| un écran | `menus`, `reglages`, `saisons`, `partie`, `zooms`, `tour`, `temps`, `tactile` |
+| un écran | `menus`, `reglages`, `saisons`, `partie`, `zooms`, `tour`, `temps`, `tactile`, `forme`, `formeTactile` |
 | le tutoriel, un niveau | `tutoriel` (la page), `lecon` (mission Roquette Facile et leçon Terre) |
 
 - Sans nom, toutes les scènes de vitrine sont filmées ; un nom inconnu liste les noms valides.
