@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 221] = [
+const EXPECTED: [ExpectedSprite; 223] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -398,6 +398,8 @@ const EXPECTED: [ExpectedSprite; 221] = [
         2,
         false,
     ),
+    (SpriteId::BorerBody, "borer_body", (28, 12), 4, true),
+    (SpriteId::BorerHead, "borer_head", (12, 11), 4, false),
     (SpriteId::PlaneHauler, "plane_hauler", (64, 24), 2, false),
     (
         SpriteId::PlaneHaulerOpen,
@@ -620,7 +622,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 221);
+    assert_eq!(file_names.len(), 223);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED

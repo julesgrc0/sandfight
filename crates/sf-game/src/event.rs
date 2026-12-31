@@ -204,6 +204,15 @@ pub enum GameEvent {
     FlightEnded {
         vehicle: u8,
     },
+    BoringStarted {
+        vehicle: u8,
+        unit: u8,
+    },
+    BoreBit {
+        vehicle: u8,
+        x: i32,
+        y: i32,
+    },
     UnitCrushed {
         vehicle: u8,
         unit: u8,

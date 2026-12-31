@@ -5,7 +5,7 @@ use crate::key_names::KeyNames;
 use crate::touch::{DpadState, PadControl, PadPart, PadParts};
 use sf_assets::Icon;
 use sf_game::tutorial::Tip;
-use sf_game::{Game, Phase, VehicleMotion, WeaponKind};
+use sf_game::{Game, Phase, VehicleKind, VehicleMotion, WeaponKind};
 use sf_lang::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +35,7 @@ pub const HINT_FADE_SECONDS: f32 = 0.15;
 pub enum Hatch {
     Board,
     Leave,
+    Quit,
     Land,
     Detonate,
 }
@@ -44,6 +45,7 @@ impl Hatch {
         match self {
             Hatch::Board => "Monter",
             Hatch::Leave => "Descendre",
+            Hatch::Quit => "Quitter",
             Hatch::Land => "Se poser",
             Hatch::Detonate => "Faire exploser",
         }
@@ -59,6 +61,7 @@ pub fn hatch_action(game: &Game) -> Option<Hatch> {
         let manoeuvring = matches!(game.phase(), Phase::Action | Phase::Retreat);
         return match vehicle.motion {
             VehicleMotion::Flying => Some(Hatch::Land),
+            VehicleMotion::Grounded if game.boring_under_way() => Some(Hatch::Quit),
             VehicleMotion::Grounded if manoeuvring => Some(Hatch::Leave),
             _ => None,
         };
@@ -153,6 +156,15 @@ pub fn label(tip: Tip, weapon: WeaponKind) -> &'static str {
     }
 }
 
+fn borer_label(tip: Tip) -> &'static str {
+    match tip {
+        Tip::Drive => "Rouler",
+        Tip::Fire => "Maintenir pour creuser",
+        Tip::Leave => Hatch::Quit.label(),
+        _ => label(tip, WeaponKind::Rifle),
+    }
+}
+
 fn arrow(key: Key) -> Option<Icon> {
     match key {
         Key::Left => Some(Icon::ChevronLeft),
@@ -228,6 +240,10 @@ impl Controls<'_> {
             Some(vehicle) if tip == Tip::Leave && vehicle.motion == VehicleMotion::Flying => {
                 self.hatch(Hatch::Land)
             }
+            Some(vehicle) if vehicle.kind == VehicleKind::Borer => Hint {
+                label: tr(borer_label(tip)),
+                ..self.hint(tip, WeaponKind::Rifle)
+            },
             Some(_) => self.hint(tip, WeaponKind::Rifle),
             None => self.hint(tip, game.selected_weapon()),
         }
@@ -236,7 +252,7 @@ impl Controls<'_> {
     pub fn hatch(&self, action: Hatch) -> Hint {
         let control = match action {
             Hatch::Detonate => Action::Fire,
-            Hatch::Board | Hatch::Leave | Hatch::Land => Action::Backflip,
+            Hatch::Board | Hatch::Leave | Hatch::Quit | Hatch::Land => Action::Backflip,
         };
         let cap = match self.device {
             Device::Keyboard => self.key_cap(control),
@@ -318,7 +334,7 @@ pub fn touch_parts(tips: &[Tip]) -> PadParts {
 mod tests {
     use super::*;
     use crate::test_game::{game_in_action, park_beside_active, press};
-    use sf_game::{Buttons, VehicleKind};
+    use sf_game::Buttons;
 
     fn hint(device: Device, tip: Tip, weapon: WeaponKind) -> Hint {
         Controls {
@@ -501,6 +517,30 @@ mod tests {
         assert!(!parts.contains(PadPart::Button(PadControl::Circle)));
         assert_eq!(touch_parts(&[Tip::Point]), PadParts::default());
         assert_eq!(touch_parts(&[Tip::Compare]), PadParts::default());
+    }
+
+    #[test]
+    fn a_borer_explains_its_work() {
+        let mut game = crate::test_game::game_in_action();
+        park_beside_active(&mut game, VehicleKind::Borer);
+        press(&mut game, Buttons::BACKFLIP);
+        let keys = Bindings::default();
+        let names = KeyNames::default();
+        let pad = PadBindings::default();
+        let controls = Controls {
+            device: Device::Keyboard,
+            keys: &keys,
+            names: &names,
+            pad: &pad,
+        };
+        assert_eq!(controls.mission_hint(Tip::Drive, &game).label, "Rouler");
+        assert_eq!(
+            controls.mission_hint(Tip::Fire, &game).label,
+            "Maintenir pour creuser"
+        );
+        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Descendre"));
+        press(&mut game, Buttons::FIRE);
+        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Quitter"));
     }
 
     #[test]
