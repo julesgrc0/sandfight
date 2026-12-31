@@ -33,6 +33,7 @@ pub mod draw_stats;
 pub mod effects;
 pub mod escape;
 pub mod fast_forward;
+pub mod fine_aim;
 pub mod fit;
 #[cfg(test)]
 mod fit_audit;

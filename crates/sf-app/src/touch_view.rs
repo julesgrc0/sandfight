@@ -838,10 +838,10 @@ fn draw_content(
         PadControl::Options => icon(d, body, Icon::Pause),
         PadControl::Chat => icon(d, body, Icon::MessageCircle),
         PadControl::L2 => {
-            let text = if ui.text_width(tr("Précis"), view.scale) < body.w {
-                tr("Précis")
+            let text = if ui.text_width(tr("Visée fine"), view.scale) < body.w {
+                tr("Visée fine")
             } else {
-                "L2"
+                tr("Fine")
             };
             ui.draw_centered(d, text, body, view.scale, tint);
         }

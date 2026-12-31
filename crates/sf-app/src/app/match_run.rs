@@ -1,6 +1,7 @@
 use super::*;
 use crate::ambience::Ambience;
 use crate::cloud::Wake;
+use crate::fine_aim::FineAim;
 use crate::foliage::Foliage;
 
 const FOLIAGE_SEED_SALT: u32 = 0x1EAF_5EED;
@@ -33,6 +34,7 @@ pub(super) struct MatchRun {
     pub(super) power_marks: PowerMarks,
     pub(super) vehicle_hum: VehicleHum,
     pub(super) gun_rattle: GunRattle,
+    pub(super) fine_aim: FineAim,
     pub(super) particles: Particles,
     pub(super) ripples: Ripples,
     pub(super) season_banner: Option<(Season, f32)>,
@@ -325,6 +327,7 @@ impl App {
             power_marks: PowerMarks::default(),
             vehicle_hum: VehicleHum::default(),
             gun_rattle: GunRattle::default(),
+            fine_aim: FineAim::default(),
             particles: Particles::default(),
             ripples: Ripples::new(),
             season_banner: None,

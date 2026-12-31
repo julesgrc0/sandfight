@@ -7,6 +7,7 @@ use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase, Shade, Tone, Warp};
 use crate::fast_forward::RATES;
+use crate::fine_aim::FineMarks;
 use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::held::{
     HELD_SCALE, HeldPose, Moment, carried_weapon, grip, grip_pixel, held_input, held_pose,
@@ -253,6 +254,7 @@ pub struct WorldFrame<'a> {
     pub animations: bool,
     pub ripples: &'a Ripples,
     pub readout: Option<Readout>,
+    pub fine: Option<FineMarks>,
     pub sight: Option<Sight<'a>>,
     pub scale: i32,
 }

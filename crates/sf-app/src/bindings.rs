@@ -82,7 +82,7 @@ impl Action {
             Action::Jump => "Sauter",
             Action::Backflip => "Saut arrière",
             Action::Fire => "Tirer",
-            Action::Precise => "Visée précise",
+            Action::Precise => "Visée fine",
             Action::WeaponMenu => "Menu des armes",
             Action::Fuse1 => "Mèche 1",
             Action::Fuse2 => "Mèche 2",
