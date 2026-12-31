@@ -243,7 +243,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         ui: &UiResources,
         frame: &WorldFrame,
-        rows: &mut Vec<(i32, crate::liquids::Liquid)>,
+        (rows, labels): (&mut Vec<(i32, crate::liquids::Liquid)>, &mut Vec<ViewRect>),
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let game = frame.game;
@@ -328,11 +328,19 @@ impl BattleView {
                     - ui.text_width(label, label_scale) / 2,
                 origin.1 - 2 * (ui.text_size(label_scale) + gap),
             );
+            let size = (ui.text_width(label, label_scale), ui.text_size(label_scale));
+            let wanted = ViewRect {
+                x: position.0,
+                y: position.1,
+                w: size.0,
+                h: size.1,
+            };
+            let placed = place_text(labels, wanted, label_scale);
             draw_outlined(
                 d,
                 ui,
                 label,
-                position,
+                (placed.x, placed.y),
                 OutlineStyle {
                     scale: label_scale,
                     gap: label_scale,

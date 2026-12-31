@@ -1,8 +1,9 @@
 use crate::battle_view::{
-    BattleView, Placement, WorldFrame, draw_exhaust, hp_label_rect, marker_points, outlined,
-    team_of,
+    Anchors, BattleView, Placement, WorldFrame, draw_exhaust, hp_label_rect, marker_points,
+    place_text, team_of,
 };
 use crate::draw_stats;
+use crate::effects::Struck;
 use crate::idle;
 use crate::interp::pixel_offset;
 use crate::parachute::{sway, sway_ticks};
@@ -471,7 +472,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         ui: &UiResources,
         frame: &WorldFrame,
-        labels: &mut Vec<crate::layout::Rect>,
+        (labels, anchors): (&mut Vec<crate::layout::Rect>, &mut Anchors),
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let game = frame.game;
@@ -584,8 +585,9 @@ impl BattleView {
                 });
             let text = vehicle.hp.to_string();
             let size = (ui.text_width(&text, scale), ui.text_size(scale));
-            let label = hp_label_rect(origin, width, Some(roof), size, gap);
-            labels.push(outlined(label, scale));
+            let wanted = hp_label_rect(origin, width, Some(roof), size, gap);
+            let label = place_text(labels, wanted, scale);
+            anchors.push((Struck::Vehicle(vehicle.id), label, wanted.y - label.y));
             self.draw_tag(d, ui, &text, (label.x, label.y), tint, scale);
             let mut crown = label.y;
             let marked = vehicle.driver.is_some()
@@ -609,8 +611,14 @@ impl BattleView {
                     crate::theme::theme().text
                 };
                 let size = (ui.text_width(&countdown, scale), ui.text_size(scale));
-                let at = (origin.0 + (width - size.0) / 2, crown - size.1 - gap);
-                self.draw_tag(d, ui, &countdown, at, color, scale);
+                let wanted = crate::layout::Rect {
+                    x: origin.0 + (width - size.0) / 2,
+                    y: crown - size.1 - gap,
+                    w: size.0,
+                    h: size.1,
+                };
+                let at = place_text(labels, wanted, scale);
+                self.draw_tag(d, ui, &countdown, (at.x, at.y), color, scale);
             }
             if diver && vehicle.motion == VehicleMotion::Flying {
                 let under = origin.1 + (rect.height() as f32 * zoom).round() as i32 + gap;

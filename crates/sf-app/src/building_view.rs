@@ -1,7 +1,8 @@
 use crate::battle_view::{
-    BattleView, Placement, WorldFrame, draw_range_ring, hp_label_rect, outlined,
+    Anchors, BattleView, Placement, WorldFrame, draw_range_ring, hp_label_rect, place_text,
 };
 use crate::building_fx::barrel_angle;
+use crate::effects::Struck;
 use crate::gfx::{color, draw_segment, faded};
 use crate::layout::Rect as ViewRect;
 use crate::sprites::building_sprite;
@@ -63,7 +64,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         ui: &UiResources,
         frame: &WorldFrame,
-        labels: &mut Vec<ViewRect>,
+        (labels, anchors): (&mut Vec<ViewRect>, &mut Anchors),
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let game = frame.game;
@@ -145,7 +146,7 @@ impl BattleView {
             let stocked = building.kind == BuildingKind::Interceptor;
             if stocked {
                 draw_range_ring(d, (building.center(), building.radius()), zoom, to_screen);
-                roof = draw_stock(d, building, (origin.0, top), width, zoom);
+                roof = stock_top(building, top, width, zoom);
             }
             let count = if building.kind.lifetime() > 0 {
                 u16::from(building.turns_left)
@@ -153,17 +154,46 @@ impl BattleView {
                 building.charges
             };
             let counter = (!stocked).then(|| (count.to_string(), theme().text));
+            let mut stocked_top = stocked.then_some(roof);
+            let mut health = true;
             for (text, tint) in
                 std::iter::once((building.hp.to_string(), self.team_color(player))).chain(counter)
             {
                 let size = (ui.text_width(&text, scale), ui.text_size(scale));
-                let label = hp_label_rect((origin.0, roof), width, None, size, gap);
-                labels.push(outlined(label, scale));
+                let wanted = hp_label_rect((origin.0, roof), width, None, size, gap);
+                let label = place_text(labels, wanted, scale);
+                if let Some(stock) = stocked_top.take() {
+                    let lift = wanted.y - label.y;
+                    draw_stock(d, building, (origin.0, top - lift), width, zoom);
+                    labels.push(ViewRect {
+                        x: origin.0,
+                        y: stock - lift,
+                        w: width,
+                        h: top - stock,
+                    });
+                }
+                if health {
+                    let target = Struck::Building(building.id);
+                    anchors.push((target, label, wanted.y - label.y));
+                    health = false;
+                }
                 self.draw_tag(d, ui, &text, (label.x, label.y), tint, scale);
                 roof = label.y;
             }
         }
     }
+}
+
+fn stock_slot(building: &Building, width: i32, zoom: f32) -> (i32, i32, i32) {
+    let slots = i32::from(building.kind.max_charges()).max(1);
+    let gap = (STOCK_GAP_CELLS * zoom).round().max(1.0) as i32;
+    let slot = ((width - gap * (slots - 1)) / slots).max(2);
+    (slots, gap, slot)
+}
+
+fn stock_top(building: &Building, top: i32, width: i32, zoom: f32) -> i32 {
+    let (_, gap, slot) = stock_slot(building, width, zoom);
+    top - (2 * slot).max(4) - gap
 }
 
 fn draw_stock(
@@ -172,12 +202,10 @@ fn draw_stock(
     (left, top): (i32, i32),
     width: i32,
     zoom: f32,
-) -> i32 {
-    let slots = i32::from(building.kind.max_charges()).max(1);
-    let gap = (STOCK_GAP_CELLS * zoom).round().max(1.0) as i32;
-    let slot = ((width - gap * (slots - 1)) / slots).max(2);
+) {
+    let (slots, gap, slot) = stock_slot(building, width, zoom);
     let tall = (2 * slot).max(4);
-    let y = top - tall - gap;
+    let y = stock_top(building, top, width, zoom);
     for index in 0..slots {
         let x = left + index * (slot + gap);
         let tint = if index < i32::from(building.charges) {
@@ -188,7 +216,6 @@ fn draw_stock(
         d.draw_rectangle(x, y + slot / 2, slot, tall - slot / 2, color(tint));
         d.draw_rectangle(x + slot / 4, y, (slot / 2).max(1), slot / 2, color(tint));
     }
-    y
 }
 
 #[cfg(test)]

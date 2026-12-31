@@ -5,8 +5,6 @@ use sf_lang::tr;
 pub(super) struct Overhead {
     pub(super) unit: u8,
     pub(super) ahead: (i32, i32),
-    pub(super) hp_label: ViewRect,
-    pub(super) lift: i32,
 }
 
 pub struct HudFrame<'a> {

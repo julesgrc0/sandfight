@@ -299,7 +299,7 @@ pub enum Tone {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Floater<'a> {
-    pub unit: Option<u8>,
+    pub struck: Option<Struck>,
     pub x: i32,
     pub y: f32,
     pub text: &'a str,
@@ -315,8 +315,8 @@ pub struct Discharge {
     age: f32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Struck {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
     Unit(u8),
     Vehicle(u8),
     Building(u8),
@@ -606,13 +606,7 @@ impl Effects {
             let fading =
                 ((progress - FLOATER_FADE_START) / (1.0 - FLOATER_FADE_START)).clamp(0.0, 1.0);
             Floater {
-                unit: match announcement.damage {
-                    Some(Damage {
-                        target: Struck::Unit(unit),
-                        ..
-                    }) => Some(unit),
-                    _ => None,
-                },
+                struck: announcement.damage.map(|damage| damage.target),
                 x: announcement.x,
                 y: announcement.y as f32 - FLOATER_RISE_CELLS * ease_out_cubic(progress),
                 text: &announcement.text,

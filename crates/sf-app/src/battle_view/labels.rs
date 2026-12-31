@@ -69,20 +69,39 @@ pub(crate) fn outlined(rect: ViewRect, by: i32) -> ViewRect {
     }
 }
 
-pub(crate) fn stack_labels(labels: &mut [(u8, ViewRect)], active: Option<u8>) {
+fn crowds(placed: &ViewRect, rect: &ViewRect) -> bool {
+    let level = rect.y < placed.y + placed.h && placed.y < rect.y + rect.h;
+    let apart = (rect.x - (placed.x + placed.w)).max(placed.x - (rect.x + rect.w));
+    level && apart < rect.h / 2
+}
+
+pub(crate) fn place_label(placed: &mut Vec<ViewRect>, wanted: ViewRect) -> ViewRect {
+    let mut rect = wanted;
+    while placed.iter().any(|other| crowds(other, &rect)) {
+        rect.y -= rect.h + 1;
+    }
+    placed.push(rect);
+    rect
+}
+
+pub(crate) fn place_text(placed: &mut Vec<ViewRect>, text: ViewRect, border: i32) -> ViewRect {
+    let outer = outlined(text, border);
+    let lift = outer.y - place_label(placed, outer).y;
+    text.shifted(0, -lift)
+}
+
+pub(crate) fn stack_labels(
+    labels: &mut [(u8, ViewRect)],
+    active: Option<u8>,
+    placed: &mut Vec<ViewRect>,
+) {
     let mut order: Vec<usize> = (0..labels.len()).collect();
     sf_core::sort_by_rank(&mut order, |&index| {
         let id = labels[index].0;
         [i64::from(active != Some(id)), i64::from(id), 0, 0]
     });
-    let mut placed: Vec<ViewRect> = Vec::with_capacity(labels.len());
     for index in order {
-        let mut rect = labels[index].1;
-        while placed.iter().any(|other| other.intersects(&rect)) {
-            rect.y -= rect.h + 1;
-        }
-        placed.push(rect);
-        labels[index].1 = rect;
+        labels[index].1 = place_label(placed, labels[index].1);
     }
 }
 
@@ -126,7 +145,7 @@ mod tests {
     #[test]
     fn eight_labels_at_the_same_spot_never_overlap() {
         let mut labels: Vec<(u8, ViewRect)> = (0..8).map(|id| (id, label(50))).collect();
-        stack_labels(&mut labels, Some(5));
+        stack_labels(&mut labels, Some(5), &mut Vec::new());
         for (index, (_, rect)) in labels.iter().enumerate() {
             for (_, other) in &labels[index + 1..] {
                 assert!(!rect.intersects(other), "{rect:?} {other:?}");
@@ -139,6 +158,38 @@ mod tests {
     }
 
     #[test]
+    fn numbers_on_one_line_keep_half_a_line_apart() {
+        let mut placed = vec![label(0)];
+        assert_eq!(place_label(&mut placed, label(29)).y, 100 - 14);
+        assert_eq!(place_label(&mut placed, label(-30)), label(-30));
+    }
+
+    #[test]
+    fn every_kind_of_number_at_one_spot_stays_readable() {
+        for scale in [1, 2, 3] {
+            let at = |width: i32| ViewRect {
+                x: 200 - width * scale / 2,
+                y: 300,
+                w: width * scale,
+                h: 11 * scale,
+            };
+            let mut placed = Vec::new();
+            place_text(&mut placed, at(18), scale);
+            place_text(&mut placed, at(12), scale);
+            place_text(&mut placed, at(6), scale);
+            let mut units = [(0, outlined(at(18), scale))];
+            stack_labels(&mut units, Some(0), &mut placed);
+            place_text(&mut placed, at(6), scale);
+            assert_eq!(placed.len(), 5);
+            for (index, rect) in placed.iter().enumerate() {
+                for other in &placed[index + 1..] {
+                    assert!(!crowds(rect, other), "{scale} {rect:?} {other:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_damage_number_follows_its_label_without_covering_it() {
         assert_eq!(floater_top(40, 22, None), 40);
         assert_eq!(floater_top(40, 22, Some((label(0), 14))), 26);
@@ -148,7 +199,7 @@ mod tests {
     #[test]
     fn labels_apart_keep_their_place() {
         let mut labels = [(1, label(0)), (0, label(40))];
-        stack_labels(&mut labels, None);
+        stack_labels(&mut labels, None, &mut Vec::new());
         assert_eq!(labels, [(1, label(0)), (0, label(40))]);
     }
 
