@@ -10,8 +10,8 @@ use crate::time_split::TimeStage;
 use crate::trajectory::aim_trajectory;
 use crate::tuning::SUBMARINE_WATERLINE;
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, DRILL_IDLE_TICKS, POWER_TICKS, TANK_AIM_MAX, TANK_AIM_MIN,
-    UNIT_HEIGHT, UNIT_WIDTH,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, DRILL_IDLE_TICKS, POWER_TICKS, SHOCK_TICKS, TANK_AIM_MAX,
+    TANK_AIM_MIN, TESLA_CHARGE_TICKS, TESLA_INTERVAL_TICKS, UNIT_HEIGHT, UNIT_WIDTH,
 };
 use crate::unit::{Facing, Unit};
 use crate::vehicle::VehicleKind;
@@ -67,6 +67,12 @@ const QUAY_BEFORE_MIDDLE: i32 = 80;
 const QUAY_HEIGHT: i32 = 10;
 const HARBOUR_DEPTH: i32 = 50;
 const CRUISE_TICKS: u32 = 300;
+const POOL_WIDTH: i32 = 70;
+const POOL_DEPTH: i32 = 6;
+const POOL_SHOOTER_BACK: i32 = 30;
+const POOL_TARGET_AHEAD: i32 = 55;
+const POOL_TOWER_BACK: i32 = 6;
+const POOL_SHOCK_TICKS: u32 = TESLA_CHARGE_TICKS + TESLA_INTERVAL_TICKS + SHOCK_TICKS;
 const VEHICLES: [VehicleKind; 4] = [
     VehicleKind::Tank,
     VehicleKind::Helicopter,
@@ -81,6 +87,7 @@ pub enum Exhibit {
     Landing,
     Supply,
     Hauler,
+    TeslaWater,
 }
 
 fn snake_case(name: &str) -> String {
@@ -100,7 +107,12 @@ impl Exhibit {
             .into_iter()
             .map(Exhibit::Weapon)
             .chain(VEHICLES.into_iter().map(Exhibit::Vehicle))
-            .chain([Exhibit::Landing, Exhibit::Supply, Exhibit::Hauler])
+            .chain([
+                Exhibit::Landing,
+                Exhibit::Supply,
+                Exhibit::Hauler,
+                Exhibit::TeslaWater,
+            ])
             .collect()
     }
 
@@ -111,6 +123,7 @@ impl Exhibit {
             Exhibit::Landing => "landing".to_string(),
             Exhibit::Supply => "supply".to_string(),
             Exhibit::Hauler => "hauler".to_string(),
+            Exhibit::TeslaWater => "tesla_water".to_string(),
         }
     }
 
@@ -282,6 +295,63 @@ fn quayside(world: &World) -> Vec<IVec2> {
     ]
 }
 
+fn ground_row(height: i32) -> i32 {
+    height * 2 / 3
+}
+
+fn pool_edge(width: i32) -> i32 {
+    (width - POOL_WIDTH) / 2
+}
+
+fn pool(settings: &GameSettings, seed: u64) -> World {
+    let (width, height) = settings.grid_size();
+    let mut world = World::new(width, height, seed);
+    let surface = ground_row(height);
+    let water = pool_edge(width)..pool_edge(width) + POOL_WIDTH;
+    for y in surface..height {
+        for x in 0..width {
+            let material = if y < surface + POOL_DEPTH && water.contains(&x) {
+                Material::Water
+            } else {
+                Material::Rock
+            };
+            world.place(x, y, material);
+        }
+    }
+    world
+}
+
+fn poolside(world: &World) -> Vec<IVec2> {
+    let edge = pool_edge(world.width());
+    vec![
+        IVec2 {
+            x: edge - POOL_SHOOTER_BACK,
+            y: 0,
+        },
+        IVec2 {
+            x: edge + POOL_TARGET_AHEAD,
+            y: 0,
+        },
+    ]
+}
+
+fn pool_script(game: &Game) -> Vec<Cue> {
+    let world = game.world();
+    let foot = IVec2 {
+        x: pool_edge(world.width()) - POOL_TOWER_BACK,
+        y: ground_row(world.height()) - 1,
+    };
+    let mut cues = vec![
+        Cue::Send(Command::SelectWeapon(WeaponKind::Tesla)),
+        Cue::Face(SHOOTER, unit(game, TARGET).center()),
+        Cue::Send(Command::SetTarget(foot)),
+    ];
+    press(&mut cues, Buttons::FIRE);
+    cues.push(Cue::Hold(Buttons::empty(), POOL_SHOCK_TICKS));
+    cues.push(Cue::Hold(Buttons::empty(), TAIL_TICKS));
+    cues
+}
+
 fn moor(game: &mut Game) {
     let pilot = unit(game, SHOOTER).rect();
     let width = VehicleKind::Submarine.size().0;
@@ -419,11 +489,14 @@ impl Showcase {
         let harboured = exhibit == Exhibit::Vehicle(VehicleKind::Submarine);
         let world = if harboured {
             harbour(&settings, seed)
+        } else if exhibit == Exhibit::TeslaWater {
+            pool(&settings, seed)
         } else {
             generate(&settings, PLAYERS, seed)
         };
         let spawns = match exhibit {
             Exhibit::Landing => Vec::new(),
+            Exhibit::TeslaWater => poolside(&world),
             _ if harboured => quayside(&world),
             _ => spawns(exhibit, &world),
         };
@@ -633,6 +706,7 @@ impl Showcase {
             Exhibit::Weapon(weapon) => weapon_script(game, weapon),
             Exhibit::Vehicle(kind) => vehicle_script(game, kind),
             Exhibit::Landing => Vec::new(),
+            Exhibit::TeslaWater => pool_script(game),
             Exhibit::Supply => {
                 let near = unit(game, SHOOTER).center().x + RANGED_DISTANCE / 2;
                 let cargo = Cargo::Crate {
