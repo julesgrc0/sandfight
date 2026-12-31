@@ -232,3 +232,28 @@ fn closed_dips_fill_with_water_as_the_lakes_setting_asks() {
     assert_eq!(lakes_of(Lakes::Normal, Climate::Temperate), [2, 6]);
     assert_eq!(lakes_of(Lakes::Many, Climate::Temperate), [2, 6, 10]);
 }
+
+#[test]
+fn no_grass_lies_under_the_sea_around_a_drawn_map() {
+    for size in MapSize::ALL {
+        for seed in 0..SEEDS {
+            let options = MapOptions {
+                climate: Climate::Temperate,
+                ..MapOptions::default()
+            };
+            let settings = settings(size, options);
+            let line = line_of(&settings, |x, width, height| {
+                height * if x < width / 2 { 25 } else { 80 } / 100
+            });
+            let (world, _) = generate_shaped(&settings, 2, &line, seed);
+            let drowned = (0..world.width())
+                .flat_map(|x| (1..world.height()).map(move |y| (x, y)))
+                .filter(|&(x, y)| {
+                    world.material(x, y) == Material::Grass
+                        && world.material(x, y - 1) == Material::Water
+                })
+                .count();
+            assert_eq!(drowned, 0, "{size:?} {seed}");
+        }
+    }
+}

@@ -523,6 +523,9 @@ fn dig_underground(
         stage_seed(folded, SEED_SKIN),
     );
     island::lay_beach(&mut canvas, &terrain);
+    if skyline.is_some() {
+        island::drown_grass(&mut canvas, &terrain);
+    }
     relief::fill_lakes(&mut canvas, &terrain);
     island::fill_sea(&mut canvas, &terrain);
     let original = canvas.cells.clone();

@@ -167,6 +167,21 @@ pub(crate) fn lay_beach(canvas: &mut Canvas, terrain: &Terrain) {
     }
 }
 
+pub(crate) fn drown_grass(canvas: &mut Canvas, terrain: &Terrain) {
+    let level = sea_level(canvas.height());
+    for x in 0..canvas.width() {
+        let surface = terrain.surface_at(x);
+        if surface <= level {
+            continue;
+        }
+        for y in surface..surface + LOOSE_SKIN_ROWS {
+            if canvas.get(x, y) == Material::Grass {
+                canvas.set(x, y, Material::Dirt);
+            }
+        }
+    }
+}
+
 pub(crate) fn fill_sea(canvas: &mut Canvas, terrain: &Terrain) {
     let level = sea_level(canvas.height());
     for x in 0..canvas.width() {
