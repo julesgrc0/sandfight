@@ -10,6 +10,7 @@ export const COVER_SETTLE = 400;
 export const COVER_HOLD = 120;
 const FULLSCREEN_PAUSE = 2000;
 const PAGE_GESTURES = ['gesturestart', 'gesturechange', 'touchmove', 'dblclick'];
+const capture = { capture: true };
 
 export const TEXT_FIELDS = 'input, textarea, [contenteditable]';
 
@@ -191,10 +192,10 @@ export function splitLiftedTouches(canvas: HTMLElement): () => void {
 		if (event.cancelable) event.preventDefault();
 		for (const lift of lifts) canvas.dispatchEvent(lift);
 	};
-	canvas.addEventListener('touchend', onLift, true);
-	canvas.addEventListener('touchcancel', onLift, true);
+	canvas.addEventListener('touchend', onLift, capture);
+	canvas.addEventListener('touchcancel', onLift, capture);
 	return () => {
-		canvas.removeEventListener('touchend', onLift, true);
-		canvas.removeEventListener('touchcancel', onLift, true);
+		canvas.removeEventListener('touchend', onLift, capture);
+		canvas.removeEventListener('touchcancel', onLift, capture);
 	};
 }

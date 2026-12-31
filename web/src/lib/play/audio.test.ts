@@ -100,5 +100,31 @@ describe('trackAudioContexts', () => {
 			gestures.dispatchEvent(new Event('touchend'));
 			expect(context.resume).not.toHaveBeenCalled();
 		});
+
+		it('stops listening on engines that only read the option object', () => {
+			class ObjectOptionsTarget extends EventTarget {
+				removeEventListener(
+					name: string,
+					listener: EventListenerOrEventListenerObject | null,
+					options?: boolean | EventListenerOptions
+				) {
+					super.removeEventListener(
+						name,
+						listener,
+						typeof options === 'boolean' ? { capture: false } : options
+					);
+				}
+			}
+			const host = {
+				AudioContext: FakeContext as unknown as new () => AudioContext
+			};
+			const gestures = new ObjectOptionsTarget();
+			const tracker = trackAudioContexts(host, gestures, () => true);
+			const context = new host.AudioContext() as unknown as FakeContext;
+			context.state = 'suspended';
+			tracker.restore();
+			gestures.dispatchEvent(new Event('touchend'));
+			expect(context.resume).not.toHaveBeenCalled();
+		});
 	});
 });

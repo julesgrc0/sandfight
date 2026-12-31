@@ -25,6 +25,7 @@ type Options = {
 	raise: (lift: number) => string;
 };
 
+const capture = { capture: true };
 const INPUT_CLASS =
 	'absolute m-0 touch-auto border-0 bg-transparent p-0 text-base text-transparent caret-transparent outline-none select-text [-webkit-touch-callout:default]';
 
@@ -165,9 +166,9 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 	};
 
 	const keys = ['keydown', 'keypress', 'keyup'] as const;
-	for (const type of keys) view.addEventListener(type, onKey, true);
+	for (const type of keys) view.addEventListener(type, onKey, capture);
 	const touches = ['pointerdown', 'touchstart'] as const;
-	for (const type of touches) view.addEventListener(type, dismiss, true);
+	for (const type of touches) view.addEventListener(type, dismiss, capture);
 	view.visualViewport?.addEventListener('resize', reveal);
 	view.visualViewport?.addEventListener('scroll', reveal);
 
@@ -175,8 +176,8 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 		bridge: { show, hide, read },
 		remove: () => {
 			hide();
-			for (const type of keys) view.removeEventListener(type, onKey, true);
-			for (const type of touches) view.removeEventListener(type, dismiss, true);
+			for (const type of keys) view.removeEventListener(type, onKey, capture);
+			for (const type of touches) view.removeEventListener(type, dismiss, capture);
 			view.visualViewport?.removeEventListener('resize', reveal);
 			view.visualViewport?.removeEventListener('scroll', reveal);
 		}
