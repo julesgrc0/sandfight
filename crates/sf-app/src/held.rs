@@ -47,6 +47,9 @@ const AIMING_SHOULDER: (f32, f32) = (5.5, 7.0);
 const THROWING_ARM: (f32, f32) = (3.5, 1.0);
 const DRAWN_BACK_ARM: (f32, f32) = (-2.5, -2.0);
 const PILL_ARM: (f32, f32) = (3.0, 2.0);
+const FIST_REST_ARM: (f32, f32) = (1.75, 0.25);
+const FIST_PUNCH_ARM: (f32, f32) = (3.5, 0.0);
+const PUNCH_SETTLE_SECONDS: f32 = 0.1;
 const MOUTH_ARM: (f32, f32) = (1.0, 0.5);
 const CROUCHING_SHOULDER: (f32, f32) = (3.5, 7.5);
 const DRAW_SECONDS: f32 = 0.2;
@@ -141,7 +144,7 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
 fn joint(grip: Grip) -> (f32, f32) {
     let (x, y) = match grip {
         Grip::Place => CROUCHING_SHOULDER,
-        Grip::Shoulder | Grip::TwoHands | Grip::Drill => AIMING_SHOULDER,
+        Grip::Shoulder | Grip::TwoHands | Grip::Drill | Grip::Fist => AIMING_SHOULDER,
         _ => STANDING_SHOULDER,
     };
     (x - HALF_WIDTH, y)
@@ -169,6 +172,17 @@ fn placing_arm(weapon: WeaponKind, set_down: bool) -> (f32, f32) {
     (forward, if set_down { grounded } else { held_up })
 }
 
+fn punch_extension(since: f32) -> f32 {
+    let out = FIRE_SECONDS / 3.0;
+    let back = FIRE_SECONDS + PUNCH_SETTLE_SECONDS;
+    let share = if since < out {
+        since / out
+    } else {
+        (back - since) / (back - out)
+    };
+    share.clamp(0.0, 1.0)
+}
+
 fn arm(input: &HeldInput, since_shot: Option<f32>) -> (f32, f32) {
     let firing = since_shot.is_some_and(|since| since < FIRE_SECONDS);
     match grip(input.weapon) {
@@ -182,8 +196,10 @@ fn arm(input: &HeldInput, since_shot: Option<f32>) -> (f32, f32) {
             between(PILL_ARM, MOUTH_ARM, swallowed)
         }
         Grip::Device => (2.75, 2.25),
-        Grip::Fist if firing => (3.0, 0.5),
-        Grip::Fist => (-2.0, 0.5),
+        Grip::Fist => {
+            let extended = since_shot.map_or(0.0, punch_extension);
+            between(FIST_REST_ARM, FIST_PUNCH_ARM, extended)
+        }
     }
 }
 
@@ -665,8 +681,77 @@ mod tests {
             assert!(held_pose(&fired(weapon, 30.0)).visible, "{weapon:?}");
         }
         let armed = held_pose(&input(WeaponKind::Fist));
-        let struck = held_pose(&fired(WeaponKind::Fist, 0.0));
-        assert!(armed.hand.0 < 0.0 && struck.hand.0 > 2.0);
+        let struck = held_pose(&fired(WeaponKind::Fist, FIRE_SECONDS / 3.0));
+        assert!(armed.hand.0 >= 2.5 && struck.hand.0 >= armed.hand.0 + 1.5);
+    }
+
+    #[test]
+    fn the_fist_is_held_in_front_of_the_body() {
+        let catalog = Catalog::load();
+        let weapon = WeaponKind::Fist;
+        for facing in [Facing::Right, Facing::Left] {
+            for since_selected in [0.3, 10.0] {
+                for breath in [0, 1] {
+                    let held = HeldInput {
+                        facing,
+                        since_selected,
+                        breath,
+                        ..input(weapon)
+                    };
+                    let glove = drawn(&catalog, &held);
+                    for (body, frame) in [
+                        (SpriteId::UnitHold, breath),
+                        (SpriteId::UnitJump, 0),
+                        (SpriteId::UnitFall, 0),
+                    ] {
+                        let body_cells: Vec<(f32, f32)> = cells(&catalog, body, frame)
+                            .into_iter()
+                            .map(|(x, y, _)| {
+                                let left = match facing {
+                                    Facing::Right => x - 4,
+                                    Facing::Left => 3 - x,
+                                };
+                                (left as f32, y as f32)
+                            })
+                            .collect();
+                        let covering = glove
+                            .iter()
+                            .filter(|((x, y), _)| {
+                                body_cells.iter().any(|&(left, top)| {
+                                    *x >= left && *x < left + 1.0 && *y >= top && *y < top + 1.0
+                                })
+                            })
+                            .count();
+                        assert!(
+                            covering * 4 < glove.len(),
+                            "{facing:?} {body:?} {covering} of {}",
+                            glove.len()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_punch_goes_and_comes_back_without_a_jump() {
+        let at = |since| held_pose(&fired(WeaponKind::Fist, since)).hand;
+        let rest = held_pose(&input(WeaponKind::Fist)).hand;
+        assert_eq!(at(0.0), rest);
+        let reached = FIST_PUNCH_ARM.0 - FIST_REST_ARM.0;
+        assert!((at(FIRE_SECONDS / 3.0).0 - rest.0 - reached).abs() < 1e-4);
+        assert_eq!(at(FIRE_SECONDS + 0.1), rest);
+        assert_eq!(at(30.0), rest);
+        let step = 0.002;
+        for index in 0..200 {
+            let since = index as f32 * step;
+            assert!((at(since + step).0 - at(since).0).abs() <= 0.1, "{since}");
+        }
+        let still = HeldInput {
+            animated: false,
+            ..fired(WeaponKind::Fist, FIRE_SECONDS / 3.0)
+        };
+        assert_eq!(held_pose(&still).hand, rest);
     }
 
     #[test]
