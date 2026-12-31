@@ -5,8 +5,9 @@ use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
 use crate::objects::Mine;
+use crate::settings::GameSettings;
 use crate::time_split::TimeStage;
-use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
+use crate::tuning::{CALM_TICKS, UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
@@ -251,7 +252,7 @@ impl Course {
         }
         self.pass_idle_turns();
         self.hand_back_the_weapon();
-        self.count_turns();
+        self.count_turns(seen);
         self.game.wind = self.mission.wind;
         self.game
             .events
@@ -262,29 +263,42 @@ impl Course {
     }
 
     fn wait_for_the_shot(&mut self) {
-        let in_the_air = !self.game.projectiles().is_empty()
-            || self.game.mines().iter().any(|mine| mine.fuse.is_some());
+        let pending = self.something_is_under_way();
         let game = &mut self.game;
         let expiring = game.phase == Phase::Retreat
             && game.active_player == Some(PUPIL)
             && game.phase_elapsed + 1 >= game.phase_limit
             && game.phase_limit < LONGEST_RETREAT_TICKS;
-        if expiring && in_the_air {
+        if expiring && pending {
             game.phase_limit += 1;
         }
     }
 
+    fn something_is_under_way(&self) -> bool {
+        let game = &self.game;
+        let settling =
+            game.calm < LULL_TICKS || !game.world().liquids_at_rest() && game.calm < CALM_TICKS;
+        game.moving_besides_sheep_and_rope()
+            || game.strike_ticks_left() > 0
+            || game.landing_ticks_left() > 0
+            || !game.holds_a_sheep_or_a_rope() && settling
+    }
+
     fn end_the_lull(&mut self) {
-        let lulled = match self.game.phase() {
-            Phase::Retreat => !self.pupil().shielded && !self.others_play_next(),
+        let game = &self.game;
+        let retreat_over = match game.phase() {
+            Phase::Retreat if !self.pupil().shielded && !self.others_play_next() => {
+                if game.phase_elapsed < LULL_TICKS {
+                    return;
+                }
+                game.phase_elapsed >= GameSettings::ticks(game.settings.retreat_seconds)
+            }
             Phase::Resolve => true,
-            _ => false,
+            _ => return,
         };
-        if !lulled
-            || self.game.phase_elapsed < LULL_TICKS
-            || !self.game.at_rest_for(LULL_TICKS)
-            || !self.game.world().is_settled()
-        {
+        let rested = game.at_rest_for(LULL_TICKS) && game.world().liquids_at_rest();
+        let waited_enough = retreat_over && game.at_rest_for(CALM_TICKS);
+        if !rested && !waited_enough {
             return;
         }
         if self.game.phase() == Phase::Retreat {
@@ -314,9 +328,12 @@ impl Course {
         }
     }
 
-    fn count_turns(&mut self) {
+    fn count_turns(&mut self, seen: usize) {
         let acting = self.game.phase() == Phase::Action && self.game.active_player() == Some(PUPIL);
-        if acting && !self.acting {
+        let started = self.game.events[seen..].iter().any(
+            |event| matches!(event, GameEvent::TurnStarted { player, .. } if *player == PUPIL),
+        );
+        if acting && (!self.acting || started) {
             self.turns_begun = self.turns_begun.saturating_add(1);
         }
         self.acting = acting;

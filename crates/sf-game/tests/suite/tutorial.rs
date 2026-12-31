@@ -752,17 +752,20 @@ fn flies_on_its_own(weapon: WeaponKind) -> bool {
     )
 }
 
-fn nothing_moves(course: &Course) -> bool {
-    let game = course.game();
-    everything_lies_still(course)
-        && game.walkers().is_empty()
-        && game.drill().is_none()
-        && game.rope().is_none()
-        && game.mines().iter().all(|mine| mine.fuse.is_none())
-        && game
-            .buildings()
-            .iter()
-            .all(|building| building.shots.is_empty())
+fn turns_started(course: &Course) -> usize {
+    course
+        .game()
+        .events()
+        .iter()
+        .filter(|event| matches!(event, GameEvent::TurnStarted { .. }))
+        .count()
+}
+
+fn pupil_resolves(course: &Course) -> bool {
+    course.game().phase() == Phase::Resolve
+        && course.game().active_player() == Some(PUPIL)
+        && course.pupil().alive
+        && course.outcome().is_none()
 }
 
 #[test]
@@ -771,30 +774,25 @@ fn the_pupil_is_never_frozen_after_a_shot() {
     for weapon in WeaponKind::ALL {
         for level in Level::ALL {
             let mut pupil = Pupil::at(weapon, level);
+            let turns = turns_started(&pupil.course);
             fire_once(&mut pupil);
-            let mut idle = 0;
-            let mut longest = 0;
+            let mut held = 0;
             let mut cut_short = false;
             for tick in 0..1200 {
-                pupil.wait(1);
-                let course = &pupil.course;
-                let resolving = course.game().phase() == Phase::Resolve
-                    && course.game().active_player() == Some(PUPIL)
-                    && course.pupil().alive
-                    && course.outcome().is_none();
+                if turns_started(&pupil.course) > turns {
+                    break;
+                }
+                let resolving = pupil_resolves(&pupil.course);
+                held += u32::from(resolving);
                 cut_short |= resolving
                     && tick < 500
                     && flies_on_its_own(weapon)
-                    && !course.game().projectiles().is_empty();
-                idle = if resolving && nothing_moves(course) {
-                    idle + 1
-                } else {
-                    0
-                };
-                longest = longest.max(idle);
+                    && !pupil.course.game().projectiles().is_empty();
+                pupil.wait(1);
             }
-            if longest > 20 || cut_short {
-                frozen.push((weapon, level, longest, cut_short));
+            let allowed = if weapon == WeaponKind::Sheep { 60 } else { 20 };
+            if held > allowed || cut_short {
+                frozen.push((weapon, level, held, cut_short));
             }
         }
     }
