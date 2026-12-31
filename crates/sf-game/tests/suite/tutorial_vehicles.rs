@@ -2,7 +2,11 @@ use sf_game::tutorial::{Course, Defeat, Level, MAX_STARS, Mission, Outcome, PUPI
 use sf_game::{Buttons, Command, Phase, TickInput, Vehicle, VehicleKind, WeaponKind};
 
 const PATIENCE: u32 = 20000;
-const KINDS: [VehicleKind; 2] = [VehicleKind::Tank, VehicleKind::Helicopter];
+const KINDS: [VehicleKind; 3] = [
+    VehicleKind::Tank,
+    VehicleKind::Helicopter,
+    VehicleKind::Borer,
+];
 
 struct Driver {
     course: Course,
@@ -154,11 +158,61 @@ impl Driver {
         self.press(Buttons::BACKFLIP);
     }
 
+    fn start_boring(&mut self) {
+        self.board();
+        self.press(Buttons::FIRE);
+    }
+
+    fn bore_until(&mut self, heading: Buttons, done: impl Fn(&Course) -> bool) {
+        self.until(Buttons::FIRE.union(heading), |course| {
+            course.outcome().is_some() || done(course)
+        });
+    }
+
     fn wins(&mut self) {
         self.until(Buttons::empty(), |course| course.outcome().is_some());
         assert_eq!(self.course.outcome(), Some(Outcome::Won));
         assert_eq!(self.course.stars(), MAX_STARS);
     }
+}
+
+#[test]
+fn the_borer_pierces_the_mound() {
+    let mut driver = Driver::new(VehicleKind::Borer, Level::Easy);
+    driver.start_boring();
+    driver.bore_until(Buttons::RIGHT, |_| false);
+    driver.wins();
+}
+
+#[test]
+fn the_borer_digs_into_the_cave_and_grinds_the_target() {
+    let mut driver = Driver::new(VehicleKind::Borer, Level::Medium);
+    driver.start_boring();
+    driver.bore_until(Buttons::RIGHT | Buttons::DOWN, |course| {
+        course.game().vehicles()[0].rect().min_y >= 147
+    });
+    driver.bore_until(Buttons::RIGHT, |_| false);
+    driver.wins();
+}
+
+#[test]
+fn the_borer_enters_the_bunker_from_below() {
+    let mut driver = Driver::new(VehicleKind::Borer, Level::Hard);
+    driver.start_boring();
+    driver.bore_until(Buttons::RIGHT | Buttons::DOWN, |course| {
+        course.game().vehicles()[0].rect().min_y >= 137
+    });
+    driver.bore_until(Buttons::RIGHT, |course| {
+        course.game().vehicles()[0].rect().min_x >= 342
+    });
+    driver.bore_until(Buttons::UP, |course| {
+        course.game().units()[1].rect().min_y >= 140
+    });
+    driver.bore_until(Buttons::LEFT, |course| {
+        course.game().vehicles()[0].rect().max_x < 348
+    });
+    driver.bore_until(Buttons::RIGHT, |_| false);
+    driver.wins();
 }
 
 #[test]
@@ -300,6 +354,7 @@ fn only_the_hard_levels_count_turns() {
     let turns = |kind| Level::ALL.map(|level| Mission::of(Subject::Vehicle(kind), level).turns);
     assert_eq!(turns(VehicleKind::Tank), [None, None, Some(3)]);
     assert_eq!(turns(VehicleKind::Helicopter), [None, None, Some(1)]);
+    assert_eq!(turns(VehicleKind::Borer), [None, None, Some(1)]);
 }
 
 #[test]
@@ -328,6 +383,9 @@ fn hints_follow_the_driver() {
     assert_eq!(driver.course.tips(), [Tip::Move, Tip::Board]);
     driver.board();
     assert_eq!(driver.course.tips(), [Tip::Aim, Tip::Fire, Tip::Drive]);
+    let mut digger = Driver::new(VehicleKind::Borer, Level::Easy);
+    digger.board();
+    assert_eq!(digger.course.tips(), [Tip::Drive, Tip::Fire]);
     let mut pilot = Driver::new(VehicleKind::Helicopter, Level::Hard);
     pilot.walk_and_board_from_the_left();
     assert_eq!(pilot.course.tips(), [Tip::Fly, Tip::Fire]);

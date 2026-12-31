@@ -506,7 +506,10 @@ impl Survey {
                         .iter()
                         .any(|other| other.id == driver && other.player == unit.player)
                 });
-                vehicle.motion == VehicleMotion::Grounded && vehicle.hp > 0 && !held_by_ally
+                vehicle.kind != VehicleKind::Borer
+                    && vehicle.motion == VehicleMotion::Grounded
+                    && vehicle.hp > 0
+                    && !held_by_ally
             })
             .cloned()
             .collect();
@@ -555,6 +558,7 @@ impl Survey {
                 VehicleKind::Tank => {
                     self.aiming = Some((moves, AimSweep::new(&self.gunnery, &vehicle, None)));
                 }
+                VehicleKind::Borer => {}
                 VehicleKind::Helicopter => {
                     let score = sortie_value(game, terrain, &vehicle, self.unit.player);
                     self.offer(vehicle.id, moves, score);

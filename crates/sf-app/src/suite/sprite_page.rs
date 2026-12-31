@@ -10,7 +10,7 @@ use sf_assets::look::Look as SpriteLook;
 use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
 use sf_game::Season;
 
-const SPARE_ROWS: i32 = 128;
+const SPARE_ROWS: i32 = 112;
 const PLAYERS: usize = 4;
 
 const SPRING: Look = Look {
