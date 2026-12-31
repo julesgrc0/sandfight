@@ -86,6 +86,12 @@ pub(crate) fn stack_labels(labels: &mut [(u8, ViewRect)], active: Option<u8>) {
     }
 }
 
+pub(crate) fn floater_top(wanted: i32, height: i32, label: Option<(ViewRect, i32)>) -> i32 {
+    label.map_or(wanted, |(label, lift)| {
+        (wanted - lift).min(label.y - height - 1)
+    })
+}
+
 impl BattleView {
     pub(crate) fn draw_tag(
         &self,
@@ -130,6 +136,13 @@ mod tests {
         assert_eq!(labels[0].1.y, 100 - 14);
         assert_eq!(labels[1].1.y, 100 - 28);
         assert_eq!(labels[7].1.y, 100 - 7 * 14);
+    }
+
+    #[test]
+    fn a_damage_number_follows_its_label_without_covering_it() {
+        assert_eq!(floater_top(40, 22, None), 40);
+        assert_eq!(floater_top(40, 22, Some((label(0), 14))), 26);
+        assert_eq!(floater_top(95, 22, Some((label(0), 0))), 100 - 23);
     }
 
     #[test]

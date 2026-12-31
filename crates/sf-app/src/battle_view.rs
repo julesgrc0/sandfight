@@ -87,8 +87,8 @@ use hud::Overhead;
 pub use hud::{ChatMenuView, HudFrame};
 pub(crate) use idle_marks::draw_exhaust;
 use idle_marks::{draw_blink, draw_glint, draw_sweat};
-use labels::stack_labels;
 use labels::{OutlineStyle, draw_outlined, hp_label_style};
+use labels::{floater_top, stack_labels};
 pub(crate) use labels::{hp_label_rect, outlined, world_text_scale};
 pub use rope::{
     clear_of_terrain, drawn_rope_length, rope_points, rope_reach, rope_thickness, thrown_rope,
@@ -702,14 +702,15 @@ impl BattleView {
             let (x, y) = to_screen((floater.x, floater.y.round() as i32));
             let scale = label_scale + i32::from(floater.large);
             let size = ui.text_width(floater.text, scale);
-            let lift = floater.unit.and_then(|unit| {
+            let label = floater.unit.and_then(|unit| {
                 scratch
                     .overheads
                     .iter()
                     .find(|over| over.unit == unit)
-                    .map(|over| over.lift)
+                    .map(|over| (over.hp_label, over.lift))
             });
-            let at = (x - size / 2, y - ui.text_size(scale) - lift.unwrap_or(0));
+            let height = ui.text_size(scale);
+            let at = (x - size / 2, floater_top(y - height, height, label));
             let tint = match floater.tone {
                 Tone::Gain => theme().accent,
                 Tone::Damage => theme().danger,
