@@ -4,11 +4,11 @@ use crate::layout::Rect as ViewRect;
 use crate::sprites::{CROSSHAIR_DISTANCE, crosshair_cell};
 use sf_core::{Angle, Fx, IVec2};
 use sf_game::tutorial::{Course, PUPIL};
-use sf_game::{Aiming, Facing, Game, GameEvent, POWER_TICKS, Phase, VehicleKind};
+use sf_game::{Aiming, Facing, Game, GameEvent, POWER_TICKS, Phase, Unit, VehicleKind};
 
 pub const READOUT_TICKS: u64 = 90;
 const NOTCH_PERCENTS: [i32; 3] = [25, 50, 75];
-const RING_HALF_CELLS: f32 = 3.5;
+pub(crate) const RING_HALF_CELLS: f32 = 3.5;
 const SKY_CELLS: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,16 +79,16 @@ fn tank_degrees(tenths: i32) -> i32 {
     (tenths + 5).div_euclid(10)
 }
 
-fn reading(game: &Game) -> Readout {
-    let unit = game
-        .active_unit()
-        .filter(|_| game.phase() == Phase::Action && game.active_player() == Some(PUPIL))
-        .and_then(|id| game.units().get(usize::from(id)));
-    let Some(unit) = unit else {
-        return Readout::default();
-    };
+fn acting_unit(game: &Game) -> Option<&Unit> {
+    game.active_unit()
+        .filter(|_| game.phase() == Phase::Action)
+        .and_then(|id| game.units().get(usize::from(id)))
+}
+
+pub fn sight_of(game: &Game) -> Option<Sight> {
+    let unit = acting_unit(game)?;
     if let Some(vehicle) = game.vehicle_of(unit.id) {
-        let sight = (vehicle.kind == VehicleKind::Tank).then(|| {
+        return (vehicle.kind == VehicleKind::Tank).then(|| {
             let aim = Angle::from_tenths(vehicle.aim_tenths);
             let aim = match vehicle.facing {
                 Facing::Right => aim,
@@ -105,24 +105,29 @@ fn reading(game: &Game) -> Readout {
                 facing: vehicle.facing,
             }
         });
-        return Readout {
-            sight,
-            charge: None,
-        };
     }
-    let aiming = game.selected_weapon().spec().aiming;
     let angled = matches!(
-        aiming,
+        game.selected_weapon().spec().aiming,
         Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
     );
+    angled.then(|| Sight {
+        from: crosshair_cell(unit),
+        degrees: unit.aim_degrees,
+        facing: unit.facing,
+    })
+}
+
+fn reading(game: &Game) -> Readout {
+    let unit = acting_unit(game).filter(|_| game.active_player() == Some(PUPIL));
+    let Some(unit) = unit else {
+        return Readout::default();
+    };
+    let aiming = game.selected_weapon().spec().aiming;
+    let charging = game.vehicle_of(unit.id).is_none() && game.charging() && aiming.charges();
     let rect = unit.rect();
     Readout {
-        sight: angled.then(|| Sight {
-            from: crosshair_cell(unit),
-            degrees: unit.aim_degrees,
-            facing: unit.facing,
-        }),
-        charge: (game.charging() && aiming.charges()).then(|| Charge {
+        sight: sight_of(game),
+        charge: charging.then(|| Charge {
             power: game.power(),
             foot: IVec2 {
                 x: (rect.min_x + rect.max_x + 1) / 2,
@@ -182,13 +187,13 @@ fn power_box(gauge: &ViewRect, border: i32, (w, h): (i32, i32)) -> ViewRect {
     }
 }
 
-fn ring_centre(sight: &Sight, view: &ReadoutView) -> (f32, f32) {
+pub(crate) fn ring_centre(sight: &Sight, view: &ReadoutView) -> (f32, f32) {
     let cell = (view.to_screen)((sight.from.x, sight.from.y));
     let half = view.zoom / 2.0;
     (cell.0 as f32 + half, cell.1 as f32 + half)
 }
 
-fn ring_sky(sight: &Sight, view: &ReadoutView) -> ViewRect {
+pub(crate) fn ring_sky(sight: &Sight, view: &ReadoutView) -> ViewRect {
     let (x, y) = ring_centre(sight, view);
     let reach = (RING_HALF_CELLS + SKY_CELLS) * view.zoom;
     let left = (x - reach).floor() as i32;

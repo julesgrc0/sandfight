@@ -156,7 +156,7 @@ impl BarPresses {
 }
 
 #[cfg(any(target_os = "emscripten", target_os = "android", target_os = "ios"))]
-fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
+pub(crate) fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
     (0..rl.get_touch_point_count())
         .map(|index| {
             let position = rl.get_touch_position(index);
@@ -169,7 +169,7 @@ fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
 }
 
 #[cfg(not(any(target_os = "emscripten", target_os = "android", target_os = "ios")))]
-fn read_points(_rl: &RaylibHandle) -> Vec<TouchPoint> {
+pub(crate) fn read_points(_rl: &RaylibHandle) -> Vec<TouchPoint> {
     Vec::new()
 }
 
@@ -872,10 +872,10 @@ fn draw_content(
         PadControl::Options => icon(d, body, Icon::Pause),
         PadControl::Chat => icon(d, body, Icon::MessageCircle),
         PadControl::L2 => {
-            let text = if ui.text_width(tr("Précis"), view.scale) < body.w {
-                tr("Précis")
+            let text = if ui.text_width(tr("Visée fine"), view.scale) < body.w {
+                tr("Visée fine")
             } else {
-                "L2"
+                tr("Fine")
             };
             ui.draw_centered(d, text, body, view.scale, tint);
         }

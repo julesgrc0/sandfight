@@ -2,6 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Browser } from 'playwright';
+import type { Sides } from './button-presses';
+import { buttonShots } from './button-shots';
 import {
 	decode,
 	encode,
@@ -26,10 +28,12 @@ const DEFAULT_COUNT = 12;
 const DEFAULT_CROP = { width: 640, height: 400 };
 const LEAD_FRAMES = 30;
 const LEVEL_PREFIX = 'niveau:';
+const BUTTONS_SCENE = 'appuis';
+const BUTTONS_SCREEN = { width: 844, height: 390 };
 const SEARCH_FRAMES = 10;
 const SEARCH_LIMIT = 6000;
 const USAGE =
-	'usage : cargo xtask shots [<nom>...] [niveau:<nom>...] [--niveaux] [--touch] [--out <dossier>] [--every <images>] [--from <image>] [--count <n>] [--after <images>] [--crop <largeur>x<hauteur>] [--at <x>,<y>] [--scale <n>] [--screen <largeur>x<hauteur>] [--seed <n>] [--no-build]';
+	'usage : cargo xtask shots [<nom>...] [niveau:<nom>...] [--niveaux] [--touch] [--out <dossier>] [--every <images>] [--from <image>] [--count <n>] [--after <images>] [--crop <largeur>x<hauteur>] [--at <x>,<y>] [--scale <n>] [--screen <largeur>x<hauteur>] [--inset <gauche>,<haut>,<droite>,<bas>] [--seed <n>] [--no-build]';
 
 type Point = { x: number; y: number };
 type Frame = { number: number; shot: Shot; focus: Point | undefined };
@@ -43,6 +47,7 @@ type Options = {
 	at: Point | undefined;
 	scale: number;
 	screen: Size | undefined;
+	inset: Sides;
 	seed: number;
 	touch: boolean;
 	levels: boolean;
@@ -67,6 +72,13 @@ function pair(text: string | undefined, separator: string, least: number) {
 	return parts.map((part) => whole(part, least)!) as [number, number];
 }
 
+function sides(text: string | undefined): Sides {
+	const parts = text?.split(',') ?? ['0', '0', '0', '0'];
+	if (parts.length !== 4) fail(USAGE);
+	const [left, top, right, bottom] = parts.map((part) => whole(part, 0)!);
+	return { left, top, right, bottom };
+}
+
 function readArguments() {
 	const { values, positionals } = parseArgs({
 		options: {
@@ -79,6 +91,7 @@ function readArguments() {
 			at: { type: 'string' },
 			scale: { type: 'string' },
 			screen: { type: 'string' },
+			inset: { type: 'string' },
 			seed: { type: 'string' },
 			touch: { type: 'boolean' },
 			niveaux: { type: 'boolean' }
@@ -99,6 +112,7 @@ function readArguments() {
 		at: at && { x: at[0], y: at[1] },
 		scale: whole(values.scale, 1) ?? 1,
 		screen: screen && { width: screen[0], height: screen[1] },
+		inset: sides(values.inset),
 		seed: whole(values.seed, 0) ?? 1,
 		touch: values.touch ?? false,
 		levels: values.niveaux ?? false
@@ -242,15 +256,20 @@ async function screenFrames(browser: Browser, origin: string, name: string, opti
 async function films(browser: Browser, origin: string, names: string[], options: Options) {
 	const exhibits = await listedNames(browser, origin, 'vitrine');
 	const queue = names.length > 0 ? [...names] : [...exhibits];
-	const unknown = queue.filter((name) => !exhibits.includes(name) && !(name in scenes));
+	const unknown = queue.filter((name) => !exhibits.includes(name) && !(name in scenes) && name !== BUTTONS_SCENE);
 	if (unknown.length > 0) {
-		const known = [...exhibits, ...Object.keys(scenes)].join(', ');
+		const known = [...exhibits, ...Object.keys(scenes), BUTTONS_SCENE].join(', ');
 		throw new Error(`nom inconnu : ${unknown.join(', ')}\nnoms : ${known}\n${USAGE}`);
 	}
 	const failures: string[] = [];
 	const work = async () => {
 		for (let name = queue.shift(); name; name = queue.shift()) {
 			try {
+				if (name === BUTTONS_SCENE) {
+					const screen = { size: options.screen ?? BUTTONS_SCREEN, inset: options.inset };
+					failures.push(...(await buttonShots(browser, origin, options.out, screen)));
+					continue;
+				}
 				const film = exhibits.includes(name) ? exhibitFrames : screenFrames;
 				publish(name, await film(browser, origin, name, options), options);
 			} catch (error) {

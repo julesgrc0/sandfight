@@ -186,6 +186,7 @@ impl TrialStage {
                 animations,
                 ripples: &self.ripples,
                 readout: None,
+                fine: None,
                 sight: None,
                 scale,
             },

@@ -1,5 +1,6 @@
 use super::engine_fx;
 use super::*;
+use crate::aim_readout::sight_of;
 
 pub(super) struct TickResult {
     pub(super) ran: u32,
@@ -56,6 +57,12 @@ impl App {
                 .iter()
                 .any(|projectile| projectile.load == Load::Shell);
             let fire_held = given.buttons.contains(Buttons::FIRE);
+            let game = source.game()?;
+            run.fine_aim.observe(
+                given.buttons.contains(Buttons::PRECISE),
+                local_human_turn(&run.seats, source, game) && sight_of(game).is_some(),
+                run.clock,
+            );
             source.advance(given);
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;

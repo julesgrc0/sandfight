@@ -1,5 +1,6 @@
 use super::*;
 use crate::aim_readout::{AimReadout, Readout};
+use crate::fine_aim::hide_unaimed_fine_aim;
 use crate::follow::{followed_projectile, is_loaded_attacker};
 use crate::hint_bulb::{HintBubble, Hinting, hint_cap, hint_toggled};
 use crate::hints::{Cap, Controls, Device, Hint, HintFade, told_hints, touch_parts};
@@ -127,6 +128,9 @@ pub(super) fn mission_pad(pad: &mut PadLayout, source: Option<&MatchSource>) {
         .and_then(MatchSource::course)
         .is_some_and(|course| course.mission().swaps_weapons());
     mission_layout(pad, swaps);
+    if let Some(course) = source.and_then(MatchSource::course) {
+        hide_unaimed_fine_aim(pad, course.mission());
+    }
 }
 
 fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {

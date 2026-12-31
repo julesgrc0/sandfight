@@ -576,7 +576,7 @@ impl UiResources {
                 chosen = true;
             }
         }
-        let released = d.gui_button(bounds(&layout.area), "");
+        let released = d.gui_button(bounds(&layout.area), "") || self.tapped(&layout.area);
         let (x, y, _) = self.pointer.get();
         if released && !chosen && !popup.frame.contains((x, y)) {
             actions.push(SetupAction::Close);
