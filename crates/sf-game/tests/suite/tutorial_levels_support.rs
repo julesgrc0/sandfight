@@ -388,7 +388,7 @@ fn the_easy_jump_misses_the_small_room() {
 #[test]
 fn the_better_future_clears_the_hill() {
     steady(WeaponKind::TimePill, Level::Medium, |pupil| {
-        two_futures(pupil, 60, 65);
+        two_futures(pupil, 30, 68);
     });
 }
 

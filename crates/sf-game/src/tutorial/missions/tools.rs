@@ -303,9 +303,9 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
     levels(
         TIME_PILL,
         Mission {
-            landmark: area(330, 100, 370, 130),
-            others: &[target(400, 0, 25)],
-            relief: &[(322, 130), (340, 100), (352, 100), (370, 130)],
+            landmark: area(330, 112, 370, 130),
+            others: &[target(412, 0, 8)],
+            relief: &[(322, 130), (340, 112), (352, 112), (370, 130)],
             par: shots(2),
             ..TIME_PILL
         },

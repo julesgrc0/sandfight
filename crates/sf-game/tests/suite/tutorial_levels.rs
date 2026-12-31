@@ -718,7 +718,7 @@ fn the_wind_carries_the_rocket_past_its_range() {
         raise_fan(pupil, 256);
         pupil.next_turn();
         pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
-        pupil.throw(16, 85);
+        pupil.throw(30, 60);
         skip_until_judged(pupil);
     });
 }
@@ -729,7 +729,7 @@ fn without_the_wind_the_rocket_falls_short() {
     pupil.walk_to(278);
     pupil.wait(20);
     pupil.order(Command::SelectWeapon(WeaponKind::Rocket));
-    pupil.throw(16, 90);
+    pupil.throw(30, 60);
     pupil.next_turn();
     pupil.is_not_won();
 }
@@ -737,14 +737,12 @@ fn without_the_wind_the_rocket_falls_short() {
 #[test]
 fn the_wind_carries_the_pupil_over_the_pit() {
     steady(WeaponKind::Fan, Level::Medium, |pupil| {
-        raise_fan(pupil, 266);
+        raise_fan(pupil, 262);
         pupil.next_turn();
-        pupil.walk_to(288);
+        pupil.walk_to(285);
         pupil.wait(20);
-        pupil.hold(Buttons::JUMP, 1);
-        pupil.wait(pupil.timed(20));
-        pupil.hold(Buttons::JUMP, 1);
-        pupil.wait(200);
+        pupil.hold(Buttons::JUMP | Buttons::RIGHT, 1);
+        pupil.hold(Buttons::RIGHT, 200);
     });
 }
 

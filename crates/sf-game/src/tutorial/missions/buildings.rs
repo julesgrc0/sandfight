@@ -348,7 +348,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     ),
     levels(
         Mission {
-            landmark: area(272, 104, 436, 129),
+            landmark: area(272, 90, 436, 129),
             steps: &[step(
                 "Toucher la cible hors de portée grâce au souffle",
                 Goal::Destroy,
@@ -356,12 +356,13 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             )],
             also: Some(WeaponKind::Rocket),
             start: spot(272, 0),
-            others: &[target(434, 0, 20)],
+            others: &[target(420, 0, 20)],
             relief: &[(0, 130), (283, 130), (284, 160), (347, 160), (348, 130)],
             blocks: &[
                 rock(284, 160, 347, 175),
                 lava(284, 150, 347, 159),
-                rock(286, 102, 414, 114),
+                rock(286, 90, 414, 102),
+                rock(428, 80, 434, 131),
             ],
             par: seconds(15),
             ..FAN
