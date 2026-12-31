@@ -98,10 +98,11 @@ pub enum Icon {
     Grid,
     Layers,
     Star,
+    Lightbulb,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 91] = [
+    pub const ALL: [Icon; 92] = [
         Icon::Play,
         Icon::Pause,
         Icon::Settings,
@@ -193,6 +194,7 @@ impl Icon {
         Icon::Grid,
         Icon::Layers,
         Icon::Star,
+        Icon::Lightbulb,
     ];
 
     pub fn lucide_name(self) -> &'static str {
@@ -288,6 +290,7 @@ impl Icon {
             Icon::Grid => "grid-3x3",
             Icon::Layers => "layers",
             Icon::Star => "star",
+            Icon::Lightbulb => "lightbulb",
         }
     }
 }

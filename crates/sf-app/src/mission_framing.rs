@@ -1,4 +1,5 @@
 use crate::fit::fit_text;
+use crate::hint_bulb::{HintBubble, Hinting, hint_bubble, hint_cap, hint_cap_width};
 use crate::hints::{Cap, Controls, Hint};
 use crate::layout::Rect;
 use crate::mission_layout::{
@@ -23,6 +24,7 @@ pub struct TextMetrics<'a> {
 
 pub struct MissionFraming {
     pub panel: MissionPanel,
+    pub bubble: Option<HintBubble>,
     pub safe: SafeScreen,
     pub zone: Rect,
     pub wrap: bool,
@@ -69,6 +71,7 @@ pub fn panel_content(
             .any(|step| matches!(step.goal, Goal::Destroy | Goal::AtLeast(..))),
         pausable,
         starred: true,
+        hint: None,
     }
 }
 
@@ -111,13 +114,21 @@ pub fn mission_framing(
     touch: Option<PadParts>,
     controls: &Controls,
     text: &TextMetrics,
+    hinting: Hinting,
 ) -> MissionFraming {
     let scale = base.scale;
+    let cap = hint_cap(controls);
     let panel = mission_panel(
         &base,
-        panel_content(course.mission(), course.level(), touch.is_none(), text),
+        PanelContent {
+            hint: (!hinting.text.is_empty()).then(|| hint_cap_width(cap.as_ref(), text)),
+            ..panel_content(course.mission(), course.level(), touch.is_none(), text)
+        },
     );
-    let bottom = panel.frame.y + panel.frame.h;
+    let bubble = (hinting.open && !hinting.text.is_empty())
+        .then(|| hint_bubble(&base.area, &panel.frame, hinting.text, text));
+    let covered = bubble.as_ref().map_or(panel.frame, |bubble| bubble.frame);
+    let bottom = covered.y + covered.h;
     let safe = base.under_panel(bottom);
     let pad: Option<PadLayout> = touch.map(|parts| {
         let mut pad = safe.pad();
@@ -163,6 +174,7 @@ pub fn mission_framing(
     );
     MissionFraming {
         panel,
+        bubble,
         safe,
         zone,
         wrap,
@@ -228,7 +240,8 @@ mod tests {
                 for weapon in WeaponKind::ALL {
                     let course = Course::new(Subject::Weapon(weapon), Level::Easy);
                     let base = SafeScreen::new(screen, Insets::default(), scale);
-                    let framing = mission_framing(base, &course, touch, &controls, &text);
+                    let framing =
+                        mission_framing(base, &course, touch, &controls, &text, Hinting::default());
                     let center = course.pupil().center();
                     let core = core_of(course.stage(), (center.x as f32, center.y as f32));
                     let (fitting, room) = chosen_room(core, &framing.clear, screen);
@@ -255,6 +268,80 @@ mod tests {
             }
         }
         assert!(checked > 300, "{checked}");
+        assert!(hidden.is_empty(), "{}: {hidden:#?}", hidden.len());
+    }
+
+    const DRAFT_HINT: &str = "Montez le canon à mi-hauteur puis maintenez Tirer : le vent pousse la roquette vers la droite, visez à gauche.";
+
+    #[test]
+    fn an_open_hint_leaves_the_core_in_sight_and_the_pad_clear() {
+        let font = Font::load();
+        let (keys, names, pad) = (
+            Bindings::default(),
+            KeyNames::default(),
+            PadBindings::default(),
+        );
+        let mut hidden = Vec::new();
+        for (screen, coarse) in TEST_SCREENS {
+            let scale = ui_scale(screen, coarse);
+            let measure =
+                |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
+            let text = TextMetrics {
+                scale,
+                line: font.height() as i32 * scale,
+                measure: &measure,
+            };
+            let touch = coarse.then_some(PadParts::ALL);
+            let controls = Controls {
+                device: if coarse {
+                    Device::Touch
+                } else {
+                    Device::Keyboard
+                },
+                keys: &keys,
+                names: &names,
+                pad: &pad,
+            };
+            for weapon in WeaponKind::ALL {
+                let course = Course::new(Subject::Weapon(weapon), Level::Easy);
+                let base = SafeScreen::new(screen, Insets::default(), scale);
+                let hinting = Hinting {
+                    text: DRAFT_HINT,
+                    open: true,
+                };
+                let framing = mission_framing(base, &course, touch, &controls, &text, hinting);
+                let bubble = framing.bubble.as_ref().expect("bubble").frame;
+                assert!(framing.clear.iter().all(|room| !room.intersects(&bubble)));
+                if let Some(parts) = touch {
+                    let mut pad = framing.safe.pad();
+                    pad.shown = mission_parts(parts);
+                    for (part, rect) in pad.parts() {
+                        assert!(!rect.intersects(&bubble), "{screen:?} {part:?}");
+                    }
+                }
+                let center = course.pupil().center();
+                let core = core_of(course.stage(), (center.x as f32, center.y as f32));
+                let (fitting, room) = chosen_room(core, &framing.clear, screen);
+                let view = framing.view;
+                if fitting < view.level {
+                    continue;
+                }
+                let grid = course.game().settings().grid_size();
+                let mut camera = Camera::at(view.level as f32, view.center);
+                let reach = view.reach(grid, camera.zoom);
+                keep_in_view(&mut camera, reach, screen, true);
+                let from = camera.cell_to_screen((core.min_x, core.min_y), screen);
+                let to = camera.cell_to_screen((core.max_x + 1, core.max_y + 1), screen);
+                let slack = view.level;
+                if from.0 < room.x - slack
+                    || from.1 < room.y - slack
+                    || to.0 > room.x + room.w + slack
+                    || to.1 > room.y + room.h + slack
+                {
+                    hidden.push((screen, weapon, room, from, to));
+                }
+            }
+        }
         assert!(hidden.is_empty(), "{}: {hidden:#?}", hidden.len());
     }
 
@@ -331,7 +418,8 @@ mod tests {
                 for weapon in WeaponKind::ALL {
                     let course = Course::new(Subject::Weapon(weapon), Level::Easy);
                     let base = SafeScreen::new(screen, Insets::default(), scale);
-                    let framing = mission_framing(base, &course, touch, &controls, &text);
+                    let framing =
+                        mission_framing(base, &course, touch, &controls, &text, Hinting::default());
                     let view = framing.view;
                     let grid = course.game().settings().grid_size();
                     let mut camera = Camera::at(view.level as f32, view.center);

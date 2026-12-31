@@ -1,5 +1,7 @@
 use crate::brush::Tool;
 use crate::camera::Camera;
+use crate::hint_bulb::{HintBubble, Hinting, hint_bubble, hint_cap_width};
+use crate::hints::Cap;
 use crate::hints::Device;
 use crate::layout::Rect;
 use crate::menu_plan::MenuMetrics;
@@ -174,6 +176,7 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
             status_width: 0,
             pausable: true,
             starred: false,
+            hint: None,
         };
     }
     PanelContent {
@@ -184,6 +187,7 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
         status_width: 0,
         pausable: true,
         starred: false,
+        hint: None,
     }
 }
 
@@ -198,7 +202,7 @@ pub struct LessonBar {
 pub fn lesson_bar(
     safe: &SafeScreen,
     metrics: &MenuMetrics,
-    panel: &MissionPanel,
+    head: &Rect,
     tools: &LessonTools,
     reserved: usize,
     name_width: i32,
@@ -214,7 +218,7 @@ pub fn lesson_bar(
     );
     let area = Rect { x, y, w, h };
     let (button, gap) = (metrics.button(), metrics.gap());
-    let top = (panel.frame.y + panel.frame.h + scale - 1) / scale + MARGIN;
+    let top = (head.y + head.h + scale - 1) / scale + MARGIN;
     let count = tools.buttons() as i32;
     let reserved = (reserved as i32).max(count);
     let fitting = |room: i32| ((room - 2 * PADDING + gap) / (button + gap)).max(1);
@@ -316,6 +320,7 @@ pub fn lesson_bar(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LessonScreen {
     pub panel: MissionPanel,
+    pub bubble: Option<HintBubble>,
     pub bar: LessonBar,
 }
 
@@ -326,16 +331,27 @@ pub fn lesson_screen(
     tools: &LessonTools,
     free: bool,
     text: &TextMetrics,
+    (hinting, cap): (Hinting, Option<&Cap>),
 ) -> LessonScreen {
-    let panel = mission_panel(safe, lesson_content(lesson, free, text));
+    let hinted = !hinting.text.is_empty();
+    let panel = mission_panel(
+        safe,
+        PanelContent {
+            hint: hinted.then(|| hint_cap_width(cap, text)),
+            ..lesson_content(lesson, free, text)
+        },
+    );
+    let bubble =
+        (hinted && hinting.open).then(|| hint_bubble(&safe.area, &panel.frame, hinting.text, text));
+    let head = bubble.as_ref().map_or(panel.frame, |bubble| bubble.frame);
     let name_width = LESSONS
         .iter()
         .map(|lesson| (text.measure)(tr(lesson.element.props().name_fr)))
         .max()
         .unwrap_or(0);
     let reserved = reserved_buttons(lesson, tools, free);
-    let bar = lesson_bar(safe, metrics, &panel, tools, reserved, name_width);
-    LessonScreen { panel, bar }
+    let bar = lesson_bar(safe, metrics, &head, tools, reserved, name_width);
+    LessonScreen { panel, bubble, bar }
 }
 
 pub fn stage_level(stage: &Rect) -> i32 {
@@ -377,7 +393,15 @@ mod tests {
         tools
             .iter()
             .map(|tools| {
-                let found = lesson_screen(&safe, &metrics, lesson, tools, free, &text);
+                let found = lesson_screen(
+                    &safe,
+                    &metrics,
+                    lesson,
+                    tools,
+                    free,
+                    &text,
+                    (Hinting::default(), None),
+                );
                 (safe, found)
             })
             .collect()
@@ -398,7 +422,7 @@ mod tests {
                 for free in [false, true] {
                     for (safe, found) in screens_of(screen, insets, coarse, lesson.element, free) {
                         let what = format!("{screen:?} {insets:?} {:?} {free}", lesson.element);
-                        let LessonScreen { panel, bar } = found;
+                        let LessonScreen { panel, bar, .. } = found;
                         for part in [panel.frame, bar.frame, bar.stage] {
                             assert!(within(&part, &safe.area), "{what} {part:?}");
                         }
@@ -415,6 +439,45 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn an_open_hint_stays_clear_of_the_stage_and_the_bar() {
+        let font = Font::load();
+        for (screen, insets, coarse) in cases() {
+            let scale = ui_scale(screen, coarse);
+            let measure =
+                |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
+            let text = TextMetrics {
+                scale,
+                line: font.height() as i32 * scale,
+                measure: &measure,
+            };
+            let metrics = MenuMetrics { scale, coarse };
+            let safe = SafeScreen::new(screen, insets, scale);
+            let lesson = Lesson::of(Material::Rock).unwrap();
+            let task = &lesson.tasks[0];
+            let tools = LessonTools::from(task);
+            let hinting = Hinting {
+                text: task.hint,
+                open: true,
+            };
+            let found = lesson_screen(
+                &safe,
+                &metrics,
+                lesson,
+                &tools,
+                false,
+                &text,
+                (hinting, None),
+            );
+            let bubble = found.bubble.expect("bubble").frame;
+            assert!(within(&bubble, &safe.area), "{screen:?} {insets:?}");
+            for part in [found.panel.frame, found.bar.frame, found.bar.stage] {
+                assert!(!bubble.intersects(&part), "{screen:?} {insets:?} {part:?}");
+            }
+            assert!(found.bar.stage.w > 0 && found.bar.stage.h > 0, "{screen:?}");
         }
     }
 

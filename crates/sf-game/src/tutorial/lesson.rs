@@ -78,6 +78,7 @@ impl Effect {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Task {
     pub text: &'static str,
+    pub hint: &'static str,
     pub goal: Effect,
     pub brush: IRect,
     pub palette: &'static [Material],

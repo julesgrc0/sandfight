@@ -213,7 +213,7 @@ fn dpad_action(button: Button) -> Option<Action> {
     }
 }
 
-fn face(button: Button) -> Cap {
+pub(crate) fn face(button: Button) -> Cap {
     match button {
         Button::Cross => Cap::Button(PadControl::Cross),
         Button::Circle => Cap::Button(PadControl::Circle),
