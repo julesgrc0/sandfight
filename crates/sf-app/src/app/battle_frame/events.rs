@@ -399,6 +399,14 @@ pub(in crate::app) fn apply_event(
                 sinks.effects.announce(x, y, tr("Pas la place").to_string());
             }
         }
+        GameEvent::HatchBlocked { unit, .. } => {
+            if let Some(driver) = game.units().get(usize::from(unit)) {
+                let (x, y) = announce_anchor(driver.rect());
+                sinks
+                    .effects
+                    .announce(x, y, tr("Pas la place de sortir").to_string());
+            }
+        }
         GameEvent::AtomicImpact { .. } => sinks.effects.flash(),
         GameEvent::GirderUnfolded { x, y } => {
             for end in girder_ends(game, IVec2 { x, y }).into_iter().flatten() {

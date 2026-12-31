@@ -380,6 +380,7 @@ fn every_menu_table_is_in_the_catalogue() {
             Hatch::Board,
             Hatch::Leave,
             Hatch::Land,
+            Hatch::Waiting,
             Hatch::Quit,
             Hatch::Detonate,
         ]

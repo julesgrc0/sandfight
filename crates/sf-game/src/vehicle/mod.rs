@@ -1,4 +1,6 @@
 pub(crate) mod borer;
+#[cfg(test)]
+mod hatch_tests;
 mod helicopter;
 pub(crate) mod submarine;
 #[cfg(test)]
@@ -13,13 +15,13 @@ use crate::game::{Game, Phase};
 use crate::input::Buttons;
 use crate::tuning::{
     BARREL_LENGTH, BORE_BITES, BORE_CLOCK, BORER_HEIGHT, BORER_WIDTH, BULLET_TICKS, EJECT_VELOCITY,
-    GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT, HELICOPTER_ROUNDS, HELICOPTER_WIDTH,
-    LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED, SUBMARINE_BLAST_DAMAGE,
-    SUBMARINE_BLAST_RADIUS, SUBMARINE_FUSE_TICKS, SUBMARINE_HEIGHT, SUBMARINE_HP,
-    SUBMARINE_MISSILES, SUBMARINE_WATERLINE, SUBMARINE_WIDTH, TANK_AIM_MAX, TANK_AIM_MIN,
-    TANK_FINE_TICKS, TANK_HEIGHT, TANK_TICKS_PER_CELL, TANK_WIDTH, TURRET_ROW, UNIT_HEIGHT,
-    UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS, VEHICLE_DROWN_DAMAGE, VEHICLE_HP,
-    VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES, WRECK_DAMAGE, WRECK_KNOCKBACK,
+    EXIT_RISE, EXIT_SHIFT, GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT, HELICOPTER_ROUNDS,
+    HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED,
+    SUBMARINE_BLAST_DAMAGE, SUBMARINE_BLAST_RADIUS, SUBMARINE_FUSE_TICKS, SUBMARINE_HEIGHT,
+    SUBMARINE_HP, SUBMARINE_MISSILES, SUBMARINE_WATERLINE, SUBMARINE_WIDTH, TANK_AIM_MAX,
+    TANK_AIM_MIN, TANK_FINE_TICKS, TANK_HEIGHT, TANK_TICKS_PER_CELL, TANK_WIDTH, TURRET_ROW,
+    UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS, VEHICLE_DROWN_DAMAGE,
+    VEHICLE_HP, VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES, WRECK_DAMAGE, WRECK_KNOCKBACK,
     WRECK_RADIUS,
 };
 use crate::unit::{Facing, Motion};
@@ -91,6 +93,7 @@ pub struct Vehicle {
     pub clock: u32,
     pub rounds: u8,
     pub under: Vec<u8>,
+    pub leaving: bool,
 }
 
 impl Vehicle {
@@ -209,10 +212,12 @@ fn half_filled(world: &World, rect: IRect, matter: fn(Material) -> bool) -> bool
     world.count_in_rect(rect, matter) * 2 >= (rect.width() * rect.height()) as u32
 }
 
+fn in_liquid_cells(world: &World, rect: IRect) -> u32 {
+    world.count_in_rect(rect, |material| material.kind() == MaterialKind::Liquid)
+}
+
 fn in_liquid(world: &World, rect: IRect) -> bool {
-    half_filled(world, rect, |material| {
-        material.kind() == MaterialKind::Liquid
-    })
+    in_liquid_cells(world, rect) * 2 >= (rect.width() * rect.height()) as u32
 }
 
 impl Vehicle {
@@ -235,6 +240,7 @@ impl Vehicle {
                 0
             },
             under: Vec::new(),
+            leaving: false,
         }
     }
 
@@ -334,7 +340,7 @@ impl Game {
             .iter()
             .position(|vehicle| vehicle.driver == self.active_unit);
         match riding {
-            Some(vehicle) => self.leave_vehicle(unit, vehicle),
+            Some(vehicle) => self.ask_to_leave(vehicle),
             None => self.board_vehicle(unit),
         }
     }
@@ -370,6 +376,7 @@ impl Game {
         rider.at_surface = false;
         self.vehicles[vehicle].driver = Some(id);
         self.vehicles[vehicle].aim_held = 0;
+        self.vehicles[vehicle].leaving = false;
         self.seat_drivers();
         self.boarded = true;
         self.charging = false;
@@ -390,23 +397,36 @@ impl Game {
         true
     }
 
-    fn leave_vehicle(&mut self, unit: usize, vehicle: usize) -> bool {
-        let parked = &self.vehicles[vehicle];
-        if !matches!(self.phase, Phase::Action | Phase::Retreat)
-            || self.left
-            || parked.motion != VehicleMotion::Grounded
-        {
+    fn ask_to_leave(&mut self, vehicle: usize) -> bool {
+        if !matches!(self.phase, Phase::Action | Phase::Retreat) {
             return false;
         }
-        let Some(spot) = self.exit_spot(parked, -1) else {
+        self.vehicles[vehicle].leaving = true;
+        self.try_leaving(vehicle)
+    }
+
+    fn try_leaving(&mut self, vehicle: usize) -> bool {
+        let parked = &self.vehicles[vehicle];
+        if !parked.leaving || parked.motion != VehicleMotion::Grounded {
+            return false;
+        }
+        let Some(unit) = parked.driver.map(usize::from) else {
             return false;
         };
         let id = parked.id;
+        let spot = self.exit_spot(parked, -1);
+        self.vehicles[vehicle].leaving = false;
+        let Some(spot) = spot else {
+            self.events.push(GameEvent::HatchBlocked {
+                vehicle: id,
+                unit: self.units[unit].id,
+            });
+            return false;
+        };
         self.vehicles[vehicle].driver = None;
         let working =
             self.vehicles[vehicle].kind == VehicleKind::Borer && self.phase == Phase::Action;
         self.step_out(unit, spot, FxVec2::ZERO);
-        self.left = true;
         self.events.push(GameEvent::VehicleLeft {
             vehicle: id,
             unit: self.units[unit].id,
@@ -421,9 +441,17 @@ impl Game {
     pub(crate) fn hatch_exit(&self, unit: u8) -> Option<IVec2> {
         let parked = self.vehicle_of(unit)?;
         let open = matches!(self.phase, Phase::Action | Phase::Retreat)
-            && !self.left
             && parked.motion == VehicleMotion::Grounded;
         open.then(|| self.exit_spot(parked, -1)).flatten()
+    }
+
+    pub fn hatch_stuck(&self, unit: u8) -> bool {
+        self.vehicle_of(unit).is_some_and(|parked| {
+            parked.motion == VehicleMotion::Grounded
+                && !parked.leaving
+                && !self.boring_under_way()
+                && self.exit_spot(parked, -1).is_none()
+        })
     }
 
     fn eject_driver(&mut self, vehicle: usize, side: i32) {
@@ -434,6 +462,7 @@ impl Game {
         let spot = self.exit_spot(parked, side).unwrap_or_else(|| seat(parked));
         let id = parked.id;
         self.vehicles[vehicle].driver = None;
+        self.vehicles[vehicle].leaving = false;
         let throw = FxVec2::new(EJECT_VELOCITY.x * side, EJECT_VELOCITY.y);
         self.step_out(unit, spot, throw);
         self.events.push(GameEvent::UnitEjected {
@@ -452,30 +481,61 @@ impl Game {
 
     fn exit_spot(&self, vehicle: &Vehicle, side: i32) -> Option<IVec2> {
         let rect = vehicle.rect();
-        let floor = rect.max_y - UNIT_HEIGHT + 1;
-        let beside = |side: i32| IVec2 {
-            x: if side < 0 {
-                rect.min_x - UNIT_WIDTH - 1
-            } else {
-                rect.max_x + 2
-            },
-            y: floor,
-        };
         let above = IVec2 {
             x: seat(vehicle).x,
             y: rect.min_y - UNIT_HEIGHT,
         };
-        let ashore = (vehicle.kind == VehicleKind::Submarine)
-            .then(|| submarine::shore_spot(&self.world, rect))
-            .flatten();
-        ashore.or_else(|| {
-            [beside(side), beside(-side), above]
+        let above = || Some(above).filter(|&spot| self.climbs_to(vehicle, spot));
+        let beside = |dry: bool| {
+            [side, -side]
                 .into_iter()
-                .find(|spot| {
-                    let room = IRect::from_pos_size(spot.x, spot.y, UNIT_WIDTH, UNIT_HEIGHT);
-                    !self.world.rect_blocked(room)
-                })
-        })
+                .find_map(|side| self.spot_beside(vehicle, side, dry))
+        };
+        if vehicle.kind == VehicleKind::Submarine {
+            return submarine::shore_spot(&self.world, rect)
+                .or_else(above)
+                .or_else(|| beside(true))
+                .or_else(|| beside(false));
+        }
+        beside(false).or_else(above)
+    }
+
+    fn spot_beside(&self, vehicle: &Vehicle, side: i32, dry: bool) -> Option<IVec2> {
+        let rect = vehicle.rect();
+        let near = if side < 0 {
+            rect.min_x - UNIT_WIDTH - 1
+        } else {
+            rect.max_x + 2
+        };
+        let floor = rect.max_y - UNIT_HEIGHT + 1;
+        (0..=EXIT_SHIFT + EXIT_RISE)
+            .flat_map(|reach| {
+                (0..=EXIT_RISE.min(reach))
+                    .filter(move |rise| reach - rise <= EXIT_SHIFT)
+                    .map(move |rise| IVec2 {
+                        x: near + side * (reach - rise),
+                        y: floor - rise,
+                    })
+            })
+            .find(|&spot| {
+                let room = IRect::from_pos_size(spot.x, spot.y, UNIT_WIDTH, UNIT_HEIGHT);
+                (!dry || in_liquid_cells(&self.world, room) == 0) && self.climbs_to(vehicle, spot)
+            })
+    }
+
+    fn climbs_to(&self, vehicle: &Vehicle, spot: IVec2) -> bool {
+        let room = |x: i32, y: i32| IRect::from_pos_size(x, y, UNIT_WIDTH, UNIT_HEIGHT);
+        let hull = vehicle.rect();
+        let from = seat(vehicle);
+        let clear = |room: IRect| {
+            (room.min_y..=room.max_y).all(|y| {
+                (room.min_x..=room.max_x)
+                    .all(|x| hull.contains(x, y) || !self.world.is_blocking(x, y))
+            })
+        };
+        !self.world.rect_blocked(room(spot.x, spot.y))
+            && (from.y.min(spot.y)..=from.y.max(spot.y)).all(|y| clear(room(from.x, y)))
+            && (from.x.min(spot.x)..=from.x.max(spot.x)).all(|x| clear(room(x, spot.y)))
     }
 
     pub(crate) fn float_vehicles(&mut self) {
@@ -486,9 +546,10 @@ impl Game {
         }
     }
 
-    pub(crate) fn release_barrels(&mut self) {
+    pub(crate) fn release_controls(&mut self) {
         for vehicle in &mut self.vehicles {
             vehicle.aim_held = 0;
+            vehicle.leaving &= vehicle.motion == VehicleMotion::Landing;
         }
     }
 
@@ -516,6 +577,7 @@ impl Game {
             if !unit.alive {
                 unit.motion = Motion::Airborne;
                 self.vehicles[index].driver = None;
+                self.vehicles[index].leaving = false;
                 self.end_flight(index);
             }
         }
@@ -613,6 +675,7 @@ impl Game {
             if self.vehicles[index].kind == VehicleKind::Tank {
                 self.run_over(index, steered && moved);
             }
+            self.try_leaving(index);
             self.corrode(index);
         }
         self.seat_drivers();
@@ -710,6 +773,7 @@ impl Game {
         let spot = seat(&self.vehicles[index]);
         let vehicle = &mut self.vehicles[index];
         let id = vehicle.id;
+        vehicle.leaving = false;
         if let Some(unit) = vehicle.driver.take().map(usize::from) {
             self.step_out(unit, spot, FxVec2::ZERO);
             self.events.push(GameEvent::UnitEjected {
@@ -860,6 +924,7 @@ impl Game {
             }
         };
         works
+            && (!vehicle.leaving || vehicle.driver.is_some())
             && (0..=self.world.width() - width).contains(&cell.x)
             && (0..=self.world.height() - height).contains(&cell.y)
             && speed.contains(&vehicle.vel.x)

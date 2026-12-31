@@ -7,5 +7,6 @@ mod resume;
 mod sprite_page;
 mod static_data;
 mod target_marks;
+mod touch_hatch;
 mod translations;
 mod window_guard;

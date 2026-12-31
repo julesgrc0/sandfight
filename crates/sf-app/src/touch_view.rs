@@ -753,7 +753,8 @@ fn draw_face_button(
     let slot = control_slot(control);
     let part = PadPart::Button(control);
     let press = view.press(part, slot);
-    let filled = control == PadControl::Cross;
+    let filled = control == PadControl::Cross
+        || (control == PadControl::Square && view.hatch == Some(Hatch::Waiting));
     let look = skin(view.opacity, filled, press, view.presence(part));
     let shadow = button_shadow(view.scale);
     let offset = sink_offset(press, shadow);

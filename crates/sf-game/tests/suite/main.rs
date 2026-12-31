@@ -58,6 +58,7 @@ mod tutorial_vehicles;
 mod tutorial_verdict;
 mod twin_islands;
 mod unit;
+mod vehicle_exit;
 mod vehicles;
 mod worms_weapons;
 mod zones;

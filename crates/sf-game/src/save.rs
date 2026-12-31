@@ -16,7 +16,7 @@ use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 16;
+const SAVE_VERSION: u8 = 17;
 const HEALTH_CRATE_CODE: u8 = 255;
 const GIRDER_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + GIRDER_UNFOLD_TICKS;
 const STAIRS_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + STAIRS_UNFOLD_TICKS;
@@ -223,7 +223,7 @@ impl Game {
     }
 
     fn write_vehicles(&self, hasher: &mut StateHasher) {
-        if self.vehicles.is_empty() && !self.boarded && !self.left {
+        if self.vehicles.is_empty() && !self.boarded {
             return;
         }
         hasher.write_u32(self.vehicles.len() as u32);
@@ -231,7 +231,6 @@ impl Game {
             write_vehicle(hasher, vehicle);
         }
         hasher.write_u8(u8::from(self.boarded));
-        hasher.write_u8(u8::from(self.left));
     }
 
     fn write_buildings(&self, hasher: &mut StateHasher) {
@@ -651,6 +650,7 @@ fn write_vehicle(hasher: &mut StateHasher, vehicle: &Vehicle) {
     hasher.write_u8(vehicle.aim_held);
     hasher.write_u32(vehicle.clock);
     hasher.write_u8(vehicle.rounds);
+    hasher.write_u8(u8::from(vehicle.leaving));
     hasher.write_u32(vehicle.under.len() as u32);
     for &unit in &vehicle.under {
         hasher.write_u8(unit);

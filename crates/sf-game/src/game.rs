@@ -113,7 +113,6 @@ pub struct Game {
     pub(crate) vehicles: Vec<Vehicle>,
     pub(crate) buildings: Vec<Building>,
     pub(crate) boarded: bool,
-    pub(crate) left: bool,
     pub(crate) time_split: Option<TimeSplit>,
     #[serde(skip)]
     pub(crate) scene: MapScene,
@@ -283,7 +282,6 @@ impl Game {
             vehicles: Vec::new(),
             buildings: Vec::new(),
             boarded: false,
-            left: false,
             time_split: None,
             scene: MapScene::scan(map, map.seed()).with_bridge(mapgen::bridge_parts(
                 &settings,
@@ -1524,8 +1522,7 @@ impl Game {
         self.target = None;
         self.shot_fired = false;
         self.boarded = false;
-        self.left = false;
-        self.release_barrels();
+        self.release_controls();
         self.shots_left = self.selected_weapon.spec().shots;
         self.fuse_seconds = DEFAULT_FUSE_SECONDS;
         self.enter(Phase::TurnIntro, intro.max(TURN_INTRO_TICKS));
@@ -1670,7 +1667,6 @@ impl Game {
         self.vehicles.clear();
         self.buildings.clear();
         self.boarded = false;
-        self.left = false;
         self.time_split = None;
         self.turns_played = 0;
         self.lava_level = 0;

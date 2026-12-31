@@ -271,8 +271,6 @@ fn cross_the_tunnel_and_fire(driver: &mut Driver) {
         driver.launch(target);
     }
     assert_eq!(driver.course.step(), 3);
-    driver.press(Buttons::BACKFLIP);
-    driver.next_turn();
 }
 
 #[test]
@@ -280,6 +278,7 @@ fn the_submarine_is_left_before_it_blows_up() {
     steady(VehicleKind::Submarine, Level::Hard, |driver| {
         cross_the_tunnel_and_fire(driver);
         driver.press(Buttons::BACKFLIP);
+        driver.next_turn();
         assert!(driver.course.game().vehicle_of(PUPIL).is_none());
         let shelter = driver.near(345);
         driver.until(Buttons::RIGHT, |course| {
@@ -442,10 +441,7 @@ fn a_helicopter_landed_in_lava_is_a_defeat() {
     driver.cross_to(304);
     driver.land();
     driver.until(Buttons::empty(), |course| course.outcome().is_some());
-    assert_eq!(
-        driver.course.outcome(),
-        Some(Outcome::Lost(Defeat::Wrecked))
-    );
+    assert_eq!(driver.course.outcome(), Some(Outcome::Lost(Defeat::Dead)));
 }
 
 #[test]

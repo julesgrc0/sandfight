@@ -269,10 +269,7 @@ fn a_helicopter_is_boarded_and_left() {
     assert!(vehicle(&game, id).rect().min_x > 212);
     let events = land(&mut game, id);
     assert!(flight_ended(&events, id));
-    assert_eq!(vehicle(&game, id).driver, Some(0));
-    skip_to_unit(&mut game, 1);
-    skip_to_unit(&mut game, 0);
-    tap(&mut game, Buttons::BACKFLIP);
+    assert_eq!(vehicle(&game, id).driver, None);
     assert!(game.vehicle_of(0).is_none());
 }
 
@@ -1067,6 +1064,11 @@ fn settle(game: &mut Game, id: u8) -> Vec<GameEvent> {
     panic!("the helicopter never settled");
 }
 
+fn time_out(game: &mut Game, id: u8) {
+    rest(game, FLIGHT_TICKS);
+    settle(game, id);
+}
+
 fn land(game: &mut Game, id: u8) -> Vec<GameEvent> {
     let mut events = tap(game, Buttons::BACKFLIP);
     events.extend(settle(game, id));
@@ -1253,7 +1255,7 @@ fn it_floats_on_the_sea() {
 #[test]
 fn a_pilot_aboard_takes_off_with_a_direction() {
     let (mut game, id) = flying(&flat_map(), [200, 420]);
-    land(&mut game, id);
+    time_out(&mut game, id);
     for button in [
         Buttons::LEFT,
         Buttons::RIGHT,
@@ -1273,7 +1275,7 @@ fn a_pilot_aboard_takes_off_with_a_direction() {
             "{button:?}"
         );
         assert_eq!(game.flight_ticks_left(), Some(FLIGHT_TICKS - 2));
-        land(&mut game, id);
+        time_out(&mut game, id);
     }
     skip_to_unit(&mut game, 1);
     skip_to_unit(&mut game, 0);

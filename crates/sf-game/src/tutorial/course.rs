@@ -643,13 +643,12 @@ impl Course {
                 };
                 arrived && self.pupil_in(area)
             }
-            Goal::See(Signal::Landed, Some(area)) => {
-                let parked = self
-                    .game
-                    .vehicle_of(PUPIL)
-                    .is_some_and(|vehicle| vehicle.motion == VehicleMotion::Grounded);
-                parked && self.pupil_in(area)
-            }
+            Goal::See(Signal::Landed, Some(area)) => self.game.vehicles().iter().any(|vehicle| {
+                let at = vehicle.center();
+                vehicle.motion == VehicleMotion::Grounded
+                    && vehicle.driver.is_none_or(|driver| driver == PUPIL)
+                    && area.contains(at.x, at.y)
+            }),
             Goal::See(Signal::Scuttled, Some(area)) => {
                 self.game.vehicles().is_empty() && self.pupil_in(area)
             }

@@ -37,6 +37,7 @@ pub enum Hatch {
     Leave,
     Quit,
     Land,
+    Waiting,
     Detonate,
 }
 
@@ -44,7 +45,7 @@ impl Hatch {
     pub fn label(self) -> &'static str {
         match self {
             Hatch::Board => "Monter",
-            Hatch::Leave => "Descendre",
+            Hatch::Leave | Hatch::Waiting => "Descendre",
             Hatch::Quit => "Quitter",
             Hatch::Land => "Se poser",
             Hatch::Detonate => "Faire exploser",
@@ -68,6 +69,8 @@ pub fn hatch_action(game: &Game) -> Option<Hatch> {
     if let Some(vehicle) = game.vehicle_of(unit) {
         let manoeuvring = matches!(game.phase(), Phase::Action | Phase::Retreat);
         return match vehicle.motion {
+            _ if vehicle.leaving => Some(Hatch::Waiting),
+            VehicleMotion::Falling if manoeuvring => Some(Hatch::Leave),
             VehicleMotion::Flying => Some(flight_hatch(vehicle.kind)),
             VehicleMotion::Grounded if game.boring_under_way() => Some(Hatch::Quit),
             VehicleMotion::Grounded if manoeuvring => Some(Hatch::Leave),
@@ -291,7 +294,9 @@ impl Controls<'_> {
     pub fn hatch(&self, action: Hatch) -> Hint {
         let control = match action {
             Hatch::Detonate => Action::Fire,
-            Hatch::Board | Hatch::Leave | Hatch::Quit | Hatch::Land => Action::Backflip,
+            Hatch::Board | Hatch::Leave | Hatch::Quit | Hatch::Land | Hatch::Waiting => {
+                Action::Backflip
+            }
         };
         let cap = match self.device {
             Device::Keyboard => self.key_cap(control),
