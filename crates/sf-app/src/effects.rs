@@ -311,8 +311,15 @@ pub struct Floater<'a> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Discharge {
     pub from: (f32, f32),
-    pub unit: u8,
+    pub zone: (f32, f32),
+    pub to: DischargeEnd,
     age: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DischargeEnd {
+    Unit(u8),
+    Water((f32, f32)),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -523,10 +530,11 @@ impl Effects {
         &self.barrels
     }
 
-    pub fn discharge(&mut self, from: (f32, f32), unit: u8) {
+    pub fn discharge(&mut self, from: (f32, f32), zone: (f32, f32), to: DischargeEnd) {
         self.discharges.push(Discharge {
             from,
-            unit,
+            zone,
+            to,
             age: 0.0,
         });
     }

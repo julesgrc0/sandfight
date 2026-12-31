@@ -1,6 +1,9 @@
 use super::*;
-use crate::building_fx::{launch_puff, muzzle_point, tesla_ball};
+use crate::building_fx::{
+    launch_puff, muzzle_point, surface_strike, tesla_ball, tesla_zone, water_striker,
+};
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
+use crate::effects::DischargeEnd;
 use crate::interp::Motion;
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use crate::vehicle_view::{resting_target, shown_muzzle};
@@ -290,7 +293,11 @@ pub(in crate::app) fn apply_event(
             let victim = game.units().iter().find(|victim| victim.id == unit);
             if let Some((tower, victim)) = tower.zip(victim) {
                 let center = victim.center();
-                sinks.effects.discharge(tesla_ball(tower), unit);
+                sinks.effects.discharge(
+                    tesla_ball(tower),
+                    tesla_zone(tower),
+                    DischargeEnd::Unit(unit),
+                );
                 sinks
                     .particles
                     .sparks((center.x, center.y), DISCHARGE_SPARKS, graphics.particles);
@@ -343,8 +350,17 @@ pub(in crate::app) fn apply_event(
                 .effects
                 .announce(x, y - INTERCEPT_LABEL_LIFT, tr("Intercepté").to_string());
         }
-        GameEvent::WaterCharged { cells } if graphics.animations => {
-            sinks.effects.charge_water(&cells);
+        GameEvent::WaterCharged { cells } => {
+            let tower = water_striker(moment.events, &cells).and_then(|id| building_of(game, id));
+            if let Some(tower) = tower {
+                let (ball, zone) = (tesla_ball(tower), tesla_zone(tower));
+                if let Some(at) = surface_strike(&cells, ball, zone) {
+                    sinks.effects.discharge(ball, zone, DischargeEnd::Water(at));
+                }
+            }
+            if graphics.animations {
+                sinks.effects.charge_water(&cells);
+            }
         }
         GameEvent::BuildingDestroyed { x, y, .. } => {
             sinks.particles.burst(

@@ -58,6 +58,25 @@ pub(crate) fn arc_points(from: (f32, f32), to: (f32, f32), seed: u32) -> Vec<(f3
         .collect()
 }
 
+pub(crate) fn within_zone(
+    center: (f32, f32),
+    radius: f32,
+    points: &[(f32, f32)],
+) -> Vec<(f32, f32)> {
+    points
+        .iter()
+        .map(|&(x, y)| {
+            let (across, down) = (x - center.0, y - center.1);
+            let distance = across.hypot(down);
+            if distance <= radius {
+                return (x, y);
+            }
+            let share = radius / distance;
+            (center.0 + across * share, center.1 + down * share)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,6 +89,16 @@ mod tests {
         assert!(arc.len() > 3);
         assert!(arc.iter().any(|point| point.1 != 10.0));
         assert!(arc.iter().all(|point| (point.1 - 10.0).abs() <= ARC_SPREAD));
+    }
+
+    #[test]
+    fn points_outside_the_disc_come_back_to_its_edge() {
+        let held = within_zone(
+            (10.0, 10.0),
+            5.0,
+            &[(12.0, 10.0), (30.0, 10.0), (10.0, -10.0)],
+        );
+        assert_eq!(held, [(12.0, 10.0), (15.0, 10.0), (10.0, 5.0)]);
     }
 
     #[test]
