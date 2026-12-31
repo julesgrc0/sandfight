@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 
 const PRESETS: [&str; 4] = ["economie", "equilibre", "qualite", "ultra"];
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | perf check [--update] | sheets | package | site [--release] | shots [<nom>...] [--out <dossier>] [--every <images>] [--from <image>] [--count <n>] [--crop <largeur>x<hauteur>] [--at <x>,<y>] [--scale <n>] [--screen <largeur>x<hauteur>] [--seed <n>] [--no-build] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--preset <economie|equilibre|qualite|ultra>] [--out <fichier>]>>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | perf check [--update] | sheets | package | site [--release] | shots [<nom>...] [niveau:<nom>...] [--niveaux] [--touch] [--out <dossier>] [--every <images>] [--from <image>] [--count <n>] [--crop <largeur>x<hauteur>] [--at <x>,<y>] [--scale <n>] [--screen <largeur>x<hauteur>] [--seed <n>] [--no-build] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--preset <economie|equilibre|qualite|ultra>] [--out <fichier>]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -411,6 +411,16 @@ mod tests {
             }
         );
         assert!(USAGE.contains("shots"));
+        for option in ["niveau:<nom>", "--niveaux", "--touch"] {
+            assert!(USAGE.contains(option), "{option}");
+        }
+        assert_eq!(
+            parse(&args("shots --niveaux --touch")).unwrap(),
+            Command::Shots {
+                options: args("--niveaux --touch"),
+                build: true
+            }
+        );
         assert_eq!(
             parse(&args("web")).unwrap(),
             Command::Web { release: false }
