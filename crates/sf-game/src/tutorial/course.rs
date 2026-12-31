@@ -467,8 +467,24 @@ impl Course {
             && game.rope.is_none()
             && !game.shot_fired;
         if ready && !armed {
-            game.select_weapon(self.mission.weapon(), Buttons::empty());
+            let owed = [Some(self.mission.weapon()), self.mission.also]
+                .into_iter()
+                .flatten()
+                .find(|&weapon| game.ammo(PUPIL, weapon) != 0);
+            if let Some(weapon) = owed {
+                game.select_weapon(weapon, Buttons::empty());
+            }
         }
+    }
+
+    pub fn other_weapon(&self) -> Option<WeaponKind> {
+        let second = self.mission.also.filter(|_| self.mission.swaps_weapons())?;
+        let other = if self.game.selected_weapon() == self.mission.weapon() {
+            second
+        } else {
+            self.mission.weapon()
+        };
+        (self.game.ammo(PUPIL, other) != 0).then_some(other)
     }
 
     pub fn pupil(&self) -> &Unit {
@@ -621,9 +637,24 @@ impl Course {
                 self.game.vehicles().is_empty() && self.pupil_in(area)
             }
             Goal::AtLeast(area, material, cells) => self.count(area, material) >= cells,
+            Goal::See(Signal::BuildingRaised, area) => fresh
+                .iter()
+                .any(|event| self.raised_by_the_pupil(event, area)),
             Goal::See(signal, area) => fresh.iter().any(|event| seen(event, signal, area)),
             Goal::Outlast => !self.under_threat() && !self.game.in_motion(),
         }
+    }
+
+    fn raised_by_the_pupil(&self, event: &GameEvent, area: Option<IRect>) -> bool {
+        let GameEvent::BuildingPlaced { id, x, y } = *event else {
+            return false;
+        };
+        let own = self
+            .game
+            .buildings()
+            .iter()
+            .any(|building| building.id == id && building.owner == PUPIL);
+        own && area.is_none_or(|area| area.contains(x, y))
     }
 
     fn pupil_in(&self, area: IRect) -> bool {
@@ -674,6 +705,7 @@ impl Course {
                 Tip::Move | Tip::Jump => true,
                 Tip::Fire => self.mission.vehicle.is_none(),
                 Tip::Board => self.game.can_board(),
+                Tip::Switch => self.other_weapon().is_some(),
                 Tip::Aim => {
                     self.mission.vehicle.is_none()
                         && matches!(

@@ -118,8 +118,11 @@ pub(super) struct MissionFrame {
     pub beacons: PadParts,
 }
 
-pub(super) fn mission_pad(pad: &mut PadLayout) {
-    mission_layout(pad);
+pub(super) fn mission_pad(pad: &mut PadLayout, source: Option<&MatchSource>) {
+    let swaps = source
+        .and_then(MatchSource::course)
+        .is_some_and(|course| course.mission().swaps_weapons());
+    mission_layout(pad, swaps);
 }
 
 fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {

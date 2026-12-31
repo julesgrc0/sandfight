@@ -929,3 +929,44 @@ fn a_counted_lesson_spends_one_turn_at_a_time() {
         }
     }
 }
+
+#[test]
+fn every_second_weapon_is_announced() {
+    for subject in subjects() {
+        for level in Level::ALL {
+            let course = Course::new(subject, level);
+            let mission = course.mission();
+            let second = WeaponKind::ALL
+                .into_iter()
+                .any(|weapon| weapon != mission.weapon() && course.game().ammo(PUPIL, weapon) != 0);
+            let announced = mission
+                .steps
+                .iter()
+                .any(|step| step.tips.contains(&Tip::Switch));
+            let pill = subject == Subject::Weapon(WeaponKind::TimePill);
+            assert_eq!(announced, second && !pill, "{subject:?} {level:?}");
+        }
+    }
+    let turret = Course::new(Subject::Weapon(WeaponKind::Turret), Level::Hard);
+    assert_eq!(turret.other_weapon(), Some(WeaponKind::Rocket));
+    let rocket = Course::new(Subject::Weapon(WeaponKind::Rocket), Level::Easy);
+    assert_eq!(rocket.other_weapon(), None);
+}
+
+#[test]
+fn the_rifle_comes_after_the_fort() {
+    let mut pupil = Pupil::hard(WeaponKind::Fort);
+    pupil.fire();
+    pupil.next_turn();
+    assert_eq!(pupil.course.game().selected_weapon(), WeaponKind::Rifle);
+}
+
+#[test]
+fn raising_the_fan_is_the_first_step() {
+    let mut pupil = Pupil::at(WeaponKind::Fan, Level::Easy);
+    assert_eq!(pupil.course.step(), 0);
+    pupil.point(256, 129);
+    pupil.reach(1);
+    assert_eq!(pupil.course.game().buildings().len(), 1);
+    assert_eq!(pupil.course.outcome(), None);
+}
