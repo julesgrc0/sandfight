@@ -91,6 +91,7 @@ const fn seconds(three: u16) -> Par {
 const PLAIN: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Rocket),
     title: "",
+    hint: "",
     steps: &[],
     unhurt: false,
     landmark: IRect::EMPTY,

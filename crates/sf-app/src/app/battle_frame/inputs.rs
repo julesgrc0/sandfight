@@ -1,4 +1,5 @@
 use super::*;
+use crate::hint_bulb::keep_press_off_the_field;
 use crate::layout::Rect;
 
 pub(super) struct FrameInputs {
@@ -121,6 +122,7 @@ impl App {
         }
         let mut input = self.read_frame_input();
         self.note_device(run);
+        self.toggle_hint(run, &input.pressed);
         let scene = self.mission_scene(run, screen);
         let (safe, hud) = match &scene {
             Some(scene) => (scene.safe, scene.hud.clone()),
@@ -163,6 +165,10 @@ impl App {
                 input.left_down = false;
             }
         }
+        keep_press_off_the_field(
+            &mut input,
+            scene.as_ref().and_then(|scene| scene.panel.bulb),
+        );
         let below_top_bar = hud.top_bar.y + hud.top_bar.h;
         let over_room = self.shield_room_panel(&mut input, screen, scale, below_top_bar);
         run.controls.set_layout(hud.clone());

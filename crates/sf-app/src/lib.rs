@@ -45,6 +45,7 @@ pub mod graphics;
 pub mod hardware;
 pub mod head_turn;
 pub mod held;
+pub mod hint_bulb;
 pub mod hints;
 pub mod home;
 pub mod hotseat;

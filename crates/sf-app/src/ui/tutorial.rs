@@ -1,6 +1,7 @@
 use super::*;
 use crate::battle_view::{BattleView, category_icon};
 use crate::camera::Camera;
+use crate::hint_bulb::{HINT_TITLE, HintBubble, hint_lines, most_hint_lines};
 use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
 use crate::mission_framing::TextMetrics;
@@ -83,6 +84,14 @@ pub struct PanelView<'a> {
     pub step: usize,
     pub steps: usize,
     pub flash: bool,
+    pub hint_open: bool,
+    pub hint_cap: Option<&'a Cap>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelPress {
+    Pause,
+    Hint,
 }
 
 pub struct MarkView<'a> {
@@ -137,7 +146,7 @@ impl UiResources {
         view: &PanelView,
         battle: &BattleView,
         scale: i32,
-    ) -> bool {
+    ) -> Option<PanelPress> {
         let colors = theme();
         self.draw_card(d, &panel.frame);
         if view.flash {
@@ -179,9 +188,31 @@ impl UiResources {
                 std::cmp::Ordering::Greater => self.frame_of(d, pip, scale, colors.text_dim),
             }
         }
-        panel
+        if let Some((rect, cap)) = panel.bulb_cap.zip(view.hint_cap) {
+            self.draw_cap(d, cap, &rect, scale);
+        }
+        let asked = panel
+            .bulb
+            .is_some_and(|bulb| self.icon_button(d, &bulb, Icon::Lightbulb, view.hint_open, scale));
+        let paused = panel
             .pause
-            .is_some_and(|pause| self.icon_button(d, &pause, Icon::Pause, false, scale))
+            .is_some_and(|pause| self.icon_button(d, &pause, Icon::Pause, false, scale));
+        if paused {
+            Some(PanelPress::Pause)
+        } else {
+            asked.then_some(PanelPress::Hint)
+        }
+    }
+
+    pub fn draw_hint_bubble(&self, d: &mut impl RaylibDraw, bubble: &HintBubble, scale: i32) {
+        let colors = theme();
+        self.draw_card(d, &bubble.frame);
+        self.draw_label(d, tr(HINT_TITLE), &bubble.title, scale, colors.accent);
+        let row = bubble.text.h / bubble.lines.len().max(1) as i32;
+        for (index, line) in bubble.lines.iter().enumerate() {
+            let y = bubble.text.y + index as i32 * row + (row - self.text_size(scale)) / 2;
+            self.draw_text(d, line, (bubble.text.x, y), scale, colors.text);
+        }
     }
 
     fn draw_objective(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
@@ -462,10 +493,17 @@ impl UiResources {
     ) -> EndCard {
         let scale = metrics.scale;
         let starred = content.stars.is_some();
-        let mut card = end_card(area, metrics, 1, starred);
-        if self.text_width(&content.note, scale) > card.note.w {
-            card = end_card(area, metrics, 2, starred);
-        }
+        let mut card = end_card(area, metrics, 1, starred, 0);
+        let note_lines = if self.text_width(&content.note, scale) > card.note.w {
+            2
+        } else {
+            1
+        };
+        let hint_rows = content.hint.map_or(0, |hint| {
+            let measure = |line: &str| self.text_width(line, scale);
+            hint_lines(hint, card.title.w, most_hint_lines(area), &measure).len()
+        });
+        card = end_card(area, metrics, note_lines, starred, hint_rows);
         let margin = 2 * metrics.text_pad() * scale;
         match content.others[..] {
             [first, second] => card.share_others(
@@ -557,6 +595,19 @@ impl UiResources {
             scale,
             colors.text_dim,
         );
+        if let Some((rect, hint)) = card.hint.zip(content.hint) {
+            let rect = lifted(&rect);
+            let lines = {
+                let measure = |line: &str| self.text_width(line, scale);
+                let most = (rect.h / self.text_size(scale)).max(1) as usize;
+                hint_lines(hint, rect.w, most, &measure)
+            };
+            let row = rect.h / lines.len().max(1) as i32;
+            for (index, line) in lines.iter().enumerate() {
+                let y = rect.y + index as i32 * row;
+                self.draw_text(d, line, (rect.x, y), scale, colors.accent);
+            }
+        }
         let others = card.others.iter().zip(content.others.iter().copied());
         let metrics = self.metrics(scale);
         let iconed = |(rect, button): (&ViewRect, EndButton)| {
