@@ -14,6 +14,7 @@ export type LevelOptions = {
 	out: string;
 	screen: Size | undefined;
 	touch: boolean;
+	after: number | undefined;
 };
 
 export async function listedNames(browser: Browser, origin: string, key: string) {
@@ -33,7 +34,7 @@ async function levelPicture(browser: Browser, origin: string, name: string, opti
 		viewport: screen
 	});
 	try {
-		await page.step(SHOWN_AFTER_FRAMES - 1);
+		await page.step((options.after ?? SHOWN_AFTER_FRAMES) - 1);
 		const { png } = await page.picture(name);
 		const { width, height } = decode(png);
 		if (width !== screen.width || height !== screen.height) {

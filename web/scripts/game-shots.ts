@@ -29,7 +29,7 @@ const LEVEL_PREFIX = 'niveau:';
 const SEARCH_FRAMES = 10;
 const SEARCH_LIMIT = 6000;
 const USAGE =
-	'usage : cargo xtask shots [<nom>...] [niveau:<nom>...] [--niveaux] [--touch] [--out <dossier>] [--every <images>] [--from <image>] [--count <n>] [--crop <largeur>x<hauteur>] [--at <x>,<y>] [--scale <n>] [--screen <largeur>x<hauteur>] [--seed <n>] [--no-build]';
+	'usage : cargo xtask shots [<nom>...] [niveau:<nom>...] [--niveaux] [--touch] [--out <dossier>] [--every <images>] [--from <image>] [--count <n>] [--after <images>] [--crop <largeur>x<hauteur>] [--at <x>,<y>] [--scale <n>] [--screen <largeur>x<hauteur>] [--seed <n>] [--no-build]';
 
 type Point = { x: number; y: number };
 type Frame = { number: number; shot: Shot; focus: Point | undefined };
@@ -38,6 +38,7 @@ type Options = {
 	every: number;
 	from: number | undefined;
 	count: number;
+	after: number | undefined;
 	crop: Size | undefined;
 	at: Point | undefined;
 	scale: number;
@@ -73,6 +74,7 @@ function readArguments() {
 			every: { type: 'string' },
 			from: { type: 'string' },
 			count: { type: 'string' },
+			after: { type: 'string' },
 			crop: { type: 'string' },
 			at: { type: 'string' },
 			scale: { type: 'string' },
@@ -92,6 +94,7 @@ function readArguments() {
 		every: whole(values.every, 1) ?? DEFAULT_EVERY,
 		from: whole(values.from, 0),
 		count: whole(values.count, 1) ?? DEFAULT_COUNT,
+		after: whole(values.after, 1),
 		crop: crop && { width: crop[0], height: crop[1] },
 		at: at && { x: at[0], y: at[1] },
 		scale: whole(values.scale, 1) ?? 1,
