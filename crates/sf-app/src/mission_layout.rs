@@ -313,7 +313,6 @@ fn stacked_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
     let pips = pips_width(content.steps);
     let buttons = Buttons::of(content, scale);
     let fixed = PAD + PORTRAIT + PAD + PAD + buttons.pause_width();
-
     let text = (room - fixed).max(1);
     let objective = ICON + LINE_GAP + (content.widest_objective + scale - 1) / scale;
     let written = if objective <= text { LINE } else { 2 * LINE };
@@ -473,7 +472,7 @@ pub fn target_frame(rect: &Rect, labels: &[Rect], gap: i32) -> Rect {
     )
 }
 
-fn union(first: &Rect, second: &Rect) -> Rect {
+pub fn union(first: &Rect, second: &Rect) -> Rect {
     let left = first.x.min(second.x);
     let top = first.y.min(second.y);
     let right = (first.x + first.w).max(second.x + second.w);

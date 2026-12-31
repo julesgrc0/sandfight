@@ -1,6 +1,6 @@
 use super::*;
 use crate::brush::BrushSize;
-use crate::hint_bulb::{Hinting, hint_cap, hint_toggled};
+use crate::hint_bulb::{Hinting, covered_by, hint_cap, hint_toggled};
 use crate::hints::{Cap, Controls, Device, Hint, HintFade};
 use crate::lesson_layout::{
     LessonScreen, LessonTools, SCENE_CENTER, free_objective, hint_place, hint_zone, lesson_hint,
@@ -596,10 +596,7 @@ impl App {
         let screen = screen_size(&self.rl);
         let ending = image.end.is_some();
         let LessonScreen { panel, bubble, bar } = &image.screen;
-        let covered = bubble.as_ref().map_or(panel.frame, |bubble| ViewRect {
-            h: bubble.frame.y + bubble.frame.h - panel.frame.y,
-            ..panel.frame
-        });
+        let covered = covered_by(panel.frame, bubble.as_ref());
         let stage = bar.stage;
         let view = PanelView {
             hint_open: bubble.is_some(),

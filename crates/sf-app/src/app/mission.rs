@@ -1,6 +1,6 @@
 use super::*;
 use crate::follow::{followed_projectile, is_loaded_attacker};
-use crate::hint_bulb::{HintBubble, Hinting, hint_cap, hint_toggled};
+use crate::hint_bulb::{HintBubble, Hinting, covered_by, hint_cap, hint_toggled};
 use crate::hints::{Cap, Controls, Device, Hint, HintFade, touch_parts};
 use crate::hud::HudLayout;
 use crate::input::Key;
@@ -415,13 +415,7 @@ impl App {
             panel: scene.panel.clone(),
             bubble: scene.bubble.clone(),
             hint_cap: scene.hint_cap.clone(),
-            covered: scene
-                .bubble
-                .as_ref()
-                .map_or(scene.panel.frame, |bubble| ViewRect {
-                    h: bubble.frame.y + bubble.frame.h - scene.panel.frame.y,
-                    ..scene.panel.frame
-                }),
+            covered: covered_by(scene.panel.frame, scene.bubble.as_ref()),
             marks: if ending { Vec::new() } else { course.marks() },
             chips: hint_chips(&scene.zone, scale, &sizes),
             hints,

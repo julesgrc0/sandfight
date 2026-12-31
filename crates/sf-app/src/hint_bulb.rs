@@ -5,7 +5,7 @@ use crate::hints::{Cap, Controls, Device, face};
 use crate::input::{FrameInput, Key};
 use crate::layout::Rect;
 use crate::mission_framing::TextMetrics;
-use crate::mission_layout::cap_width;
+use crate::mission_layout::{cap_width, union};
 
 pub const HINT_TITLE: &str = "Indice";
 pub const HINT_KEY: Key = Key::H;
@@ -119,6 +119,10 @@ pub fn hint_lines(
             .map(str::to_string),
     );
     lines
+}
+
+pub fn covered_by(panel: Rect, bubble: Option<&HintBubble>) -> Rect {
+    bubble.map_or(panel, |bubble| union(&panel, &bubble.frame))
 }
 
 pub fn hint_bubble(area: &Rect, panel: &Rect, hint: &str, text: &TextMetrics) -> HintBubble {
@@ -244,6 +248,37 @@ mod tests {
         assert!(lines.iter().all(|line| measure(line) <= 120), "{lines:?}");
         assert!(lines[2].ends_with("..."));
         assert_eq!(hint_lines(&"mot ".repeat(40), 120, 5, &measure).len(), 5);
+    }
+
+    #[test]
+    fn the_covered_zone_takes_in_the_panel_and_a_wider_bubble() {
+        let panel = Rect {
+            x: 270,
+            y: 3,
+            w: 100,
+            h: 30,
+        };
+        assert_eq!(covered_by(panel, None), panel);
+        let bubble = HintBubble {
+            frame: Rect {
+                x: 208,
+                y: 35,
+                w: 224,
+                h: 40,
+            },
+            title: panel,
+            text: panel,
+            lines: Vec::new(),
+        };
+        assert_eq!(
+            covered_by(panel, Some(&bubble)),
+            Rect {
+                x: 208,
+                y: 3,
+                w: 224,
+                h: 72,
+            }
+        );
     }
 
     #[test]
