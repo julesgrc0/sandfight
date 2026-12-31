@@ -43,6 +43,7 @@ pub struct PageScroll {
     glide_left: f32,
     bar_held: bool,
     grab: Option<Grab>,
+    pinned: Option<usize>,
 }
 
 impl PageScroll {
@@ -55,6 +56,15 @@ impl PageScroll {
 
     pub fn offset(&self) -> i32 {
         self.offset.round() as i32
+    }
+
+    pub fn pinned(&self) -> Option<usize> {
+        self.pinned
+    }
+
+    pub fn jump_to_tab(&mut self, frame: &PageFrame, top: i32, tab: usize) {
+        self.jump(frame, top);
+        self.pinned = Some(tab);
     }
 
     pub fn step(&mut self, frame: &PageFrame, input: &ScrollInput, dt: f32) -> bool {
@@ -72,6 +82,7 @@ impl PageScroll {
         let notches = wheel + input.pad_wheel;
         if notches != 0.0 {
             self.halt();
+            self.pinned = None;
             self.move_to(frame, self.offset - notches.signum() * frame.step as f32);
         }
     }
@@ -85,6 +96,7 @@ impl PageScroll {
         let view = frame.view.h as usize;
         if input.pressed && frame.bar_hit.contains(input.pointer) {
             self.halt();
+            self.pinned = None;
             let thumb = frame.thumb(self.offset());
             let y = input.pointer.1;
             if y >= thumb.y as f32 && y < (thumb.y + thumb.h) as f32 {
@@ -121,6 +133,7 @@ impl PageScroll {
             let travelled = (input.pointer.0 - grab.at.0).hypot(input.pointer.1 - grab.at.1);
             grab.moved |= travelled > DRAG_THRESHOLD;
             if grab.moved {
+                self.pinned = None;
                 let before = self.offset;
                 self.move_to(frame, grab.anchor + grab.at.1 - input.pointer.1);
                 let fastest = FASTEST_VIEWS_PER_SECOND * frame.view.h as f32;
@@ -164,6 +177,9 @@ impl PageScroll {
             Dir::Left | Dir::Right => 0,
         };
         self.halt();
+        if step != 0 {
+            self.pinned = None;
+        }
         self.move_to(frame, self.offset + step as f32);
     }
 
@@ -175,6 +191,7 @@ impl PageScroll {
     pub fn reveal(&mut self, frame: &PageFrame, top: i32, height: i32) {
         let lowest = top + height - frame.view.h;
         let offset = self.offset().max(lowest).min(top);
+        self.pinned = None;
         self.jump(frame, offset);
     }
 
@@ -312,6 +329,21 @@ mod tests {
         scroll.step(&page, &held(190.0, 105.0, true), DT);
         scroll.step(&page, &held(300.0, 900.0, false), DT);
         assert_eq!(scroll.offset(), 600);
+    }
+
+    #[test]
+    fn a_pressed_tab_stays_pinned_until_the_page_is_scrolled_by_hand() {
+        let page = frame(700);
+        let mut scroll = PageScroll::default();
+        scroll.jump_to_tab(&page, 5000, 3);
+        assert_eq!(scroll.pinned(), Some(3));
+        scroll.step(&page, &at(10.0, 200.0), DT);
+        assert_eq!(scroll.pinned(), Some(3));
+        scroll.step(&page, &wheel(-1.0), DT);
+        assert_eq!(scroll.pinned(), None);
+        scroll.jump_to_tab(&page, 0, 1);
+        scroll.follow(&page, Dir::Down);
+        assert_eq!(scroll.pinned(), None);
     }
 
     #[test]

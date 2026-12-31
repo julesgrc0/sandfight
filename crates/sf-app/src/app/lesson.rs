@@ -2,7 +2,7 @@ use super::*;
 use crate::brush::BrushSize;
 use crate::hints::{Cap, Controls, Device, Hint, HintFade};
 use crate::lesson_layout::{
-    LessonScreen, LessonTools, SCENE_CENTER, free_objective, hint_place, lesson_hint,
+    LessonScreen, LessonTools, SCENE_CENTER, free_objective, hint_place, hint_zone, lesson_hint,
     lesson_screen, opening_tool, shown_task, shown_tools, stage_level, tool_text,
 };
 use crate::mission_framing::{chip_size, wrapped_size};
@@ -461,12 +461,9 @@ impl App {
         };
         let (shown, alpha) = lesson.fade.update(wanted, fade_dt);
         let hints = shown.to_vec();
-        let zone = ViewRect {
-            x: stage.x + HINT_MARGIN * scale,
-            y: stage.y,
-            w: (stage.w - 2 * HINT_MARGIN * scale).max(1),
-            h: stage.h - HINT_MARGIN * scale,
-        };
+        let drawing = world_rect(&lesson.camera, &stage);
+        let inset = HINT_MARGIN * scale + border(scale);
+        let zone = hint_zone(&stage, &drawing, inset);
         let sizes: Vec<ChipSize> = {
             let measure = |line: &str| self.ui.text_width(line, scale);
             let text = self.ui.text_metrics(scale, &measure);
@@ -534,7 +531,7 @@ impl App {
                     .shifted(stage.x, stage.y)
             })
             .collect();
-        let top = stage.y + HINT_MARGIN * scale;
+        let top = zone.y + inset;
         LessonImage {
             marks,
             screen,

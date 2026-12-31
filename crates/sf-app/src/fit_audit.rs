@@ -10,7 +10,7 @@ use crate::gamepad::PadBindings;
 use crate::general_settings::{GENERAL_OPTIONS, fitted_language_value, value_room};
 use crate::graphics::{PRESETS, options};
 use crate::hints::{Controls, Device, Hatch};
-use crate::hud::{hud_layout, weapon_card_text};
+use crate::hud::{hud_layout, weapon_card_line, weapon_card_text};
 use crate::key_names::KeyNames;
 use crate::language::LanguageChoice;
 use crate::layout::safe_area;
@@ -1108,6 +1108,26 @@ fn every_battle_prompt_fits() {
         }
     });
     audit.assert_clean();
+}
+
+#[test]
+fn the_three_lines_of_the_weapon_card_keep_its_margin() {
+    let audit = Audit::new();
+    for (screen, coarse) in TEST_SCREENS {
+        let scale = ui_scale(screen, coarse);
+        let hud = SafeScreen::new(screen, Insets::default(), scale).hud();
+        let band = hud.weapon_card;
+        let height = audit.font.height() as i32 * scale;
+        let lines = [0, 1, 2].map(|line| weapon_card_line(&band, scale, line, height));
+        assert!(
+            lines[2] + height <= band.y + band.h - PAD * scale,
+            "{screen:?}"
+        );
+        assert!(
+            lines.windows(2).all(|pair| pair[1] - pair[0] >= 8 * scale),
+            "{screen:?}"
+        );
+    }
 }
 
 #[test]

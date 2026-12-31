@@ -298,6 +298,7 @@ pub enum Tone {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Floater<'a> {
+    pub unit: Option<u8>,
     pub x: i32,
     pub y: f32,
     pub text: &'a str,
@@ -589,6 +590,13 @@ impl Effects {
             let fading =
                 ((progress - FLOATER_FADE_START) / (1.0 - FLOATER_FADE_START)).clamp(0.0, 1.0);
             Floater {
+                unit: match announcement.damage {
+                    Some(Damage {
+                        target: Struck::Unit(unit),
+                        ..
+                    }) => Some(unit),
+                    _ => None,
+                },
                 x: announcement.x,
                 y: announcement.y as f32 - FLOATER_RISE_CELLS * ease_out_cubic(progress),
                 text: &announcement.text,

@@ -157,6 +157,12 @@ pub fn weapon_card_icon(band: &Rect, scale: i32) -> Rect {
     }
 }
 
+pub fn weapon_card_line(band: &Rect, scale: i32, line: i32, text_height: i32) -> i32 {
+    let text = weapon_card_text(band, scale);
+    let pitch = ((text.h - text_height) / 2).min(text_height);
+    text.y + line * pitch
+}
+
 pub fn weapon_card_text(band: &Rect, scale: i32) -> Rect {
     let icon = weapon_card_icon(band, scale);
     let pad = PAD * scale;

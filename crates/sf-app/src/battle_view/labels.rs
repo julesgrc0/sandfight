@@ -69,6 +69,23 @@ pub(crate) fn outlined(rect: ViewRect, by: i32) -> ViewRect {
     }
 }
 
+pub(crate) fn stack_labels(labels: &mut [(u8, ViewRect)], active: Option<u8>) {
+    let mut order: Vec<usize> = (0..labels.len()).collect();
+    sf_core::sort_by_rank(&mut order, |&index| {
+        let id = labels[index].0;
+        [i64::from(active != Some(id)), i64::from(id), 0, 0]
+    });
+    let mut placed: Vec<ViewRect> = Vec::with_capacity(labels.len());
+    for index in order {
+        let mut rect = labels[index].1;
+        while placed.iter().any(|other| other.intersects(&rect)) {
+            rect.y -= rect.h + 1;
+        }
+        placed.push(rect);
+        labels[index].1 = rect;
+    }
+}
+
 impl BattleView {
     pub(crate) fn draw_tag(
         &self,
@@ -90,6 +107,37 @@ impl BattleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn label(x: i32) -> ViewRect {
+        ViewRect {
+            x,
+            y: 100,
+            w: 24,
+            h: 13,
+        }
+    }
+
+    #[test]
+    fn eight_labels_at_the_same_spot_never_overlap() {
+        let mut labels: Vec<(u8, ViewRect)> = (0..8).map(|id| (id, label(50))).collect();
+        stack_labels(&mut labels, Some(5));
+        for (index, (_, rect)) in labels.iter().enumerate() {
+            for (_, other) in &labels[index + 1..] {
+                assert!(!rect.intersects(other), "{rect:?} {other:?}");
+            }
+        }
+        assert_eq!(labels[5].1, label(50));
+        assert_eq!(labels[0].1.y, 100 - 14);
+        assert_eq!(labels[1].1.y, 100 - 28);
+        assert_eq!(labels[7].1.y, 100 - 7 * 14);
+    }
+
+    #[test]
+    fn labels_apart_keep_their_place() {
+        let mut labels = [(1, label(0)), (0, label(40))];
+        stack_labels(&mut labels, None);
+        assert_eq!(labels, [(1, label(0)), (0, label(40))]);
+    }
 
     #[test]
     fn outline_surrounds_text_on_four_sides() {
