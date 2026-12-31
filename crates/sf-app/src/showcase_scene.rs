@@ -4,7 +4,7 @@ use sf_game::showcase::{Exhibit, Showcase};
 use sf_game::{Flyover, FlyoverKind, Game, GameEvent, Motion, TickInput};
 
 const DEFAULT_SEED: u64 = 1;
-const SPOT_TICKS: u32 = 45;
+const SPOT_TICKS: u32 = 90;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct SceneRequest {
