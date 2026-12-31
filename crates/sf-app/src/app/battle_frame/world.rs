@@ -83,7 +83,9 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
                 works: &mission.works,
                 targets: &mission.targets,
                 area: inputs.plan.safe.area,
-                taken: vec![mission.covered],
+                taken: std::iter::once(mission.covered)
+                    .chain(mission.chips.iter().map(|chip| chip.frame))
+                    .collect(),
                 scale: inputs.plan.safe.scale,
             }),
             scale: inputs.plan.scale,

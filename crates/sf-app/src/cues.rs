@@ -95,6 +95,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::VehicleEntered { .. } => Some(Sfx::Pickup),
         GameEvent::VehicleLeft { .. } | GameEvent::UnitCrushed { .. } => Some(Sfx::Land),
         GameEvent::UnitEjected { .. } => Some(Sfx::Jump),
+        GameEvent::HatchBlocked { .. } => Some(Sfx::UiBack),
         GameEvent::VehicleDamaged { .. } => Some(Sfx::GrenadeBounce),
         GameEvent::VehicleDestroyed { .. } => Some(Sfx::Wreck),
         GameEvent::SelfDestructArmed { .. } => Some(Sfx::Beep),

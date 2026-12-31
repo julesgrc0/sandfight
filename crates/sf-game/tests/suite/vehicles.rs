@@ -269,10 +269,7 @@ fn a_helicopter_is_boarded_and_left() {
     assert!(vehicle(&game, id).rect().min_x > 212);
     let events = land(&mut game, id);
     assert!(flight_ended(&events, id));
-    assert_eq!(vehicle(&game, id).driver, Some(0));
-    skip_to_unit(&mut game, 1);
-    skip_to_unit(&mut game, 0);
-    tap(&mut game, Buttons::BACKFLIP);
+    assert_eq!(vehicle(&game, id).driver, None);
     assert!(game.vehicle_of(0).is_none());
 }
 
@@ -429,9 +426,9 @@ fn toppled(events: &[GameEvent]) -> bool {
 fn the_tank_rolls_and_climbs_small_steps() {
     let (mut game, id) = driving_on(&map_with(IRect::new(250, 195, 479, 199), Material::Rock));
     drive(&mut game, Buttons::RIGHT, 30);
-    assert_eq!(tank_left(&game, id), 222);
+    assert_eq!(tank_left(&game, id), 216);
     drive(&mut game, Buttons::RIGHT, 90);
-    assert_eq!(tank_left(&game, id), 252);
+    assert_eq!(tank_left(&game, id), 245);
     assert_eq!(vehicle(&game, id).rect().max_y, 194);
     assert_eq!(unit_of(&game, 0).center(), vehicle(&game, id).center());
     drive(&mut game, Buttons::LEFT, 200);
@@ -554,7 +551,7 @@ fn a_crush_opens_a_long_retreat() {
     let mut game = duel(vehicle_settings(), &flat_map(), [200, 245]);
     parked(&mut game, VehicleKind::Tank, 212);
     tap(&mut game, Buttons::BACKFLIP);
-    drive(&mut game, Buttons::RIGHT, 31);
+    drive(&mut game, Buttons::RIGHT, 50);
     assert_eq!(game.phase(), Phase::Retreat);
     assert!(game.phase_ticks_left() > 340);
 }
@@ -596,9 +593,9 @@ fn the_shell_flies_far_and_burns() {
     let mut game = duel(settings, &map, [200, 600]);
     let id = parked(&mut game, VehicleKind::Tank, 212);
     tap(&mut game, Buttons::BACKFLIP);
-    drive(&mut game, Buttons::UP, 33);
+    drive(&mut game, Buttons::UP, 47);
     rest(&mut game, 1);
-    drive(&mut game, Buttons::UP, 5);
+    drive(&mut game, Buttons::UP, 9);
     assert_eq!(vehicle(&game, id).aim_tenths, 200);
     let muzzle = vehicle(&game, id).muzzle();
     let predicted = sf_game::aim_trajectory(&game, unit_of(&game, 0), WeaponKind::Rocket, 1, 600)
@@ -702,14 +699,18 @@ fn a_long_press_swings_the_barrel_fast() {
     drive(&mut game, Buttons::UP, 15);
     assert_eq!(vehicle(&game, id).aim_tenths, 15);
     drive(&mut game, Buttons::UP, 1);
-    assert_eq!(vehicle(&game, id).aim_tenths, 25);
+    assert_eq!(vehicle(&game, id).aim_tenths, 16);
     drive(&mut game, Buttons::UP, 10);
-    assert_eq!(vehicle(&game, id).aim_tenths, 125);
+    assert_eq!(vehicle(&game, id).aim_tenths, 41);
+    drive(&mut game, Buttons::UP, 34);
+    assert_eq!(vehicle(&game, id).aim_tenths, 321);
+    drive(&mut game, Buttons::UP, 1);
+    assert_eq!(vehicle(&game, id).aim_tenths, 331);
     drive(&mut game, Buttons::DOWN, 1);
-    assert_eq!(vehicle(&game, id).aim_tenths, 124);
+    assert_eq!(vehicle(&game, id).aim_tenths, 330);
     rest(&mut game, 1);
     drive(&mut game, Buttons::UP, 1);
-    assert_eq!(vehicle(&game, id).aim_tenths, 125);
+    assert_eq!(vehicle(&game, id).aim_tenths, 331);
 }
 
 #[test]
@@ -962,7 +963,7 @@ fn the_tank_crushes_leaves_instead_of_climbing_them() {
     let (mut game, id) = driving_on(&map_with(IRect::new(250, 180, 270, 199), Material::Leaves));
     let events = drive(&mut game, Buttons::RIGHT, 180);
     assert!(!toppled(&events));
-    assert_eq!(tank_left(&game, id), 272);
+    assert_eq!(tank_left(&game, id), 266);
     assert_eq!(vehicle(&game, id).rect().max_y, 199);
     assert_eq!(game.world().material(260, 190), Material::Empty);
     assert_eq!(game.world().material(260, 180), Material::Leaves);
@@ -1065,6 +1066,11 @@ fn settle(game: &mut Game, id: u8) -> Vec<GameEvent> {
         }
     }
     panic!("the helicopter never settled");
+}
+
+fn time_out(game: &mut Game, id: u8) {
+    rest(game, FLIGHT_TICKS);
+    settle(game, id);
 }
 
 fn land(game: &mut Game, id: u8) -> Vec<GameEvent> {
@@ -1253,7 +1259,7 @@ fn it_floats_on_the_sea() {
 #[test]
 fn a_pilot_aboard_takes_off_with_a_direction() {
     let (mut game, id) = flying(&flat_map(), [200, 420]);
-    land(&mut game, id);
+    time_out(&mut game, id);
     for button in [
         Buttons::LEFT,
         Buttons::RIGHT,
@@ -1273,7 +1279,7 @@ fn a_pilot_aboard_takes_off_with_a_direction() {
             "{button:?}"
         );
         assert_eq!(game.flight_ticks_left(), Some(FLIGHT_TICKS - 2));
-        land(&mut game, id);
+        time_out(&mut game, id);
     }
     skip_to_unit(&mut game, 1);
     skip_to_unit(&mut game, 0);

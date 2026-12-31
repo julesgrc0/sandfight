@@ -20,6 +20,8 @@ pub struct PadNeeds {
     pub has_ammo: bool,
     pub target_set: bool,
     pub sheep_out: bool,
+    pub hatch_stuck: bool,
+    pub hatch_waiting: bool,
     pub moment: PadMoment,
 }
 
@@ -37,6 +39,10 @@ impl PadNeeds {
             has_ammo: unit.is_some_and(|unit| game.ammo(unit.id, weapon) != 0),
             target_set: game.target().is_some(),
             sheep_out: game.detonable_sheep(),
+            hatch_stuck: unit.is_some_and(|unit| game.hatch_stuck(unit.id)),
+            hatch_waiting: unit
+                .and_then(|unit| game.vehicle_of(unit.id))
+                .is_some_and(|vehicle| vehicle.leaving),
             moment,
         }
     }
@@ -123,7 +129,8 @@ fn useful_parts(needs: &PadNeeds) -> PadParts {
         (PadPart::Button(PadControl::Circle), acting && mobile),
         (
             PadPart::Button(PadControl::Square),
-            acting && mobile && !drilling && !roped,
+            (acting && mobile && !drilling && !roped && !needs.hatch_stuck)
+                || (turn && needs.hatch_waiting),
         ),
         (
             PadPart::Button(PadControl::Triangle),
@@ -183,6 +190,8 @@ mod tests {
             has_ammo: true,
             target_set: false,
             sheep_out: false,
+            hatch_stuck: false,
+            hatch_waiting: false,
             moment: PadMoment {
                 local_turn: true,
                 menu_open: false,

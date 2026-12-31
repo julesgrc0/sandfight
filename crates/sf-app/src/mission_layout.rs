@@ -5,7 +5,7 @@ use crate::layout::{Rect, shared_widths};
 use crate::menu_plan::MenuMetrics;
 use crate::safe_layout::SafeScreen;
 use crate::touch::{PadLayout, PadPart};
-use crate::widget_style::card_shadow;
+use crate::widget_style::{border, card_shadow};
 use sf_assets::Icon;
 use sf_core::IRect;
 
@@ -17,11 +17,13 @@ const LINE: i32 = 11;
 const LINE_GAP: i32 = 2;
 const PORTRAIT: i32 = 24;
 const PANEL_WIDTH: i32 = 424;
-const NARROW_BELOW: i32 = 140;
-const ONE_LINE_ROOM: i32 = 300;
-const TWO_LINE_ROOM: i32 = 150;
+const NARROW_BELOW: i32 = 139;
+const ONE_LINE_ROOM: i32 = 299;
+const TWO_LINE_ROOM: i32 = 149;
 const ONE_LINE_TITLE: i32 = 130;
 const PIP_INSET: i32 = 1;
+const PIP_CLEAR: i32 = 3;
+const PORTRAIT_INSET: i32 = 4;
 const SHORT_SCREEN: i32 = 200;
 const UNTITLED_PORTRAIT: i32 = 12;
 const TOUCH_PIXELS: i32 = 44;
@@ -30,7 +32,7 @@ const ICON_GAP: i32 = 3;
 pub const SHORT_STAR: i32 = STAR_SIDE + 2;
 const WIND_PAD: (i32, i32) = (4, 3);
 const PROGRESS: i32 = 34;
-const PIP: i32 = 6;
+const PIP: i32 = 4;
 const PIP_GAP: i32 = 3;
 const CAP: i32 = 17;
 const CAP_GAP: i32 = 2;
@@ -68,6 +70,7 @@ pub struct MissionPanel {
     pub title: Option<Rect>,
     pub status: Option<Rect>,
     pub short: bool,
+    pub compact: bool,
     pub icon: Rect,
     pub objective: Rect,
     pub progress: Option<Rect>,
@@ -246,22 +249,23 @@ fn heading(content: PanelContent, room: i32, scale: i32) -> Heading {
     }
 }
 
-fn pip_column(frame: Rect, x: i32, steps: usize) -> Vec<Rect> {
+fn pip_column(frame: Rect, x: i32, steps: usize, inset: i32) -> Vec<Rect> {
     let count = if steps > 1 { steps as i32 } else { 0 };
-    let room = frame.h - 2 * PIP_INSET;
+    let room = frame.h - 2 * inset;
+    let side = ((room - (count - 1).max(0)) / count.max(1)).min(PIP);
     let gap = if count > 1 {
-        ((room - count * PIP) / (count - 1)).clamp(0, PIP_GAP)
+        ((room - count * side) / (count - 1)).clamp(1, PIP_GAP)
     } else {
         0
     };
-    let tall = count * PIP + (count - 1).max(0) * gap;
+    let tall = count * side + (count - 1).max(0) * gap;
     let top = frame.y + (frame.h - tall) / 2;
     (0..count)
         .map(|index| Rect {
             x,
-            y: top + index * (PIP + gap),
-            w: PIP,
-            h: PIP,
+            y: top + index * (side + gap),
+            w: side,
+            h: side,
         })
         .collect()
 }
@@ -270,7 +274,7 @@ pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
     let scale = safe.scale;
     let buttons = Buttons::of(content, scale);
     let room = panel_room(safe);
-    let text_x = PAD + PORTRAIT + PIP_INSET + PIP + PIP_INSET;
+    let text_x = PORTRAIT_INSET + PORTRAIT + PIP_CLEAR + PIP + PIP_CLEAR;
     let end = room.w - buttons.width() + PAD - ICON_GAP;
     let text = end - text_x;
     let counted = text - PROGRESS;
@@ -312,7 +316,7 @@ pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
     let row = frame.y + frame.h / 2;
     MissionPanel {
         portrait: rect(
-            frame.x + PAD + (PORTRAIT - portrait) / 2,
+            frame.x + PORTRAIT_INSET + (PORTRAIT - portrait) / 2,
             frame.y + (frame.h - portrait) / 2,
             portrait,
             portrait,
@@ -323,15 +327,21 @@ pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
             .then(|| stars_rect(left + told.title + PAD, top).scaled(scale)),
         status: (told.status > 0).then(|| rect(end - told.status, top, told.status, LINE)),
         short: told.short,
+        compact: room.w < PANEL_WIDTH,
         icon: rect(left, second + (below - TEXT_ICON) / 2, TEXT_ICON, TEXT_ICON),
         objective: rect(left + TEXT_ICON + ICON_GAP, second, room_for_words, below),
         progress: content
             .measured
             .then(|| rect(end - PROGRESS, second + (below - LINE) / 2, PROGRESS, LINE)),
-        pips: pip_column(frame, frame.x + PAD + PORTRAIT + PIP_INSET, content.steps)
-            .into_iter()
-            .map(|pip| pip.scaled(scale))
-            .collect(),
+        pips: pip_column(
+            frame,
+            frame.x + PORTRAIT_INSET + PORTRAIT + PIP_CLEAR,
+            content.steps,
+            border(1) + PIP_CLEAR,
+        )
+        .into_iter()
+        .map(|pip| pip.scaled(scale))
+        .collect(),
         pause: Some(buttons.pause_rect(frame, row).scaled(scale)),
         pause_tap: Some(buttons.tap_rect(frame, row).scaled(scale)),
         bulb: buttons.bulb_rect(frame, row).map(|rect| rect.scaled(scale)),
@@ -396,6 +406,7 @@ fn narrow_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
             .then(|| stars_rect(beside_x, middle).scaled(scale)),
         status: (status > 0).then(|| rect(beside_x, second, status.min(room_for_status), LINE)),
         short: short && status > 0,
+        compact: true,
         icon: rect(
             left,
             below + (written - TEXT_ICON) / 2,
@@ -406,7 +417,7 @@ fn narrow_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
         progress: content
             .measured
             .then(|| rect(end - PROGRESS, middle, PROGRESS, LINE)),
-        pips: pip_column(beside_portrait, pips_x, content.steps)
+        pips: pip_column(beside_portrait, pips_x, content.steps, PIP_INSET)
             .into_iter()
             .map(|pip| pip.scaled(scale))
             .collect(),
@@ -415,6 +426,21 @@ fn narrow_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
         bulb: buttons.bulb_rect(frame, row).map(|rect| rect.scaled(scale)),
         bulb_cap: buttons.cap_rect(frame, row).map(|rect| rect.scaled(scale)),
         frame: frame.scaled(scale),
+    }
+}
+
+impl MissionPanel {
+    pub fn status_shown<'a>(
+        &self,
+        long: &'a str,
+        short: &'a str,
+        starred: bool,
+    ) -> (&'a str, bool) {
+        if self.short || self.compact && starred {
+            (short, starred)
+        } else {
+            (long, false)
+        }
     }
 }
 

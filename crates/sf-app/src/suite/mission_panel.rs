@@ -7,7 +7,7 @@ use crate::stage_camera::{chosen_room, core_of};
 use crate::target_arrow::bobbed;
 use crate::touch::{PadControl, PadPart, PadParts};
 use crate::tutorial::subjects;
-use crate::widget_style::card_shadow;
+use crate::widget_style::{border, card_shadow};
 use sf_assets::Font;
 use sf_core::IRect;
 use sf_game::tutorial::{Course, Level};
@@ -320,4 +320,46 @@ fn the_panel_keeps_one_height_per_screen() {
 fn the_counter_is_always_written_the_same_way() {
     assert_eq!(crate::mission_layout::counter_text(0, 2), "0 / 2");
     assert_eq!(crate::mission_layout::counter_text(12, 40), "12 / 40");
+}
+
+#[test]
+fn the_step_squares_keep_three_pixels_around_them() {
+    let mut tight = Vec::new();
+    every_mission(|screen, coarse, course, shot| {
+        let panel = &shot.framing.panel;
+        let title = panel.title.expect("title");
+        let what = (screen, coarse, course.mission().title);
+        let edge = border(shot.scale);
+        let top = panel.frame.y + edge + 3;
+        let bottom = panel.frame.y + panel.frame.h - edge - 3;
+        for pip in &panel.pips {
+            let framed = pip.y >= top && pip.y + pip.h <= bottom;
+            let apart = pip.x >= panel.portrait.x + panel.portrait.w + 3;
+            let titled = title.x >= pip.x + pip.w + 3 || pip.y >= title.y + title.h + 3;
+            if !(framed && apart && titled && pip.w >= 2 * shot.scale) {
+                tight.push((what, *pip, panel.frame, title));
+            }
+        }
+        for pair in panel.pips.windows(2) {
+            assert!(pair[1].y > pair[0].y + pair[0].h, "{what:?}");
+        }
+    });
+    assert!(
+        tight.is_empty(),
+        "{}: {:?}",
+        tight.len(),
+        &tight[..tight.len().min(4)]
+    );
+}
+
+#[test]
+fn a_small_screen_writes_every_star_limit_the_short_way() {
+    every_mission(|screen, coarse, course, shot| {
+        if screen != (640, 480) {
+            return;
+        }
+        let what = (screen, coarse, course.mission().title);
+        let shown = shot.framing.panel.status_shown("long", "court", true);
+        assert_eq!(shown, ("court", true), "{what:?}");
+    });
 }

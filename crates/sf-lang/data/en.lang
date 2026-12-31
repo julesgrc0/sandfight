@@ -673,9 +673,6 @@ Off
 Désactivées
 Off
 
-Descendre
-Get out
-
 description de connexion trop grosse
 connection description too large
 
@@ -1345,9 +1342,6 @@ Missions
 Monde
 World
 
-Monter
-Get in
-
 Monter, descendre
 Climb up, down
 
@@ -1810,9 +1804,6 @@ Swing
 Se déplacer
 Move
 
-Se poser
-Land
-
 Se protéger
 Shield
 
@@ -2103,6 +2094,9 @@ Intercepted
 
 Pas la place
 No room here
+
+Pas la place de sortir
+No room to get out
 
 La sentinelle
 The sentry
@@ -3303,4 +3297,10 @@ At a safe distance
 
 {0} tirs
 {0} shots
+
+Entrer
+Enter
+
+Sortir
+Exit
 

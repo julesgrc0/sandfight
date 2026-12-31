@@ -673,9 +673,6 @@ No
 Désactivées
 No
 
-Descendre
-Bajar
-
 description de connexion trop grosse
 descripción de conexión demasiado grande
 
@@ -1345,9 +1342,6 @@ Misiones
 Monde
 Mundo
 
-Monter
-Subir
-
 Monter, descendre
 Subir, bajar
 
@@ -1810,9 +1804,6 @@ Balancearse
 Se déplacer
 Moverse
 
-Se poser
-Aterrizar
-
 Se protéger
 Protegerse
 
@@ -2103,6 +2094,9 @@ Interceptado
 
 Pas la place
 No hay sitio
+
+Pas la place de sortir
+No hay sitio para salir
 
 La sentinelle
 El centinela
@@ -3303,4 +3297,10 @@ A buena distancia
 
 {0} tirs
 {0} disparos
+
+Entrer
+Subir
+
+Sortir
+Salir
 

@@ -55,7 +55,7 @@ fn a_borer_tunnels_level_through_a_hill() {
         assert_eq!(borer(&game, id).rect().min_y, start.min_y);
     }
     let end = borer(&game, id).rect();
-    assert_eq!(end.min_x - start.min_x, 60);
+    assert_eq!(end.min_x - start.min_x, 55);
     let tunnel = IRect::new(HILL.min_x, end.min_y, end.max_x, end.max_y);
     assert_eq!(count(&game, tunnel, Material::Rock), 0);
     let floor = IRect::new(HILL.min_x, 200, end.max_x, 200);
@@ -65,7 +65,7 @@ fn a_borer_tunnels_level_through_a_hill() {
 #[test]
 fn drilling_reports_the_head() {
     let (mut game, _) = working(&hill_map());
-    let events = drive(&mut game, BORE, 40);
+    let events = drive(&mut game, BORE, 60);
     assert!(events.iter().any(|event| matches!(
         event,
         GameEvent::Drilled {
@@ -82,7 +82,7 @@ fn a_borer_dives_and_climbs_back_out() {
     let (mut game, id) = working(&flat_map());
     let start = borer(&game, id).rect();
     drive(&mut game, BORE | Buttons::DOWN, 100);
-    assert_eq!(borer(&game, id).rect().min_y, start.min_y + 25);
+    assert_eq!(borer(&game, id).rect().min_y, start.min_y + 20);
     assert_eq!(borer(&game, id).aim_tenths, -450);
     drive(&mut game, BORE | Buttons::UP, 200);
     assert!(borer(&game, id).rect().max_y <= start.max_y);

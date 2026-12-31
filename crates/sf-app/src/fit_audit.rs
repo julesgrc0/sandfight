@@ -48,8 +48,8 @@ use crate::setup_layout::{
 };
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
 use crate::time_view::{BUTTON_LABELS, PROMPT, WAITING, choice_buttons, prompt_rect};
-use crate::touch::PadControl;
-use crate::touch_view::{hatch_fit, legend_room};
+use crate::touch::{FACE_CONTROLS, PadControl};
+use crate::touch_view::face_plan;
 use crate::tutorial::{
     VEHICLES, end_content, lesson_end_content, lessons, level_total, limit_text, mission_status,
     short_limit_text, short_status,
@@ -1420,13 +1420,64 @@ fn every_blast_prompt_fits() {
                     audit.fail(format!("{what} {device:?}: {} ({})", hint.label, frame.w));
                 }
             }
+        }
+    });
+    audit.assert_clean();
+}
 
-            let legend = hatch_fit(PadControl::Cross, Some(Hatch::Detonate)).expect("legend");
-            let room = legend_room(safe.pad().face.radius);
-            let width = audit.width(legend) / scale;
-            if width as f32 > room {
-                audit.fail(format!("{what}: {legend} ({room}, {width})"));
+#[test]
+fn every_face_button_keeps_its_symbol_in_place() {
+    let mut audit = Audit::new();
+    let line = audit.font.height() as i32;
+    let states = [
+        None,
+        Some(Hatch::Board),
+        Some(Hatch::Leave),
+        Some(Hatch::Quit),
+        Some(Hatch::Land),
+        Some(Hatch::Waiting),
+        Some(Hatch::Detonate),
+    ];
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            let scale = ui_scale(screen, coarse);
+            audit.scale = 1;
+            let safe = SafeScreen::new(screen, Insets::default(), scale);
+            let radius = safe.pad().face.radius;
+            let mut places = Vec::new();
+            for control in FACE_CONTROLS {
+                for hatch in states {
+                    let plan = face_plan(radius, scale, control, hatch, line, |text, size| {
+                        audit.width(text) * size
+                    });
+                    places.push((plan.symbol_drop, plan.baseline));
+                    let what = format!("{screen:?} {} {control:?} {hatch:?}", current().code());
+                    let Some(legend) = plan.legend else {
+                        let worded = match control {
+                            PadControl::Cross => hatch == Some(Hatch::Detonate),
+                            PadControl::Square => {
+                                hatch.is_some_and(|hatch| hatch != Hatch::Detonate)
+                            }
+                            _ => false,
+                        };
+                        if worded {
+                            audit.failures.push(format!("{what}: no word"));
+                        }
+                        continue;
+                    };
+                    let across = legend.width as f32 / 2.0;
+                    let down = plan.baseline as f32;
+                    if across.hypot(down) > plan.radius {
+                        audit
+                            .failures
+                            .push(format!("{what}: {} leaves the disc", legend.text));
+                    }
+                }
             }
+            assert!(
+                places.windows(2).all(|pair| pair[0] == pair[1]),
+                "{screen:?} {places:?}"
+            );
         }
     });
     audit.assert_clean();

@@ -366,7 +366,7 @@ fn only_one_missile_flies_at_a_time_and_there_are_three() {
     follow(&mut game);
     launch_at(&mut game, RADAR);
     follow(&mut game);
-    game.step(&held(Buttons::BACKFLIP));
+    game.enter_resolve();
     for _ in 0..2000 {
         if game.phase == Phase::Action && game.active_unit == Some(0) {
             break;

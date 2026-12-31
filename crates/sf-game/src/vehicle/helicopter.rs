@@ -6,13 +6,14 @@ use crate::path::offset;
 use crate::projectile::{Load, Projectile};
 use crate::tuning::{
     BULLET_DAMAGE, BULLET_KNOCKBACK, BULLET_RADIUS, BULLET_SPEED, BULLET_TICKS, FLIGHT_TICKS,
-    HELICOPTER_ACCELERATION, HELICOPTER_LANDING_SPEED, HELICOPTER_MAX_X, HELICOPTER_MAX_Y,
-    HELICOPTER_ROUNDS, LANDING_DAMAGE, SUBMARINE_RISE_TICKS,
+    HELICOPTER_FLARE_ROWS, HELICOPTER_FLARE_SPEED, HELICOPTER_LANDING_SPEED, HELICOPTER_LEAST,
+    HELICOPTER_MAX_X, HELICOPTER_MAX_Y, HELICOPTER_RATE, HELICOPTER_ROUNDS, LANDING_DAMAGE,
+    SUBMARINE_RISE_TICKS,
 };
 use crate::unit::Facing;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, obstructed, supported};
 use crate::weapon::WeaponKind;
-use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_core::{Fx, FxVec2, IRect, IVec2, ease_toward};
 use sf_sim::{Material, SPECK_SIZE, World};
 
 const BULLET_DRIFT_SHARE: i32 = 4;
@@ -24,14 +25,6 @@ const TAKE_OFF_BUTTONS: [Buttons; 5] = [
     Buttons::DOWN,
     Buttons::FIRE,
 ];
-
-pub(super) fn approach(speed: Fx, goal: Fx, acceleration: Fx) -> Fx {
-    if speed < goal {
-        (speed + acceleration).min(goal)
-    } else {
-        (speed - acceleration).max(goal)
-    }
-}
 
 fn glide_across(helicopter: &mut Vehicle, world: &World) {
     let goal = helicopter.pos.x + helicopter.vel.x;
@@ -82,6 +75,14 @@ fn crush_foliage(world: &mut World, rect: IRect) {
     if crushed {
         world.loosen_specks(rect.expand(SPECK_SIZE as i32 + 1));
     }
+}
+
+fn flare_speed(world: &World, rect: IRect) -> Fx {
+    let gap = (0..HELICOPTER_FLARE_ROWS)
+        .find(|&rows| supported(world, offset(rect, 0, rows), VehicleKind::Helicopter))
+        .unwrap_or(HELICOPTER_FLARE_ROWS);
+    let slowed = HELICOPTER_LANDING_SPEED - HELICOPTER_FLARE_SPEED;
+    HELICOPTER_FLARE_SPEED + slowed * gap / HELICOPTER_FLARE_ROWS
 }
 
 fn below(rect: IRect) -> IRect {
@@ -160,7 +161,8 @@ impl Game {
                     return vehicle.rect().min_y.max(0) as u32 * SUBMARINE_RISE_TICKS as u32;
                 }
                 let drop = self.world.height() - vehicle.rect().max_y;
-                (Fx::from_int(drop) / HELICOPTER_LANDING_SPEED)
+                let flare = Fx::from_int(HELICOPTER_FLARE_ROWS) / HELICOPTER_FLARE_SPEED;
+                (Fx::from_int(drop) / HELICOPTER_LANDING_SPEED + flare)
                     .round()
                     .max(0) as u32
             })
@@ -185,8 +187,8 @@ impl Game {
         let helicopter = &mut self.vehicles[index];
         let goal_x = HELICOPTER_MAX_X * across;
         let goal_y = HELICOPTER_MAX_Y * along;
-        helicopter.vel.x = approach(helicopter.vel.x, goal_x, HELICOPTER_ACCELERATION);
-        helicopter.vel.y = approach(helicopter.vel.y, goal_y, HELICOPTER_ACCELERATION);
+        helicopter.vel.x = ease_toward(helicopter.vel.x, goal_x, HELICOPTER_LEAST, HELICOPTER_RATE);
+        helicopter.vel.y = ease_toward(helicopter.vel.y, goal_y, HELICOPTER_LEAST, HELICOPTER_RATE);
         if across != 0 {
             helicopter.facing = if across < 0 {
                 Facing::Left
@@ -281,7 +283,8 @@ impl Game {
             return;
         }
         let start = self.vehicles[index].pos.y;
-        let goal = (start + HELICOPTER_LANDING_SPEED).floor();
+        let speed = flare_speed(&self.world, self.vehicles[index].rect());
+        let goal = (start + speed).floor();
         while self.vehicles[index].pos.y.floor() < goal && !self.touches_down(index) {
             self.vehicles[index].pos.y += Fx::from_int(1);
         }
@@ -292,8 +295,8 @@ impl Game {
             helicopter.vel = FxVec2::ZERO;
             helicopter.motion = VehicleMotion::Grounded;
         } else {
-            helicopter.pos.y = start + HELICOPTER_LANDING_SPEED;
-            helicopter.vel = FxVec2::new(Fx::ZERO, HELICOPTER_LANDING_SPEED);
+            helicopter.pos.y = start + speed;
+            helicopter.vel = FxVec2::new(Fx::ZERO, speed);
         }
         self.hurt_beneath(index);
     }
