@@ -14,9 +14,15 @@ const ICON: i32 = 16;
 const LINE: i32 = 11;
 const LINE_GAP: i32 = 2;
 const PORTRAIT: i32 = 24;
-const COMPACT_PORTRAIT: i32 = 12;
-const COMPACT_BELOW: i32 = 240;
-const WIND_PAD: i32 = 3;
+const PANEL_WIDTH: i32 = 424;
+const NARROW_BELOW: i32 = 180;
+const UNTITLED_PORTRAIT: i32 = 12;
+const TOUCH_PIXELS: i32 = 44;
+const TEXT_ICON: i32 = 11;
+const ICON_GAP: i32 = 3;
+const PIPS: i32 = 33;
+pub const SHORT_STAR: i32 = STAR_SIDE + 2;
+const WIND_PAD: (i32, i32) = (4, 3);
 const PROGRESS: i32 = 34;
 const PIP: i32 = 6;
 const PIP_GAP: i32 = 3;
@@ -42,8 +48,10 @@ pub struct PanelContent {
     pub steps: usize,
     pub measured: bool,
     pub status_width: i32,
-    pub pausable: bool,
+    pub short_width: i32,
+    pub tap: bool,
     pub starred: bool,
+    pub untitled: bool,
     pub hint: Option<i32>,
 }
 
@@ -53,6 +61,7 @@ pub struct MissionPanel {
     pub portrait: Rect,
     pub title: Option<Rect>,
     pub status: Option<Rect>,
+    pub short: bool,
     pub icon: Rect,
     pub objective: Rect,
     pub progress: Option<Rect>,
@@ -63,113 +72,74 @@ pub struct MissionPanel {
     pub bulb_cap: Option<Rect>,
 }
 
-struct Column {
-    pause: Option<Rect>,
-    bulb: Option<Rect>,
-    cap: Option<Rect>,
-}
-
 struct Buttons {
     cap: i32,
-    pause: bool,
+    pause: i32,
+    tap: bool,
     bulb: bool,
 }
 
 impl Buttons {
     fn of(content: PanelContent, scale: i32) -> Buttons {
+        let pause = if content.tap {
+            units(TOUCH_PIXELS, scale).max(ICON)
+        } else {
+            ICON
+        };
         Buttons {
-            cap: content.hint.map_or(0, |cap| (cap + scale - 1) / scale),
-            pause: content.pausable,
+            cap: content.hint.map_or(0, |cap| units(cap, scale)),
+            pause,
+            tap: content.tap,
             bulb: content.hint.is_some(),
         }
     }
 
-    fn pause_width(&self) -> i32 {
-        if self.pause { ICON + PAD } else { 0 }
-    }
-
-    fn bulb_width(&self) -> i32 {
-        let cap = if self.cap > 0 { self.cap + CAP_GAP } else { 0 };
-        if self.bulb { ICON + PAD + cap } else { 0 }
-    }
-
     fn width(&self) -> i32 {
-        self.pause_width() + self.bulb_width()
+        let cap = if self.cap > 0 { self.cap + CAP_GAP } else { 0 };
+        let bulb = if self.bulb { cap + ICON + PAD } else { 0 };
+        let edge = if self.tap { 0 } else { PAD };
+        PAD + bulb + self.pause + edge
     }
 
-    fn column_height(&self) -> i32 {
-        let cap = if self.cap > 0 { CAP + CAP_GAP } else { 0 };
-        ICON + CAP_GAP + cap + ICON
-    }
-
-    fn column(&self, frame: Rect, columned: bool, top: i32) -> Column {
-        if !columned {
-            let lifted = |rect: Rect| Rect { y: top, ..rect };
-            return Column {
-                pause: self.pause_rect(frame),
-                bulb: self.bulb_rect(frame).map(lifted),
-                cap: self.cap_rect(frame).map(lifted),
+    fn pause_rect(&self, frame: Rect, row: i32) -> Rect {
+        if self.tap {
+            return Rect {
+                x: frame.x + frame.w - self.pause,
+                w: self.pause,
+                ..frame
             };
         }
-        let x = frame.x + frame.w - PAD - ICON;
-        let y = frame.y + (frame.h - self.column_height()) / 2;
-        let cap = (self.cap > 0).then(|| Rect {
-            x: x + (ICON - self.cap) / 2,
-            y: y + ICON + CAP_GAP,
-            w: self.cap,
-            h: CAP,
-        });
-        let under = cap.map_or(y + ICON, |cap| cap.y + cap.h);
-        Column {
-            bulb: Some(Rect {
-                x,
-                y,
-                w: ICON,
-                h: ICON,
-            }),
-            cap,
-            pause: Some(Rect {
-                x,
-                y: under + CAP_GAP,
-                w: ICON,
-                h: ICON,
-            }),
+        Rect {
+            x: frame.x + frame.w - PAD - ICON,
+            y: row - ICON / 2,
+            w: ICON,
+            h: ICON,
         }
     }
 
-    fn pause_rect(&self, frame: Rect) -> Option<Rect> {
-        self.pause
-            .then(|| beside_edge(frame, frame.x + frame.w - PAD - ICON, ICON, ICON))
+    fn bulb_rect(&self, frame: Rect, row: i32) -> Option<Rect> {
+        let pause = self.pause_rect(frame, row);
+        self.bulb.then_some(Rect {
+            x: pause.x - PAD - ICON,
+            y: row - ICON / 2,
+            w: ICON,
+            h: ICON,
+        })
     }
 
-    fn bulb_x(&self, frame: Rect) -> i32 {
-        frame.x + frame.w - PAD - self.pause_width() - ICON
-    }
-
-    fn bulb_rect(&self, frame: Rect) -> Option<Rect> {
-        self.bulb
-            .then(|| beside_edge(frame, self.bulb_x(frame), ICON, ICON))
-    }
-
-    fn cap_rect(&self, frame: Rect) -> Option<Rect> {
-        (self.cap > 0).then(|| {
-            beside_edge(
-                frame,
-                self.bulb_x(frame) - CAP_GAP - self.cap,
-                self.cap,
-                CAP,
-            )
+    fn cap_rect(&self, frame: Rect, row: i32) -> Option<Rect> {
+        let bulb = self.bulb_rect(frame, row).filter(|_| self.cap > 0)?;
+        Some(Rect {
+            x: bulb.x - CAP_GAP - self.cap,
+            y: row - CAP / 2,
+            w: self.cap,
+            h: CAP,
         })
     }
 }
 
-fn beside_edge(frame: Rect, x: i32, w: i32, h: i32) -> Rect {
-    Rect {
-        x,
-        y: frame.y + (frame.h - h) / 2,
-        w,
-        h,
-    }
+fn units(pixels: i32, scale: i32) -> i32 {
+    (pixels + scale - 1) / scale
 }
 
 fn pips_width(steps: usize) -> i32 {
@@ -189,151 +159,162 @@ pub struct WindBox {
 pub fn wind_box(safe: &SafeScreen, panel: &Rect, label: (i32, i32)) -> WindBox {
     let scale = safe.scale;
     let gap = MARGIN * scale;
-    let pad = WIND_PAD * scale;
+    let (side, top) = (WIND_PAD.0 * scale, WIND_PAD.1 * scale);
     let (width, height) = wind_size(scale);
-    let taken = label.0 + pad;
-    let (w, h) = (taken + width + 2 * pad, height + 2 * pad);
-    let beside = panel.x + panel.w + gap;
-    let lacks_height = safe.area.h / scale < COMPACT_BELOW;
-    let (x, y) = if lacks_height && beside + w <= safe.area.x + safe.area.w {
-        (beside, panel.y + ((panel.h - h) / 2).max(0))
-    } else {
-        (panel.x + (panel.w - w) / 2, panel.y + panel.h + gap)
-    };
+    let taken = label.0 + side;
+    let (w, h) = (taken + width + 2 * side, height + 2 * top);
+    let (x, y) = (panel.x + (panel.w - w) / 2, panel.y + panel.h + gap);
     WindBox {
         frame: Rect { x, y, w, h },
         label: Rect {
-            x: x + pad,
+            x: x + side,
             y: y + (h - label.1) / 2,
             w: label.0,
             h: label.1,
         },
         gauge: Rect {
-            x: x + pad + taken,
-            y: y + pad,
+            x: x + side + taken,
+            y: y + top,
             w: width,
             h: height,
         },
     }
 }
 
-pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
+fn panel_room(safe: &SafeScreen) -> Rect {
     let scale = safe.scale;
     let room = safe.area.w / scale - 2 * MARGIN;
-    let compact = safe.area.h / scale < COMPACT_BELOW;
-    let portrait = if compact { COMPACT_PORTRAIT } else { PORTRAIT };
-    let pips = pips_width(content.steps);
-    let after = |width: i32| if width > 0 { width + PAD } else { 0 };
-    let tail = if content.measured { PROGRESS } else { 0 };
-    let right = if compact {
-        after(tail) + after(pips)
-    } else {
-        after(tail.max(pips))
-    };
-    let buttons = Buttons::of(content, scale);
-    let fixed = PAD + portrait + PAD + PAD + right + buttons.width();
-    let units = |pixels: i32| (pixels + scale - 1) / scale;
-    let status = units(content.status_width);
-    let starred = after(if content.starred { STARS_WIDTH } else { 0 });
-    let title = starred
-        + match compact {
-            true => status,
-            false if status > 0 => units(content.title_width) + PAD + status,
-            false => units(content.title_width),
-        };
-    let wanted = title.max(ICON + LINE_GAP + units(content.widest_objective));
-    if !compact && wanted > room - fixed {
-        return stacked_panel(safe, content);
-    }
-    let text = wanted.min(room - fixed).max(1);
-    let lines = if ICON + LINE_GAP + units(content.widest_objective) <= text {
-        1
-    } else {
-        2
-    };
-    let written = lines * LINE;
-    let heading = if compact && status == 0 {
-        0
-    } else {
-        LINE + LINE_GAP
-    };
-    let inner = (heading + written).max(portrait).max(ICON);
-    let width = fixed + text;
-    let frame = Rect {
-        x: safe.area.x / scale + (safe.area.w / scale - width) / 2,
+    let w = room.min(PANEL_WIDTH);
+    Rect {
+        x: safe.area.x / scale + (safe.area.w / scale - w) / 2,
         y: safe.area.y / scale + MARGIN,
-        w: width,
-        h: inner + 2 * CHIP_PAD + LINE_GAP,
-    };
-    let top = frame.y + (frame.h - heading - written) / 2;
-    let text_x = frame.x + PAD + portrait + PAD;
-    let right_x = text_x + text + PAD;
-    let middle = |x: i32, w: i32, h: i32| Rect {
-        x,
-        y: frame.y + (frame.h - h) / 2,
         w,
-        h,
-    };
-    let row = |x: i32, y: i32, w: i32| Rect { x, y, w, h: LINE };
-    let below = top + heading;
-    let pips_row = if compact {
-        frame.y + (frame.h - PIP) / 2
+        h: 0,
+    }
+}
+
+struct Heading {
+    title: i32,
+    status: i32,
+    short: bool,
+    starred: bool,
+}
+
+fn heading(content: PanelContent, room: i32, scale: i32) -> Heading {
+    let title = units(content.title_width, scale);
+    let long = units(content.status_width, scale);
+    let short = units(content.short_width, scale);
+    let stars = if content.starred {
+        STARS_WIDTH + PAD
     } else {
-        top + (LINE - PIP) / 2
+        0
     };
-    let pips_x = right_x + if compact { after(tail) } else { 0 };
-    let beside = if status > 0 { status + PAD } else { 0 };
-    let status_left = if compact { 0 } else { text - status };
-    let status_room = if compact && content.starred {
-        status.min(text - starred)
+    let beside = |status: i32| if status > 0 { status + PAD } else { 0 };
+    let fits = |stars: i32, status: i32| title + stars + beside(status) <= room;
+    let (status, short, starred) = if fits(stars, long) {
+        (long, false, content.starred)
+    } else if fits(stars, short) {
+        (short, short > 0, content.starred)
+    } else if fits(0, short) {
+        (short, short > 0, false)
     } else {
-        text - status_left
+        (0, false, false)
     };
-    let title_room = text - beside - starred;
-    let titled = if content.starred {
-        units(content.title_width).min(title_room)
+    Heading {
+        title: title.min(room),
+        status,
+        short,
+        starred,
+    }
+}
+
+pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
+    let scale = safe.scale;
+    let buttons = Buttons::of(content, scale);
+    let room = panel_room(safe);
+    let pips = pips_width(content.steps);
+    let column = if content.measured || pips > 0 {
+        PROGRESS
     } else {
-        title_room
+        0
     };
-    let after_text = if compact { status_room } else { titled };
+    let column = column.max(PROGRESS).max(PIPS);
+    let text_x = PAD + PORTRAIT + PAD;
+    let column_x = room.w - buttons.width() - column;
+    let text = column_x - PAD - text_x;
+    if text < NARROW_BELOW {
+        return narrow_panel(safe, content);
+    }
+    let objective = units(content.widest_objective, scale);
+    let room_for_words = text - TEXT_ICON - ICON_GAP;
+    let lines = if objective <= room_for_words { 1 } else { 2 };
+    let written = lines * LINE;
+    let counted = if content.measured && pips > 0 {
+        LINE + LINE_GAP + PIP
+    } else {
+        0
+    };
+    let below = written.max(counted);
+    let (head, portrait) = if content.untitled {
+        (0, UNTITLED_PORTRAIT)
+    } else {
+        (LINE + LINE_GAP, PORTRAIT)
+    };
+    let inner = (head + below).max(portrait);
+    let frame = Rect {
+        h: inner + 2 * CHIP_PAD + LINE_GAP,
+        ..room
+    };
+    let top = frame.y + (frame.h - head - below) / 2;
+    let second = top + head;
+    let left = frame.x + text_x;
+    let column_x = frame.x + column_x;
+    let end = column_x + column;
+    let told = heading(content, end - left, scale);
+    let rect = |x: i32, y: i32, w: i32, h: i32| Rect { x, y, w, h }.scaled(scale);
+    let measured_y = second + (below - if counted > 0 { counted } else { LINE }) / 2;
+    let pips_y = if content.measured {
+        measured_y + LINE + LINE_GAP
+    } else {
+        second + (below - PIP) / 2
+    };
+    let row = frame.y + frame.h / 2;
     MissionPanel {
-        stars: content
+        portrait: rect(
+            frame.x + PAD + (PORTRAIT - portrait) / 2,
+            frame.y + (frame.h - portrait) / 2,
+            portrait,
+            portrait,
+        ),
+        title: (!content.untitled).then(|| rect(left, top, told.title, LINE)),
+        stars: told
             .starred
-            .then(|| stars_rect(text_x + after_text + PAD, top).scaled(scale)),
-        portrait: middle(frame.x + PAD, portrait, portrait).scaled(scale),
-        title: (!compact).then(|| row(text_x, top, titled).scaled(scale)),
-        status: (status > 0).then(|| row(text_x + status_left, top, status_room).scaled(scale)),
-        icon: Rect {
-            x: text_x,
-            y: below + (written - ICON) / 2,
-            w: ICON,
-            h: ICON,
-        }
-        .scaled(scale),
-        objective: Rect {
-            x: text_x + ICON + LINE_GAP,
-            y: below,
-            w: text - ICON - LINE_GAP,
-            h: written,
-        }
-        .scaled(scale),
+            .then(|| stars_rect(left + told.title + PAD, top).scaled(scale)),
+        status: (told.status > 0).then(|| rect(end - told.status, top, told.status, LINE)),
+        short: told.short,
+        icon: rect(left, second + (below - TEXT_ICON) / 2, TEXT_ICON, TEXT_ICON),
+        objective: rect(
+            left + TEXT_ICON + ICON_GAP,
+            second + (below - written) / 2,
+            room_for_words,
+            written,
+        ),
         progress: content
             .measured
-            .then(|| row(right_x, below + (written - LINE) / 2, PROGRESS).scaled(scale)),
+            .then(|| rect(column_x, measured_y, PROGRESS, LINE)),
         pips: (0..if pips > 0 { content.steps as i32 } else { 0 })
             .map(|index| {
-                Rect {
-                    x: pips_x + index * (PIP + PIP_GAP),
-                    y: pips_row,
-                    w: PIP,
-                    h: PIP,
-                }
-                .scaled(scale)
+                rect(
+                    column_x + (column - pips) / 2 + index * (PIP + PIP_GAP),
+                    pips_y,
+                    PIP,
+                    PIP,
+                )
             })
             .collect(),
-        pause: buttons.pause_rect(frame).map(|rect| rect.scaled(scale)),
-        bulb: buttons.bulb_rect(frame).map(|rect| rect.scaled(scale)),
-        bulb_cap: buttons.cap_rect(frame).map(|rect| rect.scaled(scale)),
+        pause: Some(buttons.pause_rect(frame, row).scaled(scale)),
+        bulb: buttons.bulb_rect(frame, row).map(|rect| rect.scaled(scale)),
+        bulb_cap: buttons.cap_rect(frame, row).map(|rect| rect.scaled(scale)),
         frame: frame.scaled(scale),
     }
 }
@@ -347,100 +328,75 @@ fn stars_rect(x: i32, top: i32) -> Rect {
     }
 }
 
-fn stacked_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
+fn narrow_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
     let scale = safe.scale;
-    let room = safe.area.w / scale - 2 * MARGIN;
-    let pips = pips_width(content.steps);
     let buttons = Buttons::of(content, scale);
-    let fixed = PAD + PORTRAIT + PAD + PAD + buttons.pause_width();
-    let text = (room - fixed).max(1);
-    let objective = ICON + LINE_GAP + (content.widest_objective + scale - 1) / scale;
-    let written = if objective <= text { LINE } else { 2 * LINE };
-    let second = if content.status_width > 0 {
-        LINE + LINE_GAP
+    let room = panel_room(safe);
+    let pips = pips_width(content.steps);
+    let span = room.w - PAD - buttons.pause - if buttons.tap { PAD } else { 2 * PAD };
+    let beside_buttons = room.w - buttons.width() - PAD - PAD;
+    let title_lines = if units(content.title_width, scale) <= beside_buttons {
+        1
     } else {
-        0
+        2
     };
-    let heading = LINE + LINE_GAP + second;
-    let columned = buttons.bulb && buttons.pause;
-    let topped = buttons.bulb && !buttons.pause;
-    let heading = if topped { heading.max(CAP) } else { heading };
-    let headed = if topped {
-        text - buttons.bulb_width()
-    } else {
-        text
-    };
-    let title_width = (content.title_width + scale - 1) / scale;
-    let pips_room = if pips > 0 { pips + PAD } else { 0 };
-    let lowered = topped && second > 0 && title_width > headed - pips_room;
-    let top_pips = if lowered { 0 } else { pips_room };
-    let pips_line = if lowered { PIP + LINE_GAP } else { 0 };
-    let heading = heading + pips_line;
-    let beside = content.starred && title_width + PAD + STARS_WIDTH <= headed - top_pips;
-    let under = content.starred && !beside;
-    let counted = PORTRAIT + if content.measured { LINE_GAP + LINE } else { 0 };
-    let side = counted + if under { LINE_GAP + STAR_SIDE } else { 0 };
+    let head = (title_lines * LINE).max(ICON);
+    let counted = content.measured || pips > 0;
+    let left_column = PORTRAIT + if counted { LINE_GAP + LINE } else { 0 };
+    let objective = units(content.widest_objective, scale);
+    let words = (span - TEXT_ICON - ICON_GAP).max(1);
+    let written = ((objective + words - 1) / words).clamp(1, 3) * LINE;
     let frame = Rect {
-        x: safe.area.x / scale + MARGIN,
-        y: safe.area.y / scale + MARGIN,
-        w: fixed + text,
-        h: (heading + written)
-            .max(side)
-            .max(if columned { buttons.column_height() } else { 0 })
-            + 2 * CHIP_PAD
-            + LINE_GAP,
+        h: head + LINE_GAP + left_column + LINE_GAP + written + 2 * CHIP_PAD + LINE_GAP,
+        ..room
     };
-    let top = frame.y + (frame.h - heading - written) / 2;
-    let below = top + heading;
-    let column = buttons.column(frame, columned, top);
+    let top = frame.y + CHIP_PAD + 1;
     let left = frame.x + PAD;
-    let left_top = frame.y + (frame.h - side) / 2;
-    let text_x = left + PORTRAIT + PAD;
+    let middle = top + head + LINE_GAP;
+    let below = middle + left_column + LINE_GAP;
+    let beside_x = left + PORTRAIT + PAD;
+    let beside = left + span - beside_x;
     let rect = |x: i32, y: i32, w: i32, h: i32| Rect { x, y, w, h }.scaled(scale);
-    let titled = if beside {
-        title_width
+    let long = units(content.status_width, scale);
+    let short = long > beside;
+    let status = if short {
+        units(content.short_width, scale)
     } else {
-        headed - top_pips
+        long
     };
-    let stars = if beside {
-        stars_rect(text_x + titled + PAD, top)
-    } else {
-        Rect {
-            x: left + (PORTRAIT - STARS_WIDTH) / 2,
-            y: left_top + counted + LINE_GAP,
-            w: STARS_WIDTH,
-            h: STAR_SIDE,
-        }
-    };
+    let row = top + head / 2;
     MissionPanel {
-        stars: content.starred.then(|| stars.scaled(scale)),
-        portrait: rect(left, left_top, PORTRAIT, PORTRAIT),
-        title: Some(rect(text_x, top, titled, LINE)),
-        status: (second > 0).then(|| rect(text_x, top + LINE + LINE_GAP, headed, LINE)),
-        icon: rect(text_x, below + (written - ICON) / 2, ICON, ICON),
-        objective: rect(
-            text_x + ICON + LINE_GAP,
-            below,
-            text - ICON - LINE_GAP,
-            written,
+        portrait: rect(left, middle, PORTRAIT, PORTRAIT),
+        title: Some(rect(left, top, beside_buttons, title_lines * LINE)),
+        stars: content
+            .starred
+            .then(|| stars_rect(beside_x, middle).scaled(scale)),
+        status: (status > 0)
+            .then(|| rect(beside_x, middle + LINE + LINE_GAP, status.min(beside), LINE)),
+        short: short && status > 0,
+        icon: rect(
+            left,
+            below + (written - TEXT_ICON) / 2,
+            TEXT_ICON,
+            TEXT_ICON,
         ),
+        objective: rect(left + TEXT_ICON + ICON_GAP, below, words, written),
         progress: content
             .measured
-            .then(|| rect(left, left_top + PORTRAIT + LINE_GAP, PORTRAIT, LINE)),
+            .then(|| rect(left, middle + PORTRAIT + LINE_GAP, PORTRAIT, LINE)),
         pips: (0..if pips > 0 { content.steps as i32 } else { 0 })
             .map(|index| {
-                let x = text_x + headed - pips + index * (PIP + PIP_GAP);
-                let y = if lowered {
-                    below - LINE_GAP - PIP
-                } else {
-                    top + (LINE - PIP) / 2
-                };
-                rect(x, y, PIP, PIP)
+                rect(
+                    beside_x + index * (PIP + PIP_GAP),
+                    middle + PORTRAIT + LINE_GAP + (LINE - PIP) / 2,
+                    PIP,
+                    PIP,
+                )
             })
             .collect(),
-        pause: column.pause.map(|rect| rect.scaled(scale)),
-        bulb: column.bulb.map(|rect| rect.scaled(scale)),
-        bulb_cap: column.cap.map(|rect| rect.scaled(scale)),
+        pause: Some(buttons.pause_rect(frame, row).scaled(scale)),
+        bulb: buttons.bulb_rect(frame, row).map(|rect| rect.scaled(scale)),
+        bulb_cap: buttons.cap_rect(frame, row).map(|rect| rect.scaled(scale)),
         frame: frame.scaled(scale),
     }
 }
@@ -946,8 +902,10 @@ mod tests {
             steps,
             measured,
             status_width: 0,
-            pausable: true,
+            tap: false,
+            short_width: 0,
             starred: false,
+            untitled: false,
             hint: None,
         }
     }
@@ -1012,7 +970,7 @@ mod tests {
             let stars = panel.stars.expect("stars");
             assert!(within(&stars, &panel.frame), "{safe:?} {panel:?}");
             let beside = panel.title.or(panel.status).expect("heading");
-            let under = stars.y >= panel.portrait.y + panel.portrait.h;
+            let under = stars.y >= beside.y + beside.h;
             assert!(
                 under || stars.x >= beside.x + beside.w,
                 "{safe:?} {panel:?}"
@@ -1059,7 +1017,7 @@ mod tests {
                 let plain = PanelContent {
                     status_width: 100 * scale,
                     starred: true,
-                    pausable: !coarse,
+                    tap: coarse,
                     ..content(scale, steps, true)
                 };
                 let without = mission_panel(&safe, plain);
@@ -1108,7 +1066,11 @@ mod tests {
         assert!(short.title.is_some());
         assert!(short.pips.is_empty());
         let phone = SafeScreen::new((844, 390), Insets::default(), 2);
-        let compact = mission_panel(&phone, content(2, 4, false));
+        let untitled = PanelContent {
+            untitled: true,
+            ..content(2, 4, false)
+        };
+        let compact = mission_panel(&phone, untitled);
         assert!(compact.title.is_none());
         assert_eq!(compact.pips.len(), 4);
         assert!(compact.frame.h < short.frame.h);

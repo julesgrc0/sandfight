@@ -652,7 +652,6 @@ impl App {
                     origin: (stage.x, stage.y),
                     area: stage,
                     panel: covered,
-                    pause: None,
                     clock: lesson.clock,
                     animated,
                     scale,
@@ -732,6 +731,8 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
         return PanelView {
             title,
             status: "",
+            short: "",
+            starred_short: false,
             stars: 0,
             objective,
             icon,
@@ -749,6 +750,8 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
     PanelView {
         title: tr(described.title),
         status: "",
+        short: "",
+        starred_short: false,
         stars: 0,
         objective: shown_task(&lesson.workshop, false).map_or("", |task| tr(task.text)),
         icon: Icon::Crosshair,

@@ -132,7 +132,7 @@ impl Sight<'_> {
             && !self.taken.iter().any(|taken| taken.intersects(rect))
     }
 
-    fn over(&self, number: &Rect) -> Rect {
+    pub(crate) fn over(&self, number: &Rect) -> Rect {
         let (w, h) = arrow_size(Pointing::Down, self.scale);
         let tall = h + 2 * BOB * self.scale;
         Rect {

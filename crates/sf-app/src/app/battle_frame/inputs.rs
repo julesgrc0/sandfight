@@ -166,10 +166,12 @@ impl App {
                 input.left_down = false;
             }
         }
-        keep_press_off_the_field(
-            &mut input,
-            scene.as_ref().and_then(|scene| scene.panel.bulb),
-        );
+        for button in scene
+            .iter()
+            .flat_map(|scene| [scene.panel.bulb, scene.panel.pause])
+        {
+            keep_press_off_the_field(&mut input, button);
+        }
         let below_top_bar = hud.top_bar.y + hud.top_bar.h;
         let over_room = self.shield_room_panel(&mut input, screen, scale, below_top_bar);
         run.controls.set_layout(hud.clone());

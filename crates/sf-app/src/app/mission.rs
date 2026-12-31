@@ -16,7 +16,7 @@ use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
 use crate::tutorial::{
     Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon, limit_text, lit_stars,
-    mission_status,
+    mission_status, short_limit_text, short_status,
 };
 use crate::ui::{PanelPress, PanelView};
 use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mark, MarkKind, Outcome, PUPIL, Subject};
@@ -97,6 +97,8 @@ pub(super) struct MissionFrame {
     emblem: Emblem,
     title: &'static str,
     status: String,
+    short: String,
+    starred_short: bool,
     stars: u8,
     objective: &'static str,
     icon: Icon,
@@ -186,7 +188,7 @@ impl App {
         let course = run.source.as_ref()?.course()?;
         let scale = mission_scale(screen, self.coarse);
         let base = SafeScreen::new(screen, self.insets, scale)
-            .with_zoom_floor(ui_scale(screen, self.coarse));
+            .with_world_scale(ui_scale(screen, self.coarse));
         let touch = self
             .touch
             .shown()
@@ -426,15 +428,23 @@ impl App {
             .filter(|mark| mark.kind == MarkKind::Target)
             .map(|mark| mark.area)
             .collect();
+        let limit = (mission.limit_left > 0.0)
+            .then(|| (course.mission().par, course.stars()))
+            .and_then(|(par, stars)| limit_text(par, stars).zip(short_limit_text(par, stars)));
+        let starred_short = limit.is_some();
+        let (status, short) = limit.unwrap_or_else(|| {
+            let (level, ammo, turns) = (course.level(), course.ammo_left(), course.turns_left());
+            (
+                mission_status(level, ammo, turns),
+                short_status(level, ammo, turns),
+            )
+        });
         Some(MissionFrame {
             emblem: Emblem::from(subject),
             title: tr(course.mission().title),
-            status: (mission.limit_left > 0.0)
-                .then(|| limit_text(course.mission().par, course.stars()))
-                .flatten()
-                .unwrap_or_else(|| {
-                    mission_status(course.level(), course.ammo_left(), course.turns_left())
-                }),
+            status,
+            short,
+            starred_short,
             stars: course.stars(),
             objective: tr(step.text),
             icon: goal_icon(step),
@@ -501,6 +511,8 @@ impl MissionFrame {
         let view = PanelView {
             title: self.title,
             status: &self.status,
+            short: &self.short,
+            starred_short: self.starred_short,
             stars: self.stars,
             objective: self.objective,
             icon: self.icon,

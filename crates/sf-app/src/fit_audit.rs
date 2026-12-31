@@ -26,8 +26,8 @@ use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::mission_framing::{TextMetrics, chip_size, panel_content};
 use crate::mission_layout::{
-    MissionPanel, PanelContent, counter_text, end_card, hatch_chip, iconed_room, mission_panel,
-    title_scale,
+    MissionPanel, PanelContent, SHORT_STAR, counter_text, end_card, hatch_chip, iconed_room,
+    mission_panel, title_scale,
 };
 use crate::online::{
     BAD_KEY_TEXT, CONNECT_HINT_TEXT, DISPUTED_HOST_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION,
@@ -52,6 +52,7 @@ use crate::touch::PadControl;
 use crate::touch_view::{hatch_fit, legend_room};
 use crate::tutorial::{
     VEHICLES, end_content, lesson_end_content, lessons, level_total, limit_text, mission_status,
+    short_limit_text, short_status,
 };
 use crate::tutorial_layout::{
     CardTail, Entry, LEVEL_HEIGHT, LEVEL_WIDTH, PageText, Section, TutorialLayout, subject_name,
@@ -755,7 +756,7 @@ fn the_draft_hint_fits_its_bubble_on_every_screen() {
                     };
                     let cap =
                         (!coarse).then(|| hint_cap_width(Some(&Cap::Text("H".into())), &text));
-                    let content = panel_content(mission, level, !coarse, &text);
+                    let content = panel_content(mission, level, coarse, &text);
                     let hint = Some(cap.unwrap_or(0));
                     let panel = mission_panel(&safe, PanelContent { hint, ..content });
                     let bubble = hint_bubble(&safe.area, &panel.frame, DRAFT_HINT, &text);
@@ -802,13 +803,17 @@ fn the_draft_hint_fits_its_bubble_on_every_screen() {
                     .into_iter()
                     .filter_map(|stars| limit_text(mission.par, stars));
                 for (text, before, after) in limits
-                    .map(|limit| (limit, plain.status, panel.status))
+                    .map(|limit| {
+                        let kept = !plain.short && !panel.short;
+                        (limit, plain.status.filter(|_| kept), panel.status)
+                    })
                     .chain([(tr(mission.title).to_string(), plain.title, panel.title)])
                 {
                     if let (Some(before), Some(after)) = (before, after)
                         && audit.fits(&text, before.w, 1)
                     {
-                        audit.check_lines(&what, &text, after.w, 1);
+                        let rows = (after.h / line).max(1) as usize;
+                        audit.check_lines(&what, &text, after.w, rows);
                     }
                 }
             }
@@ -966,7 +971,7 @@ fn every_mission_text_fits_its_panel() {
                         line,
                         measure: &measure,
                     };
-                    panel_content(mission, Level::Hard, !coarse, &text)
+                    panel_content(mission, Level::Hard, coarse, &text)
                 };
                 let panel = mission_panel(&safe, content);
                 let what = format!("{screen:?} {subject:?}");
@@ -974,20 +979,29 @@ fn every_mission_text_fits_its_panel() {
                     audit.fail(format!("{what}: panel leaves the screen {:?}", panel.frame));
                 }
                 if let Some(status) = panel.status {
-                    for stars in [2, MAX_STARS] {
-                        if let Some(limit) = limit_text(mission.par, stars) {
-                            audit.check_lines(&what, &limit, status.w, 1);
-                        }
-                    }
-                }
-                if let Some(status) = panel.status {
                     let turns = mission.turns;
                     let ammo = (turns.is_none() && mission.ammo >= 0).then_some(mission.ammo as u8);
-                    let text = mission_status(Level::Hard, ammo, turns);
+                    for stars in [2, MAX_STARS] {
+                        let shown = if panel.short {
+                            short_limit_text(mission.par, stars)
+                                .map(|text| (text, status.w - SHORT_STAR * scale))
+                        } else {
+                            limit_text(mission.par, stars).map(|text| (text, status.w))
+                        };
+                        if let Some((limit, room)) = shown {
+                            audit.check_lines(&what, &limit, room, 1);
+                        }
+                    }
+                    let text = if panel.short {
+                        short_status(Level::Hard, ammo, turns)
+                    } else {
+                        mission_status(Level::Hard, ammo, turns)
+                    };
                     audit.check_lines(&what, &text, status.w, 1);
                 }
                 if let Some(title) = panel.title {
-                    audit.check_lines(&what, tr(mission.title), title.w, 1);
+                    let rows = (title.h / line).max(1) as usize;
+                    audit.check_lines(&what, tr(mission.title), title.w, rows);
                 }
                 let lines = (panel.objective.h / line).clamp(1, 2) as usize;
                 for step in mission.steps {

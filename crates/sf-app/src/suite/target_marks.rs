@@ -26,19 +26,19 @@ const SPRITE: (i32, i32) = (8, 10);
 const WALK_TICKS: u32 = 3600;
 const MINE_SPOT: i32 = 356;
 
-struct Shot {
-    camera: Camera,
-    screen: (i32, i32),
-    scale: i32,
+pub(super) struct Shot {
+    pub(super) camera: Camera,
+    pub(super) screen: (i32, i32),
+    pub(super) scale: i32,
     written: i32,
-    framing: MissionFraming,
+    pub(super) framing: MissionFraming,
 }
 
 fn text_width(font: &Font, line: &str, scale: i32) -> i32 {
     line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale
 }
 
-fn shot(font: &Font, course: &Course, screen: (i32, i32), coarse: bool) -> Shot {
+pub(super) fn shot(font: &Font, course: &Course, screen: (i32, i32), coarse: bool) -> Shot {
     let scale = mission_scale(screen, coarse);
     let measure = |line: &str| text_width(font, line, scale);
     let text = TextMetrics {
@@ -61,8 +61,8 @@ fn shot(font: &Font, course: &Course, screen: (i32, i32), coarse: bool) -> Shot 
         names: &names,
         pad: &pad,
     };
-    let base =
-        SafeScreen::new(screen, Insets::default(), scale).with_zoom_floor(ui_scale(screen, coarse));
+    let base = SafeScreen::new(screen, Insets::default(), scale)
+        .with_world_scale(ui_scale(screen, coarse));
     let framing = mission_framing(
         base,
         course,
@@ -85,7 +85,7 @@ fn shot(font: &Font, course: &Course, screen: (i32, i32), coarse: bool) -> Shot 
     }
 }
 
-fn target_areas(course: &Course) -> Vec<IRect> {
+pub(super) fn target_areas(course: &Course) -> Vec<IRect> {
     course
         .marks()
         .iter()
@@ -112,15 +112,15 @@ fn pupil_passes(course: &mut Course) {
     course.tick(input);
 }
 
-struct Drawn {
-    numbers: Vec<(u8, Rect)>,
-    markers: Vec<Rect>,
-    arrows: Vec<(u8, TargetArrow)>,
+pub(super) struct Drawn {
+    pub(super) numbers: Vec<(u8, Rect)>,
+    pub(super) markers: Vec<Rect>,
+    pub(super) arrows: Vec<(u8, TargetArrow)>,
     placed: Vec<Rect>,
 }
 
 impl Shot {
-    fn on_screen(&self, cell: (i32, i32)) -> (i32, i32) {
+    pub(super) fn on_screen(&self, cell: (i32, i32)) -> (i32, i32) {
         self.camera.cell_to_screen(cell, self.screen)
     }
 
@@ -135,7 +135,7 @@ impl Shot {
         }
     }
 
-    fn sight<'a>(&self, targets: &'a [IRect]) -> Sight<'a> {
+    pub(super) fn sight<'a>(&self, targets: &'a [IRect]) -> Sight<'a> {
         Sight {
             targets,
             area: self.framing.safe.area,
@@ -147,7 +147,7 @@ impl Shot {
         }
     }
 
-    fn drawn(
+    pub(super) fn drawn(
         &self,
         font: &Font,
         course: &Course,
@@ -221,7 +221,7 @@ impl Shot {
     }
 }
 
-fn still(_: &Unit) -> (f32, f32) {
+pub(super) fn still(_: &Unit) -> (f32, f32) {
     (0.0, 0.0)
 }
 
@@ -254,7 +254,11 @@ fn the_target_arrow_follows_a_walking_enemy() {
         (WeaponKind::Mine, Level::Medium),
     ];
     for (weapon, level) in cases {
-        for (screen, coarse) in [((1280, 720), false), ((1366, 1024), true)] {
+        for (screen, coarse) in [
+            ((1280, 720), false),
+            ((1366, 1024), true),
+            ((844, 390), true),
+        ] {
             let mut course = Course::new(Subject::Weapon(weapon), level);
             let shot = shot(&font, &course, screen, coarse);
             let mut motion = Motion::new();

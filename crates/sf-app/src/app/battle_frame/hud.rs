@@ -89,10 +89,8 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
     let scale = plan.scale;
     let safe = &plan.safe;
     let hud = &plan.hud;
-    let pad = &plan.pad;
     let viewport = plan.viewport;
     let graphics = ctx.settings.graphics;
-    let ending = plan.ending;
     let bar = &plan.bar;
     let chat_layout = &plan.chat_layout;
     let watching = plan.watching;
@@ -104,14 +102,6 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
     let feed_rise = ctx.feed_rise;
     let mut pressed = None;
     if let Some(mission) = &mission {
-        let pause_button = (ctx.touch.shown() && !ending)
-            .then(|| {
-                pad.parts()
-                    .into_iter()
-                    .find(|(part, _)| *part == PadPart::Button(PadControl::Options))
-                    .map(|(_, rect)| rect)
-            })
-            .flatten();
         let mission_scale = safe.scale;
         ctx.ui.update_text_size(d, mission_scale);
         ctx.ui.draw_marks(
@@ -125,7 +115,6 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
                 screen: (viewport.w, viewport.h),
                 area: safe.area,
                 panel: mission.covered,
-                pause: pause_button,
                 clock: run.clock,
                 animated: graphics.animations,
                 scale: mission_scale,

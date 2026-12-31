@@ -121,7 +121,7 @@ use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
 use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overlay, visible_from};
 use crate::timestep::Timestep;
-use crate::touch::{PadControl, PadPart, pad_parts};
+use crate::touch::{PadPart, pad_parts};
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons, draw_pad};
 use crate::tutorial::DefeatStreak;
 use crate::tutorial_layout::Entry;

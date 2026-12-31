@@ -14,6 +14,7 @@ use sf_sim::Material;
 
 pub const SCENE: (i32, i32) = (180, 98);
 pub const SCENE_CENTER: (f32, f32) = (90.0, 57.0);
+pub const UNTITLED_BELOW: i32 = 240;
 pub const SAMPLE: i32 = 12;
 
 const MARGIN: i32 = 3;
@@ -174,8 +175,10 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
             steps: 0,
             measured: false,
             status_width: 0,
-            pausable: true,
+            short_width: 0,
+            tap: false,
             starred: false,
+            untitled: false,
             hint: None,
         };
     }
@@ -185,8 +188,10 @@ pub fn lesson_content(lesson: &Lesson, free: bool, text: &TextMetrics) -> PanelC
         steps: lesson.tasks.len(),
         measured: true,
         status_width: 0,
-        pausable: true,
+        short_width: 0,
+        tap: false,
         starred: false,
+        untitled: false,
         hint: None,
     }
 }
@@ -338,6 +343,8 @@ pub fn lesson_screen(
         safe,
         PanelContent {
             hint: hinted.then(|| hint_cap_width(cap, text)),
+            tap: metrics.coarse,
+            untitled: safe.area.h / safe.scale < UNTITLED_BELOW,
             ..lesson_content(lesson, free, text)
         },
     );

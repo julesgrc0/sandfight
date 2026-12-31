@@ -1,6 +1,7 @@
 mod android_smoke;
 mod determinism;
 mod hostile_input;
+mod mission_panel;
 mod resume;
 mod sprite_page;
 mod static_data;

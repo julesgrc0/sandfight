@@ -6,8 +6,8 @@ use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
 use crate::mission_framing::{TextMetrics, WIND_LABEL};
 use crate::mission_layout::{
-    BOB, EndCard, HintChip, MARK_ICON, MissionPanel, WindBox, counter_text, edge_arrow, end_card,
-    iconed_room, mark_rect, mark_spot, title_scale,
+    BOB, EndCard, HintChip, MARK_ICON, MissionPanel, SHORT_STAR, WindBox, counter_text, edge_arrow,
+    end_card, iconed_room, mark_rect, mark_spot, title_scale,
 };
 use crate::page_scroll::PageFrame;
 use crate::target_arrow::TargetArrow;
@@ -75,6 +75,8 @@ pub struct TutorialDrawn {
 pub struct PanelView<'a> {
     pub title: &'a str,
     pub status: &'a str,
+    pub short: &'a str,
+    pub starred_short: bool,
     pub stars: u8,
     pub objective: &'a str,
     pub icon: Icon,
@@ -103,7 +105,6 @@ pub struct MarkView<'a> {
     pub origin: (i32, i32),
     pub area: ViewRect,
     pub panel: ViewRect,
-    pub pause: Option<ViewRect>,
     pub clock: f32,
     pub animated: bool,
     pub scale: i32,
@@ -178,12 +179,17 @@ impl UiResources {
             self.draw_label(d, view.title, title, scale, colors.accent);
         }
         if let Some(status) = &panel.status {
-            self.draw_label(d, view.status, status, scale, colors.text_dim);
+            self.draw_status(d, view, status, panel.short, scale);
         }
         if let Some(rect) = &panel.stars {
             self.draw_stars(d, (rect.x + rect.w / 2, rect.y), view.stars, scale);
         }
-        self.draw_glyph(d, &panel.icon, view.icon, colors.text, scale);
+        let icon = panel.icon;
+        let middle = (
+            icon.x as f32 + icon.w as f32 / 2.0,
+            icon.y as f32 + icon.h as f32 / 2.0,
+        );
+        self.draw_glyph_sized(d, middle, icon.h as f32, view.icon, colors.text);
         self.draw_objective(d, view.objective, &panel.objective, scale);
         if let Some(rect) = &panel.progress
             && let Some((done, wanted)) = view.progress
@@ -218,6 +224,33 @@ impl UiResources {
         }
     }
 
+    fn draw_status(
+        &self,
+        d: &mut impl RaylibDraw,
+        view: &PanelView,
+        rect: &ViewRect,
+        short: bool,
+        scale: i32,
+    ) {
+        let text = if short { view.short } else { view.status };
+        let lead = if short && view.starred_short {
+            SHORT_STAR * scale
+        } else {
+            0
+        };
+        let width = self.text_width(text, scale).min(rect.w - lead);
+        let room = ViewRect {
+            x: rect.x + rect.w - width,
+            w: width,
+            ..*rect
+        };
+        if lead > 0 {
+            let top = rect.y + (rect.h - STAR_SIDE * scale) / 2;
+            self.draw_star(d, (room.x - lead, top), true, scale);
+        }
+        self.draw_label(d, text, &room, scale, theme().text_dim);
+    }
+
     pub fn draw_hint_bubble(&self, d: &mut impl RaylibDraw, bubble: &HintBubble, scale: i32) {
         let colors = theme();
         self.draw_card(d, &bubble.frame);
@@ -231,7 +264,7 @@ impl UiResources {
 
     fn draw_objective(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
         let size = self.text_size(scale);
-        let lines = (rect.h / size).clamp(1, 2);
+        let lines = (rect.h / size).clamp(1, 3);
         let fitted = fit_text(text, rect.w, lines as usize, |part| {
             self.text_width(part, scale)
         });
@@ -389,10 +422,7 @@ impl UiResources {
         let scale = view.scale;
         let clock = if view.animated { view.clock } else { 0.0 };
         let bob = ((clock * BOB_SPEED).sin() * (BOB * scale) as f32).round() as i32;
-        let taken: Vec<ViewRect> = [Some(view.panel), view.pause]
-            .into_iter()
-            .flatten()
-            .collect();
+        let taken = [view.panel];
         for mark in view.marks {
             let rect = mark_rect(view.camera, view.screen, mark.area, 0)
                 .shifted(view.origin.0, view.origin.1);
