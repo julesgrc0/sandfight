@@ -11,7 +11,7 @@ Toutes les commandes se lancent depuis la racine du workspace.
 - Comparer les résultats avec les mesures et les objectifs de docs/PERF.md.
 - F3 dans l'application affiche les fps, les ms de simulation par tick, les chunks actifs et les appels de dessin.
 - F9, dans le jeu de développement, écrit les dernières secondes dans `target/profils/` : à utiliser juste après une saccade, puis lire le fichier avec le profileur.
-- Chaque nouvelle mesure remplace la ligne correspondante de docs/PERF.md, avec sa date et sa machine ; l'historique reste dans git, pas de récit ni de ligne en double. Le fichier tient en 220 lignes.
+- Chaque nouvelle mesure remplace la ligne correspondante de docs/PERF.md, avec sa date et sa machine ; l'historique reste dans git, pas de récit ni de ligne en double. Le fichier reste court (une ligne par leçon).
 - Un changement dont le gain n'est pas mesuré est retiré.
 - Sur une machine chargée, mesurer en passages alternés de l'ancien et du nouveau binaire, et comparer les minimums.
 - Le nombre de dessins est déjà bas (voir les objectifs de docs/PERF.md) : ne pas y chercher de gain.
@@ -27,7 +27,7 @@ Toutes les commandes se lancent depuis la racine du workspace.
 
 ## Coût de la simulation
 
-- `cargo xtask perf check [--update]` compte sous valgrind les instructions de `sf-stress` et les compare à `docs/perf-budgets.json`. Le compte ne dépend pas de la charge de la machine ; la CI le lance dans le job Linux.
+- `cargo xtask perf check [--update]` compte sous valgrind les instructions de `sf-stress` et les compare à `docs/perf-budgets.json`, ainsi que la taille web si `target/web-dist` existe. Le compte ne dépend pas de la charge de la machine ; la CI le lance dans le job Linux.
 - Un dépassement de plus de 2 % échoue ; une baisse de plus de 2 % est seulement signalée. Dans les deux cas, trouver d'où vient l'écart, puis `--update` et committer les budgets avec le changement.
 - `cargo run --release -p sf-stress -- [--scenario <nom>] [--size <taille>] [--ticks <n>] [--repeat <n>] [--json]` joue les scénarios seuls. `--json` donne aussi la somme de contrôle : une somme différente entre natif et web est un défaut de déterminisme.
 - `cargo run --release -p sf-stress -- duel <bots.json> <rival.json> [--level <niveau>] [--rival <niveau>] [--matches <n>] [--seed <n>] [--size <taille>] [--json]` fait jouer deux fichiers de cerveaux de bots l'un contre l'autre et donne la part de victoires du premier avec sa marge. La référence de l'ancien comportement est `crates/sf-game/tests/data/bots-reference.json`.

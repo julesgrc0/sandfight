@@ -8,7 +8,9 @@ description: Construire et tester la version web (wasm32-unknown-emscripten) de 
 Toutes les commandes se lancent depuis la racine du workspace.
 
 - emsdk doit se trouver dans `~/emsdk` ou dans le dossier indiqué par `EMSDK`.
-- `cargo xtask web --release` construit sandfight.js et sandfight.wasm dans `target/web-dist`.
+- `cargo xtask web --release` construit sandfight.js et sandfight.wasm dans `target/web-dist` et échoue si le gzip dépasse de plus de 1 % `web_gzip_bytes` (`docs/perf-budgets.json`).
+- Release : std recompilée en compact (`rust-src` requis), raylib en `-Oz`, sha2 compact ; changer les options C refait raylib (témoin `c-flags`), pas un cargo à la main.
+- Plantage : la release n'affiche aucun message de panique ; la page montre "Le jeu s'est arrêté" sur `WebAssembly.RuntimeError` (`web/src/lib/play/crash.ts`).
 - `cargo xtask site --release` copie ce dossier dans `web/static/game/` et construit le site.
 - `cargo xtask web --watch` sert la page de jeu (http://localhost:5173/play) et reconstruit le wasm à chaque modification de `crates/`.
 - `bun run preview` dans `web/` sert le site (BASE_PATH vide en local) ; le jeu est sur /play.
@@ -16,9 +18,11 @@ Toutes les commandes se lancent depuis la racine du workspace.
 Essais automatiques, dans `web/`, sur le site servi (`E2E_URL=<adresse>`, http://localhost:4173 par défaut ; `CHROMIUM_PATH` choisit le navigateur) :
 
 - `bun run test:e2e` : quitter la page de jeu ; `bun run test:stage` : clavier, écran tactile, orientation et taille de la page de jeu ;
-- `bun run test:audio` : le son repart après une interruption, pas après un toucher annulé ;
-- `bun run test:online` : une partie en ligne entre deux navigateurs ; `bun run test:bluetooth` : le Bluetooth Web avec un faux `navigator.bluetooth` ;
+- `bun run test:audio` : le son repart après une interruption, pas après un toucher annulé ; `bun run test:online` : une partie en ligne entre deux navigateurs ; `bun run test:bluetooth` : le Bluetooth Web avec un faux `navigator.bluetooth` ;
 - `bun run test:draws` : les appels de dessin de chaque écran.
+
+- Les parcours par coordonnées nomment chaque clic et échouent si l'écran ne change pas ; la molette se teste sur la leçon Terre.
+- Un site `--release` n'a pas de liste de scènes : `cargo xtask shots` veut un site de développement (pas de `--no-build` après une release).
 
 Avant un essai, vérifier que la taille de `/game/sandfight.wasm` servie est celle du fichier construit : `bun run preview` a déjà servi un ancien wasm.
 
