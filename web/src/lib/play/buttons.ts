@@ -1,5 +1,6 @@
 type Release = (init: MouseEventInit) => Event;
 
+const capture = { capture: true };
 const mouseRelease: Release = (init) => new MouseEvent('mouseup', init);
 
 export function releaseLostButtons(
@@ -35,15 +36,15 @@ export function releaseLostButtons(
 
 	const lose = () => [...held].forEach(letGo);
 
-	canvas.addEventListener('mousedown', press, true);
-	view.addEventListener('mousemove', follow, true);
-	view.addEventListener('mouseup', lift, true);
+	canvas.addEventListener('mousedown', press, capture);
+	view.addEventListener('mousemove', follow, capture);
+	view.addEventListener('mouseup', lift, capture);
 	view.addEventListener('blur', lose);
 
 	return () => {
-		canvas.removeEventListener('mousedown', press, true);
-		view.removeEventListener('mousemove', follow, true);
-		view.removeEventListener('mouseup', lift, true);
+		canvas.removeEventListener('mousedown', press, capture);
+		view.removeEventListener('mousemove', follow, capture);
+		view.removeEventListener('mouseup', lift, capture);
 		view.removeEventListener('blur', lose);
 	};
 }

@@ -120,6 +120,25 @@ mod tests {
     }
 
     #[test]
+    fn no_language_file_ships_a_development_text() {
+        let folder = workspace_root().join(crate::web::LANGUAGE_SOURCES);
+        let mut checked = 0;
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "lang")
+            {
+                let contents = std::fs::read(&path).unwrap();
+                let result = refuse(&path.display().to_string(), &contents);
+                assert!(result.is_ok(), "{result:?}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 5);
+    }
+
+    #[test]
     fn a_build_without_the_home_folder_is_accepted() {
         assert!(leaked_home("sandfight.wasm", b"/cargo/registry/src/x", "/home/u").is_ok());
     }

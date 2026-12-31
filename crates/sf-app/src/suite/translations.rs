@@ -285,7 +285,8 @@ fn accented_literals_are_translated() {
     let accented = literals
         .iter()
         .map(|(_, literal)| literal.text.as_str())
-        .filter(|text| !text.is_ascii() && !UNTRANSLATED_ACCENTS.contains(text));
+        .filter(|text| !text.is_ascii() && !UNTRANSLATED_ACCENTS.contains(text))
+        .filter(|text| DEV_ITEMS.iter().all(|(_, label)| label != text));
     assert_translated(accented);
 }
 
@@ -403,7 +404,6 @@ fn every_screen_label_is_in_the_catalogue() {
             .into_iter()
             .map(|(_, label)| label),
     );
-    texts.extend(DEV_ITEMS.map(|(_, label)| label));
     texts.extend(
         [
             Defeat::Dead,

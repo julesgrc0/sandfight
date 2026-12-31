@@ -53,6 +53,8 @@
 		withinPatience
 	} from '#lib/play/language.ts';
 
+	const capture = { capture: true };
+
 	const t = $derived(page.data.t.play);
 
 	let container = $state() as HTMLDivElement;
@@ -99,7 +101,7 @@
 	const onRejection = (event: PromiseRejectionEvent) => failOnCrash(event.reason);
 
 	onMount(() => {
-		window.addEventListener('keydown', onKeydown, true);
+		window.addEventListener('keydown', onKeydown, capture);
 		window.addEventListener('error', onError);
 		window.addEventListener('unhandledrejection', onRejection);
 		diagnostic = diagnosticRequested(location.search);
@@ -191,7 +193,7 @@
 		window.addEventListener('focusout', measureSoon);
 		const unturn = turnInput(canvas, window, () => turn);
 		const onTouchEnd = createFullscreenKeeper(document, document.documentElement, lockScreen);
-		window.addEventListener('touchend', onTouchEnd, true);
+		window.addEventListener('touchend', onTouchEnd, capture);
 		window.addEventListener('touchend', cover.request);
 
 		const unsplit = splitLiftedTouches(canvas);
@@ -250,10 +252,10 @@
 		void withinPatience(language, LANGUAGE_PATIENCE_MS).then(startGame);
 
 		return () => {
-			window.removeEventListener('keydown', onKeydown, true);
+			window.removeEventListener('keydown', onKeydown, capture);
 			window.removeEventListener('error', onError);
 			window.removeEventListener('unhandledrejection', onRejection);
-			window.removeEventListener('touchend', onTouchEnd, true);
+			window.removeEventListener('touchend', onTouchEnd, capture);
 			window.removeEventListener('touchend', cover.request);
 			orientation.removeEventListener('change', reorient);
 			resized.disconnect();

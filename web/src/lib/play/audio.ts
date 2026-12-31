@@ -2,6 +2,7 @@ type ContextConstructor = new (options?: AudioContextOptions) => AudioContext;
 
 type AudioHost = { AudioContext?: ContextConstructor };
 
+const capture = { capture: true };
 const gestureEvents = ['touchend', 'click', 'keydown'];
 
 const isRunnable = (context: AudioContext) =>
@@ -29,7 +30,7 @@ export function trackAudioContexts(
 			if (isRunnable(context)) void context.resume().catch(() => {});
 		}
 	};
-	for (const name of gestureEvents) gestures.addEventListener(name, resumeAll, true);
+	for (const name of gestureEvents) gestures.addEventListener(name, resumeAll, capture);
 	return {
 		silence: () => {
 			silenced = true;
@@ -38,7 +39,7 @@ export function trackAudioContexts(
 			}
 		},
 		restore: () => {
-			for (const name of gestureEvents) gestures.removeEventListener(name, resumeAll, true);
+			for (const name of gestureEvents) gestures.removeEventListener(name, resumeAll, capture);
 			if (original) host.AudioContext = original;
 		}
 	};
