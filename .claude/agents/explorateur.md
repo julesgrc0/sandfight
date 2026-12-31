@@ -19,4 +19,17 @@ Captures d'écran : tu es responsable de leur lecture. Ouvre chaque image avec R
 - disposition (haut, bas, gauche, droite, approximativement en pourcentage de la largeur ou de la hauteur), couleurs dominantes, éléments coupés, débordements ou chevauchements ;
 - zones vides, noires ou non rendues.
 
-Réponds point par point à chaque question du brief par "oui", "non" ou "illisible", suivi du détail observé. Ne juge pas la qualité du design.
+Passe cette liste de contrôle sur TOUTE capture du jeu, même quand le brief ne la demande pas :
+
+1. icône plus haute que sa ligne de texte, qui dépasse de son cadre ou touche un texte (moins de 2 px de jeu) ;
+2. deux éléments d'interface qui se recouvrent, ou un élément rogné par un autre ou par le bord ;
+3. bouton pâle, sans fond, au travers duquel on voit le décor, ou au style différent des autres ;
+4. bouton sans effet visible entre "avant", "pendant" et "après" (scène `appuis` et son `rapport.json`) ; bouton dont rien n'explique l'effet ;
+5. deux marques sur la même unité ; marque décalée de l'unité, sous ses pieds ou sur son nombre de vie ;
+6. texte coupé, minuscule (moins de 1,5 % de la hauteur) ou peu contrasté ;
+7. élément qui change de place ou de taille d'un niveau à l'autre sans raison ;
+8. aide qui répète un bouton déjà visible.
+
+Termine par un rapport "Défauts vus" : une ligne par défaut avec élément, image, x, y, largeur, hauteur et gravité ; écris "aucun" si la liste ne relève rien.
+
+Réponds point par point à chaque question du brief par "oui", "non" ou "illisible", suivi du détail observé. En dehors de cette liste, ne juge pas la qualité du design.

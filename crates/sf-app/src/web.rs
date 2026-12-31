@@ -15,6 +15,8 @@ use std::path::PathBuf;
 unsafe extern "C" {
     fn emscripten_run_script_string(script: *const c_char) -> *const c_char;
     fn emscripten_run_script(script: *const c_char);
+    fn sf_pads_wanted() -> c_int;
+    fn sf_pads_publish(report: *const c_char);
     #[cfg(any(debug_assertions, feature = "profile"))]
     fn sf_scene_publish(frame: c_int, x: c_int, y: c_int, start: c_int, done: c_int);
     fn sf_location_hash(buffer: *mut u8, capacity: c_int) -> c_int;
@@ -127,6 +129,15 @@ pub fn input_ages() -> Vec<f64> {
     let mut ages = [0.0_f64; 8];
     let written = unsafe { sf_input_ages(ages.as_mut_ptr(), ages.len() as c_int) };
     ages[..(written.max(0) as usize).min(ages.len())].to_vec()
+}
+
+pub fn publish_pads(report: impl FnOnce() -> String) {
+    if unsafe { sf_pads_wanted() } == 0 {
+        return;
+    }
+    if let Ok(report) = CString::new(report()) {
+        unsafe { sf_pads_publish(report.as_ptr()) };
+    }
 }
 
 pub fn wheel_delta(_fallback: f32) -> f32 {

@@ -9,10 +9,11 @@ description: Voir Sand Fight sans fenêtre (filmer une arme, un véhicule, un é
 
 | Filmer | Noms |
 | --- | --- |
-| une arme, un véhicule | `rocket`, `tesla`, `machine_gun`, `tank`, `helicopter`, `borer`, `submarine` |
+| une arme, un véhicule | `rocket`, `tesla`, `tesla_water`, `machine_gun`, `tank`, `helicopter`, `borer`, `submarine` |
 | un largage | `landing`, `supply`, `hauler` |
 | un écran | `menus`, `reglages`, `saisons`, `partie`, `zooms`, `tour`, `temps`, `tactile`, `forme`, `formeTactile` |
 | le tutoriel, un niveau | `tutoriel` (la page), `lecon` (mission Roquette Facile et leçon Terre) |
+| les boutons au doigt | `appuis` (mission Grenade Difficile) |
 
 - Sans nom, toutes les scènes de vitrine sont filmées ; un nom inconnu liste les noms valides.
 - Un niveau : `niveau:<sujet>-<facile|moyen|difficile>` ou `niveau:lecon-<matière>` ; `--niveaux` les filme tous dans `<out>/niveaux/`.
@@ -26,6 +27,13 @@ description: Voir Sand Fight sans fenêtre (filmer une arme, un véhicule, un é
 | `--crop 320x200`, `--at x,y`, `--scale 3` | recadrer et agrandir (640x400 centré sur l'action par défaut) |
 | `--screen 390x844`, `--seed n` | taille d'écran, graine |
 | `--out dossier`, `--no-build` | autre destination ; réutiliser le site déjà construit |
+| `--after n` | niveaux : images attendues avant la photo |
+| `--inset gauche,haut,droite,bas` | `appuis` : encoche et barres du téléphone, en pixels |
+
+## Boutons au doigt
+
+- Après tout changement du pavé ou du panneau de mission, filmer `appuis` : `cargo xtask shots appuis --screen 844x390`, puis `--screen 784x331 --inset 59,0,0,21`.
+- Dans `<out>/appuis/`, une image par bouton (avant, pendant, 15 images après) et `rapport.json` (rectangle, pixels changés, effet attendu et mesuré, muet).
 
 ## Comparer avant et après
 

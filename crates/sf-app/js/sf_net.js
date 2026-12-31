@@ -336,6 +336,21 @@ addToLibrary({
     return length;
   },
 
+  sf_pads_wanted__sig: 'i',
+  sf_pads_wanted: () => (window.sandfightPads ? 1 : 0),
+
+  sf_pads_publish__deps: ['$UTF8ToString'],
+  sf_pads_publish__sig: 'vp',
+  sf_pads_publish: (report) => {
+    window.sandfightPads = UTF8ToString(report)
+      .split(';')
+      .filter(Boolean)
+      .map((entry) => {
+        const [name, x, y, width, height, idle] = entry.split(' ');
+        return { name, x: +x, y: +y, width: +width, height: +height, idle: idle === '1' };
+      });
+  },
+
   sf_scene_publish__sig: 'viiiii',
   sf_scene_publish: (frame, x, y, start, done) => {
     window.sandfightScene = { frame, x, y, start: start < 0 ? null : start, done: done !== 0 };

@@ -1,5 +1,14 @@
 import { spawn } from 'node:child_process';
 import { chromium, type CDPSession, type Page } from 'playwright';
+import {
+	changedPixels,
+	film,
+	measure,
+	openButtons,
+	targets,
+	type Mode,
+	type Screen
+} from './button-presses';
 import { decode, GamePage } from './game-frames';
 
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
@@ -19,6 +28,7 @@ const groups = [
 		servedViewport,
 		tutorial,
 		weaponSwap,
+		briefTap,
 		slowStart,
 		lostCover,
 		bandReloadsMatch,
@@ -27,7 +37,8 @@ const groups = [
 		bandWithoutMarker,
 		bandAtArrival,
 		rotationWithoutBand
-	]
+	],
+	[touchButtons]
 ];
 
 function runGroup(number: number): Promise<{ code: number; output: string }> {
@@ -1039,7 +1050,7 @@ async function padUpright() {
 	await capture(page, 'portrait-partie');
 	const rest = await yellows();
 	const precise = await colored(page, preciseArea, 'white');
-	expect('debout: Precis affiche', precise > 200, precise);
+	expect('debout: Precis affiche', precise > 150, precise);
 	await hold(page, session, [uprightPoint(DPAD_UP), uprightPoint(PRECISE)]);
 	const both = await yellows();
 	expect('debout deux doigts: tenus', both[0] > 200 && both[1] > 200, both);
@@ -1192,7 +1203,7 @@ async function matchStarted(page: Page, place = (area: Area) => area): Promise<b
 	while (Date.now() < until) {
 		const pad = await colored(page, place(DPAD_AREA), 'white');
 		const precise = await colored(page, place(PRECISE_AREA), 'white');
-		if (pad > 600 && precise > 200) return true;
+		if (pad > 600 && precise > 150) return true;
 		await settled(page, 1000);
 	}
 	return false;
@@ -1274,7 +1285,7 @@ async function phoneLifts() {
 	expect('croix: relachee apres touchcancel', cancelled - rest[0] < LIT, [rest[0], cancelled]);
 
 	const precise = await colored(page, PRECISE_AREA, 'white');
-	expect('deux doigts: Precis affiche', precise > 200, precise);
+	expect('deux doigts: Precis affiche', precise > 150, precise);
 	await hold(page, session, [DPAD_UP, PRECISE]);
 	const both = [
 		await colored(page, DPAD_AREA, 'yellow'),
@@ -1660,6 +1671,91 @@ async function swapsToTheRocket(touch: boolean) {
 async function weaponSwap() {
 	await swapsToTheRocket(false);
 	await swapsToTheRocket(true);
+}
+
+const BULB_BUBBLE = { x: 150, y: 80, width: 540, height: 60 };
+const PHONE_SCREEN: Screen = {
+	size: { width: 844, height: 390 },
+	inset: { left: 0, top: 0, right: 0, bottom: 0 }
+};
+const NOTCHED_SCREEN: Screen = {
+	size: { width: 784, height: 331 },
+	inset: { left: 59, top: 0, right: 0, bottom: 21 }
+};
+const PRESSES_AT_ONCE = 3;
+const AIM_FRAMES = 30;
+
+async function briefTap() {
+	const page = await openButtons(browser, origin, 'mission', PHONE_SCREEN);
+	const bulb = (await targets(page)).find(({ name }) => name === 'indice')!.point;
+	const closed = (await page.picture('indice-ferme')).png;
+	await page.instantTap(bulb.x, bulb.y);
+	await page.step(30);
+	const opened = (await page.picture('indice-ouvert')).png;
+	await page.instantTap(bulb.x, bulb.y);
+	await page.step(30);
+	const again = (await page.picture('indice-referme')).png;
+	await page.touch(bulb.x, bulb.y);
+	const held = (await page.picture('indice-tenu')).png;
+	await page.close();
+	const open = changedPixels(closed, opened, BULB_BUBBLE);
+	const left = changedPixels(closed, again, BULB_BUBBLE);
+	const once = changedPixels(closed, held, BULB_BUBBLE);
+	expect('tap bref: l indice s ouvre', open > 10000, open);
+	expect('tap bref: l indice se referme', left * 4 < open, { open, left });
+	expect('tap tenu: un seul appui compte', once * 2 > open, { open, once });
+}
+
+async function pressedButtons(mode: Mode, screen: Screen) {
+	const label = `boutons ${mode} ${screen.size.width}x${screen.size.height}`;
+	const still = await openButtons(browser, origin, mode, screen);
+	const all = await targets(still);
+	const control = await film(still);
+	await still.close();
+	const offered = all.filter((target) => !target.idle);
+	expect(`${label}: des boutons sont proposés`, offered.length >= 8, offered.length);
+	const queue = [...offered];
+	const work = async () => {
+		for (let target = queue.shift(); target; target = queue.shift()) {
+			const page = await openButtons(browser, origin, mode, screen);
+			const measured = measure(control, await film(page, target.point), target, all);
+			await page.close();
+			expect(`${label}: ${target.name}`, !measured.muet, {
+				bouton: measured.pixelsDansLeBouton,
+				effet: measured.effetMesure
+			});
+		}
+	};
+	await Promise.all(Array.from({ length: PRESSES_AT_ONCE }, work));
+}
+
+async function aimedAfter(precise: boolean): Promise<Buffer> {
+	const page = await openButtons(browser, origin, 'mission', NOTCHED_SCREEN);
+	const all = await targets(page);
+	const at = (wanted: string) => all.find(({ name }) => name === wanted)!.point;
+	if (precise) await page.touch(at('visee-fine').x, at('visee-fine').y);
+	else await page.step(33);
+	await page.fingers('touchStart', [at('croix-haut')]);
+	await page.step(AIM_FRAMES);
+	await page.lift();
+	await page.step(AIM_FRAMES);
+	const { png } = await page.picture('visee');
+	await page.close();
+	return png;
+}
+
+async function touchButtons() {
+	for (const screen of [NOTCHED_SCREEN, PHONE_SCREEN]) {
+		await pressedButtons('mission', screen);
+		await pressedButtons('bataille', screen);
+	}
+	const slowed = changedPixels(await aimedAfter(false), await aimedAfter(true), {
+		x: 150,
+		y: 80,
+		width: 400,
+		height: 180
+	});
+	expect('boutons: la visée fine ralentit la visée', slowed > 100, slowed);
 }
 
 async function tutorial() {

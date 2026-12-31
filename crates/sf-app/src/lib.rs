@@ -14,6 +14,7 @@ pub mod bench_checks;
 #[cfg(not(target_os = "emscripten"))]
 pub mod bench_run;
 pub mod bindings;
+pub mod brief_tap;
 pub mod brush;
 mod building_fx;
 pub mod building_view;
@@ -33,6 +34,7 @@ pub mod draw_stats;
 pub mod effects;
 pub mod escape;
 pub mod fast_forward;
+pub mod fine_aim;
 pub mod fit;
 #[cfg(test)]
 mod fit_audit;
@@ -80,6 +82,8 @@ pub mod net_backend;
 pub mod online;
 pub mod pad_clearance;
 pub mod pad_needs;
+#[cfg(any(test, target_os = "emscripten"))]
+pub mod pad_report;
 pub mod page_scroll;
 pub mod parachute;
 pub mod particles;
