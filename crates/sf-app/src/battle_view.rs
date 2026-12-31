@@ -89,8 +89,9 @@ pub use hud::{ChatMenuView, HudFrame};
 pub(crate) use idle_marks::draw_exhaust;
 use idle_marks::{draw_blink, draw_glint, draw_sweat};
 use labels::{OutlineStyle, draw_outlined, hp_label_style};
+pub(crate) use labels::{Pending, Tag, marker_zone, place_text};
 use labels::{floater_top, stack_labels};
-pub(crate) use labels::{hp_label_rect, outlined, place_text, world_text_scale};
+pub(crate) use labels::{hp_label_rect, outlined, world_text_scale};
 pub use rope::{
     clear_of_terrain, drawn_rope_length, rope_points, rope_reach, rope_thickness, thrown_rope,
 };
@@ -207,6 +208,7 @@ struct UnitTag {
 #[derive(Default)]
 struct Scratch {
     anchors: Anchors,
+    pending: Vec<Pending>,
     rows: Vec<(i32, crate::liquids::Liquid)>,
     veil: Vec<(i32, Color)>,
     labels: Vec<ViewRect>,
@@ -395,8 +397,7 @@ impl BattleView {
         self.draw_crates(d, frame, &to_screen);
         scratch.labels.clear();
         scratch.anchors.clear();
-        let tags_into = (&mut scratch.labels, &mut scratch.anchors);
-        self.draw_vehicles(d, ui, frame, tags_into, &to_screen);
+        self.draw_vehicles(d, ui, frame, &mut scratch.pending, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         self.draw_warps(d, frame.effects, zoom, &to_screen);
@@ -406,8 +407,7 @@ impl BattleView {
         scratch.overheads.clear();
         let mut tags: Vec<UnitTag> = Vec::new();
         self.draw_foundations(d, frame, &to_screen);
-        let tags_into = (&mut scratch.labels, &mut scratch.anchors);
-        self.draw_buildings(d, ui, frame, tags_into, &to_screen);
+        self.draw_buildings(d, ui, frame, &mut scratch.pending, &to_screen);
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
             if !unit.exposed() {
@@ -631,12 +631,17 @@ impl BattleView {
         }
         drop(units_draw);
         let outline_gap = hp_label_style(theme().text, label_scale).gap;
-        let mut boxes: Vec<(u8, ViewRect)> = tags
+        let mut boxes: Vec<(u8, ViewRect, Option<ViewRect>)> = tags
             .iter()
-            .map(|tag| (tag.unit, outlined(tag.hp_label, outline_gap)))
+            .map(|tag| {
+                let zone = tag
+                    .marker
+                    .map(|center| marker_zone(center, tag.hp_label.y - gap, zoom));
+                (tag.unit, outlined(tag.hp_label, outline_gap), zone)
+            })
             .collect();
         stack_labels(&mut boxes, game.active_unit(), &mut scratch.labels);
-        for (tag, &(_, stacked)) in tags.iter().zip(&boxes) {
+        for (tag, &(_, stacked, _)) in tags.iter().zip(&boxes) {
             let lift = outlined(tag.hp_label, outline_gap).y - stacked.y;
             let hp_label = tag.hp_label.shifted(0, -lift);
             let position = (hp_label.x, hp_label.y);
@@ -651,18 +656,14 @@ impl BattleView {
                 .anchors
                 .push((Struck::Unit(tag.unit), hp_label, lift));
             if let Some(center_x) = tag.marker {
-                let [tip, right, left] =
-                    marker_points(center_x, position.1 - gap, zoom, frame.seconds);
-                d.draw_triangle(
-                    Vector2::new(tip.0 as f32, tip.1 as f32),
-                    Vector2::new(right.0 as f32, right.1 as f32),
-                    Vector2::new(left.0 as f32, left.1 as f32),
-                    color(tag.tint),
-                );
+                let at = (center_x, position.1 - gap);
+                self.draw_marker(d, at, (zoom, frame.seconds), tag.tint);
             }
         }
         let walker_tags = (&mut scratch.rows, &mut scratch.labels);
         self.draw_walkers(d, ui, frame, walker_tags, &to_screen);
+        let tags_into = (&mut scratch.labels, &mut scratch.anchors);
+        self.draw_pending(d, ui, frame, &mut scratch.pending, tags_into);
         self.draw_shields(d, frame, &to_screen);
         for projectile in game.projectiles() {
             let id = projectile_sprite(projectile.weapon, projectile.load);

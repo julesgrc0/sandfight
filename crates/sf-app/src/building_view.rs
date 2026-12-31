@@ -1,5 +1,5 @@
 use crate::battle_view::{
-    Anchors, BattleView, Placement, WorldFrame, draw_range_ring, hp_label_rect, place_text,
+    BattleView, Pending, Placement, Tag, WorldFrame, draw_range_ring, hp_label_rect,
 };
 use crate::building_fx::barrel_angle;
 use crate::effects::Struck;
@@ -10,6 +10,7 @@ use crate::staging::unfold_height;
 use crate::theme::theme;
 use crate::ui::UiResources;
 use raylib::prelude::*;
+use sf_assets::Rgba;
 use sf_core::{IRect, IVec2, hash32};
 use sf_game::{Building, BuildingKind, Facing};
 
@@ -64,7 +65,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         ui: &UiResources,
         frame: &WorldFrame,
-        (labels, anchors): (&mut Vec<ViewRect>, &mut Anchors),
+        pending: &mut Vec<Pending>,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let game = frame.game;
@@ -154,32 +155,28 @@ impl BattleView {
                 building.charges
             };
             let counter = (!stocked).then(|| (count.to_string(), theme().text));
-            let mut stocked_top = stocked.then_some(roof);
-            let mut health = true;
-            for (text, tint) in
-                std::iter::once((building.hp.to_string(), self.team_color(player))).chain(counter)
-            {
+            let tag = |text: String, roof: i32, air: i32, tint: Rgba| {
                 let size = (ui.text_width(&text, scale), ui.text_size(scale));
-                let wanted = hp_label_rect((origin.0, roof), width, None, size, gap);
-                let label = place_text(labels, wanted, scale);
-                if let Some(stock) = stocked_top.take() {
-                    let lift = wanted.y - label.y;
-                    draw_stock(d, building, (origin.0, top - lift), width, zoom);
-                    labels.push(ViewRect {
-                        x: origin.0,
-                        y: stock - lift,
-                        w: width,
-                        h: top - stock,
-                    });
-                }
-                if health {
-                    let target = Struck::Building(building.id);
-                    anchors.push((target, label, wanted.y - label.y));
-                    health = false;
-                }
-                self.draw_tag(d, ui, &text, (label.x, label.y), tint, scale);
-                roof = label.y;
-            }
+                let rect = hp_label_rect((origin.0, roof), width, None, size, air);
+                Tag { text, rect, tint }
+            };
+            let number = tag(building.hp.to_string(), roof, gap, self.team_color(player));
+            let above = counter.map(|(text, tint)| {
+                let air = gap.max(2 * scale);
+                tag(text, number.rect.y, air, tint)
+            });
+            pending.push(Pending {
+                target: Struck::Building(building.id),
+                number,
+                above,
+                marker: None,
+                stock: stocked.then_some(ViewRect {
+                    x: origin.0,
+                    y: roof,
+                    w: width,
+                    h: top - roof,
+                }),
+            });
         }
     }
 }
@@ -196,7 +193,7 @@ fn stock_top(building: &Building, top: i32, width: i32, zoom: f32) -> i32 {
     top - (2 * slot).max(4) - gap
 }
 
-fn draw_stock(
+pub(crate) fn draw_stock(
     d: &mut impl RaylibDraw,
     building: &Building,
     (left, top): (i32, i32),
