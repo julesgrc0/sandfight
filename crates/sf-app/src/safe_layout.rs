@@ -10,6 +10,7 @@ pub struct SafeScreen {
     pub screen: (i32, i32),
     pub area: Rect,
     pub scale: i32,
+    pub world_scale: i32,
     head: i32,
     foot: i32,
     players: usize,
@@ -22,6 +23,7 @@ impl SafeScreen {
             screen,
             area,
             scale,
+            world_scale: scale.min(2),
             head: hud_layout((area.w, area.h), scale).top_bar.h,
             foot: weapon_card_band(scale),
             players: 0,
@@ -32,6 +34,13 @@ impl SafeScreen {
         SafeScreen {
             head: hud_layout_for(self.size(), self.scale, players).top_bar.h,
             players,
+            ..self
+        }
+    }
+
+    pub fn with_world_scale(self, world_scale: i32) -> SafeScreen {
+        SafeScreen {
+            world_scale,
             ..self
         }
     }

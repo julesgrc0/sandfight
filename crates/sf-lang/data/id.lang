@@ -2173,6 +2173,12 @@ Kipas angin
 Toucher la cible hors de portée grâce au souffle
 Kenai target jauh dengan bantuan angin
 
+Poser la soufflerie derrière soi
+Pasang kipas di belakang
+
+Changer d'arme
+Ganti senjata
+
 Franchir la fosse grâce au souffle
 Seberangi lubang dengan bantuan angin
 
@@ -2926,8 +2932,8 @@ Pasang ranjau kedua lebih jauh, lalu mundur
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Pasang kipas di belakang, ke tepi, lalu lompat ke kanan
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
-Pasang kipas di belakang, tembak 30 derajat, di 67%
+Poser la soufflerie derrière soi, prendre la roquette, puis tirer à 30 degrés et 67 %
+Pasang kipas di belakang, ambil roket, tembak 30 derajat, di 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
 Pasang tesla di tepi air untuk mengenai target
@@ -3088,8 +3094,8 @@ Di gundukan
 Tir croisé
 Tembakan silang
 
-Tirer deux roquettes à 40 degrés, lâchées à 67 %
-Tembak dua roket 40 derajat, di 67%
+Prendre la roquette, puis tirer deux fois à 40 degrés, lâché à 67 %
+Ambil roket, lalu tembak dua kali 40 derajat, di 67%
 
 Tirer par-dessus la falaise depuis le bassin
 Tembak melewati tebing dari kolam
@@ -3288,3 +3294,10 @@ Terbang ke zona, di atas lava
 
 À bonne distance
 Di jarak aman
+
+1 tir
+1 tembakan
+
+{0} tirs
+{0} tembakan
+

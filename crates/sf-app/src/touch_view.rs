@@ -291,6 +291,8 @@ struct Skin {
 }
 
 const IDLE_ALPHA: f32 = 0.45;
+const SOLID_ALPHA: f32 = 0.92;
+const SOLID_SHADOW: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Presence {
@@ -340,6 +342,38 @@ fn skin(opacity: PadOpacity, filled: bool, press: f32, presence: Presence) -> Sk
         glyph: presence.apply(glyph),
         shadow: presence.apply(faded(SHADOW, opacity.resting_alpha())),
         ripple: presence.apply(ripple),
+    }
+}
+
+fn solid_skin(filled: bool, press: f32, idle: bool) -> Skin {
+    let colors = theme();
+    let amount = if idle { 0.0 } else { clamp01(press) };
+    let lit = filled && !idle;
+    let base = if lit { colors.accent } else { colors.button };
+    let glyph = match (idle, lit) {
+        (true, _) => colors.text_dim,
+        (false, true) => colors.background,
+        (false, false) => mixed(colors.text, colors.background, amount),
+    };
+    Skin {
+        body: faded(mixed(base, colors.accent, amount), SOLID_ALPHA),
+        edge: colors.background,
+        glyph,
+        shadow: faded(SHADOW, SOLID_SHADOW),
+        ripple: faded(colors.accent, SOLID_ALPHA),
+    }
+}
+
+fn worn_skin(
+    opacity: PadOpacity,
+    filled: bool,
+    press: f32,
+    (presence, solid): (Presence, bool),
+) -> Skin {
+    match presence {
+        Presence::Live if solid => solid_skin(filled, press, false),
+        Presence::Idle if solid => solid_skin(filled, press, true),
+        _ => skin(opacity, filled, press, presence),
     }
 }
 
@@ -603,7 +637,7 @@ fn draw_dpad(d: &mut impl RaylibDraw, view: &PadView) {
         w: up.w,
         h: left.h,
     };
-    let resting = skin(view.opacity, false, 0.0, presence);
+    let resting = view.look(false, 0.0, presence);
     let drop = (button_shadow(view.scale) - tilt.1.max(0)).max(0);
     for rect in [left, right, down] {
         fill(d, rect.x, rect.y + rect.h, rect.w, drop, resting.shadow);
@@ -611,7 +645,7 @@ fn draw_dpad(d: &mut impl RaylibDraw, view: &PadView) {
     draw_hub(d, hub, thickness, &resting);
     for (rect, side) in arms {
         let press = view.press(PadPart::Dpad, arm_slot(side));
-        let arm = skin(view.opacity, false, press, presence);
+        let arm = view.look(false, press, presence);
         let body = arm_body(&rect, side, thickness);
         fill(d, body.x, body.y, body.w, body.h, arm.body);
         arm_outline(d, &rect, side, thickness, arm.edge);
@@ -754,7 +788,7 @@ fn draw_face_button(
     let part = PadPart::Button(control);
     let press = view.press(part, slot);
     let filled = control == PadControl::Cross;
-    let look = skin(view.opacity, filled, press, view.presence(part));
+    let look = view.look(filled, press, view.presence(part));
     let shadow = button_shadow(view.scale);
     let offset = sink_offset(press, shadow);
     let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
@@ -869,6 +903,7 @@ pub struct ButtonStyle {
     pub opacity: PadOpacity,
     pub scale: i32,
     pub presence: Presence,
+    pub solid: bool,
 }
 
 fn draw_body(d: &mut impl RaylibDraw, body: &ViewRect, scale: i32, look: &Skin) {
@@ -901,7 +936,7 @@ pub fn draw_raised<D: RaylibDraw>(
     style: ButtonStyle,
     content: impl FnOnce(&mut D, &ViewRect, Rgba),
 ) {
-    let look = skin(style.opacity, filled, press, style.presence);
+    let look = worn_skin(style.opacity, filled, press, (style.presence, style.solid));
     let sunk = sink(rect, press, button_shadow(style.scale));
     let body = sunk.body;
     fill(d, body.x, body.y + body.h, body.w, sunk.shadow, look.shadow);
@@ -928,6 +963,7 @@ fn draw_button(
         opacity: view.opacity,
         scale: view.scale,
         presence: view.presence(part),
+        solid: view.solid,
     };
     let icon_scale = (rect.h / ICON_SIZE).clamp(1, view.scale);
     draw_raised(d, rect, press, false, style, |d, body, glyph| {
@@ -944,9 +980,14 @@ pub struct PadView<'a> {
     pub hatch: Option<Hatch>,
     pub scale: i32,
     pub veiled: PadParts,
+    pub solid: bool,
 }
 
 impl PadView<'_> {
+    fn look(&self, filled: bool, press: f32, presence: Presence) -> Skin {
+        worn_skin(self.opacity, filled, press, (presence, self.solid))
+    }
+
     fn presence(&self, part: PadPart) -> Presence {
         if self.layout.idle.contains(part) {
             Presence::Idle
@@ -989,33 +1030,128 @@ impl PadView<'_> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Outline {
+    Round { center: (i32, i32), radius: f32 },
+    Frame(ViewRect),
+}
+
+impl Outline {
+    pub fn grown(self, by: i32) -> Outline {
+        match self {
+            Outline::Round { center, radius } => Outline::Round {
+                center,
+                radius: radius + by as f32,
+            },
+            Outline::Frame(rect) => Outline::Frame(ViewRect {
+                x: rect.x - by,
+                y: rect.y - by,
+                w: rect.w + 2 * by,
+                h: rect.h + 2 * by,
+            }),
+        }
+    }
+
+    pub fn distance(&self, other: &Outline) -> f32 {
+        let beyond = |point: f32, start: i32, length: i32| {
+            (start as f32 - point)
+                .max(point - (start + length) as f32)
+                .max(0.0)
+        };
+        let from_rect = |(x, y): (i32, i32), rect: &ViewRect| {
+            beyond(x as f32, rect.x, rect.w).hypot(beyond(y as f32, rect.y, rect.h))
+        };
+        match (self, other) {
+            (
+                Outline::Round { center, radius },
+                Outline::Round {
+                    center: at,
+                    radius: far,
+                },
+            ) => ((center.0 - at.0) as f32).hypot((center.1 - at.1) as f32) - radius - far,
+            (Outline::Round { center, radius }, Outline::Frame(rect))
+            | (Outline::Frame(rect), Outline::Round { center, radius }) => {
+                from_rect(*center, rect) - radius
+            }
+            (Outline::Frame(one), Outline::Frame(two)) => {
+                let gap = |a: i32, al: i32, b: i32, bl: i32| (b - a - al).max(a - b - bl);
+                gap(one.x, one.w, two.x, two.w).max(gap(one.y, one.h, two.y, two.h)) as f32
+            }
+        }
+    }
+}
+
+pub fn outline_of(layout: &PadLayout, part: PadPart, rect: ViewRect) -> Outline {
+    let face = match part {
+        PadPart::Button(control) => layout.face.button_center(control),
+        PadPart::Dpad => None,
+    };
+    face.map_or(Outline::Frame(rect), |center| Outline::Round {
+        center: (center.0.round() as i32, center.1.round() as i32),
+        radius: body_radius(layout.face.radius),
+    })
+}
+
+pub fn beacon_reach(layout: &PadLayout, part: PadPart, rect: ViewRect, scale: i32) -> i32 {
+    let worn = outline_of(layout, part, rect);
+    layout
+        .parts()
+        .into_iter()
+        .filter(|(other, _)| *other != part)
+        .map(|(other, at)| worn.distance(&outline_of(layout, other, at)).floor() as i32)
+        .fold(BEACON_REACH * scale, i32::min)
+        .max(0)
+}
+
+pub fn beacon_parts(
+    layout: &PadLayout,
+    blocked: Option<&ViewRect>,
+    parts: PadParts,
+) -> Vec<(PadPart, ViewRect)> {
+    layout
+        .enabled_parts(blocked)
+        .into_iter()
+        .filter(|(part, _)| parts.contains(*part) && !layout.idle.contains(*part))
+        .collect()
+}
+
+fn draw_outline(
+    d: &mut impl RaylibDraw,
+    worn: Outline,
+    (thickness, pixel): (i32, i32),
+    tint: Rgba,
+) {
+    match worn {
+        Outline::Frame(rect) => outline(d, &rect, thickness, tint),
+        Outline::Round { center, radius } => Disc {
+            center,
+            radius,
+            pixel,
+        }
+        .ring(d, thickness, tint),
+    }
+}
+
 pub fn draw_beacons(
     d: &mut impl RaylibDraw,
-    layout: &PadLayout,
+    (layout, blocked): (&PadLayout, Option<&ViewRect>),
     parts: PadParts,
     clock: f32,
     animated: bool,
     scale: i32,
 ) {
     let accent = theme().accent;
-    let thickness = border(scale);
-    for (part, rect) in layout.parts() {
-        if !parts.contains(part) {
-            continue;
-        }
-        outline(d, &rect, thickness, accent);
+    let pen = (border(scale), PIXEL_UNIT * scale);
+    for (part, rect) in beacon_parts(layout, blocked, parts) {
+        let worn = outline_of(layout, part, rect);
+        draw_outline(d, worn, pen, accent);
         if !animated {
             continue;
         }
         let phase = clock.rem_euclid(BEACON_PERIOD) / BEACON_PERIOD;
-        let grow = ((BEACON_REACH * scale) as f32 * phase).round() as i32;
-        let grown = ViewRect {
-            x: rect.x - grow,
-            y: rect.y - grow,
-            w: rect.w + 2 * grow,
-            h: rect.h + 2 * grow,
-        };
-        outline(d, &grown, thickness, faded(accent, 1.0 - phase));
+        let reach = beacon_reach(layout, part, rect, scale);
+        let grow = (reach as f32 * phase).round() as i32;
+        draw_outline(d, worn.grown(grow), pen, faded(accent, 1.0 - phase));
     }
 }
 
@@ -1103,6 +1239,7 @@ mod tests {
                 hatch: None,
                 scale: 2,
                 veiled,
+                solid: false,
             };
             (view.presence(part), view.press(part, slot))
         };
@@ -1138,6 +1275,7 @@ mod tests {
                 hatch: None,
                 scale: 2,
                 veiled: PadParts::default(),
+                solid: false,
             };
             (
                 view.presence(part),
@@ -1265,6 +1403,71 @@ mod tests {
     fn over(top: Rgba, under: Rgba) -> Rgba {
         let solid = Rgba { a: 255, ..top };
         mixed(under, solid, f32::from(top.a) / 255.0)
+    }
+
+    #[test]
+    fn mission_buttons_read_over_the_palest_sky_and_clouds() {
+        let mut skies = vec![Rgba::hex(0xffffff)];
+        for look in sf_assets::look::Look::ALL {
+            skies.extend(crate::look::sky_bands(look));
+        }
+        let mut faint = Vec::new();
+        let mut edges = std::collections::BTreeSet::new();
+        for filled in [false, true] {
+            for (idle, least) in [(false, 4.5), (true, 3.0)] {
+                for press in [0.0, 1.0] {
+                    if idle && press > 0.0 {
+                        continue;
+                    }
+                    let look = solid_skin(filled, press, idle);
+                    edges.insert((look.edge.r, look.edge.g, look.edge.b, look.edge.a));
+                    for &sky in &skies {
+                        let body = over(look.body, sky);
+                        let glyph = over(look.glyph, body);
+                        let (a, b) = (luminance(body) + 0.05, luminance(glyph) + 0.05);
+                        let ratio = a.max(b) / a.min(b);
+                        if ratio < least {
+                            faint.push((filled, idle, press, sky, ratio));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            faint.is_empty(),
+            "{}: {:?}",
+            faint.len(),
+            &faint[..faint.len().min(5)]
+        );
+        assert_eq!(edges.len(), 1, "{edges:?}");
+    }
+
+    #[test]
+    fn a_beacon_never_reaches_a_neighbouring_button() {
+        for (screen, coarse) in crate::setup_layout::TEST_SCREENS {
+            if !coarse {
+                continue;
+            }
+            let scale = crate::layout::mission_scale(screen, coarse);
+            let mut layout = pad_layout(screen, 60, 0);
+            crate::mission_framing::mission_layout(&mut layout, true);
+            let parts = layout.parts();
+            for &(part, rect) in &parts {
+                let reach = beacon_reach(&layout, part, rect, scale);
+                assert!(reach >= 1, "{screen:?} {part:?} {reach}");
+                let worn = outline_of(&layout, part, rect);
+                let round = matches!(worn, Outline::Round { .. });
+                let face = matches!(part, PadPart::Button(c) if FACE_CONTROLS.contains(&c));
+                assert_eq!(round, face, "{part:?}");
+                for &(other, at) in parts.iter().filter(|(other, _)| *other != part) {
+                    let neighbour = outline_of(&layout, other, at);
+                    assert!(
+                        worn.grown(reach).distance(&neighbour) >= 0.0,
+                        "{screen:?} {part:?} {other:?} {reach}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

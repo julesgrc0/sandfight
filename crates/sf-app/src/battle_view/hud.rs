@@ -134,6 +134,7 @@ impl BattleView {
         let colors = theme();
         let layout = &bar.layout;
         let style = ButtonStyle {
+            solid: false,
             opacity: bar.opacity,
             scale,
             presence: Presence::Live,

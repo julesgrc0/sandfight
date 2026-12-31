@@ -2173,6 +2173,12 @@ El ventilador
 Toucher la cible hors de portée grâce au souffle
 Alcanza el blanco lejano gracias al viento
 
+Poser la soufflerie derrière soi
+Poner el ventilador detrás
+
+Changer d'arme
+Cambiar de arma
+
 Franchir la fosse grâce au souffle
 Cruza el foso gracias al viento
 
@@ -2926,8 +2932,8 @@ Poner la segunda mina más lejos y retroceder
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Poner el ventilador detrás, ir al borde y saltar a la derecha
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
-Poner el ventilador detrás y disparar a 30 grados, al 67%
+Poser la soufflerie derrière soi, prendre la roquette, puis tirer à 30 degrés et 67 %
+Poner el ventilador detrás, coger el cohete y disparar a 30 grados, al 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
 Poner la tesla al borde del agua para alcanzar el blanco
@@ -3088,8 +3094,8 @@ En el montículo
 Tir croisé
 Fuego cruzado
 
-Tirer deux roquettes à 40 degrés, lâchées à 67 %
-Disparar dos cohetes a 40 grados, al 67%
+Prendre la roquette, puis tirer deux fois à 40 degrés, lâché à 67 %
+Coger el cohete y disparar dos veces a 40 grados, al 67%
 
 Tirer par-dessus la falaise depuis le bassin
 Disparar sobre el acantilado desde el estanque
@@ -3288,3 +3294,10 @@ Volar hasta la zona, sobre la lava
 
 À bonne distance
 A buena distancia
+
+1 tir
+1 disparo
+
+{0} tirs
+{0} disparos
+

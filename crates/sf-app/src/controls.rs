@@ -39,6 +39,7 @@ pub struct BattleControls {
     stale_pointer: bool,
     menu_open: bool,
     menu_locked: bool,
+    swap: Option<WeaponKind>,
     right_press: Option<RightPress>,
     layout: Option<HudLayout>,
     menu_cursor: Option<usize>,
@@ -229,6 +230,17 @@ impl BattleControls {
         self.menu_open &= !locked;
     }
 
+    pub fn set_swap(&mut self, swap: Option<WeaponKind>) {
+        self.swap = swap;
+    }
+
+    fn ask_for_weapons(&mut self, commands: &mut Vec<Command>) {
+        match self.swap.filter(|_| self.menu_locked) {
+            Some(weapon) => commands.push(Command::SelectWeapon(weapon)),
+            None => self.menu_open = !self.menu_open,
+        }
+    }
+
     pub fn set_choice_buttons(&mut self, buttons: Option<[Rect; 3]>) {
         self.choice_buttons = buttons;
     }
@@ -414,9 +426,9 @@ impl BattleControls {
             }
         }
         if self.pressed(Action::WeaponMenu, frame) {
-            self.menu_open = !self.menu_open;
+            self.ask_for_weapons(&mut commands);
         }
-        self.track_right_button(frame);
+        self.track_right_button(frame, &mut commands);
         if matches!(game.phase(), Phase::Retreat | Phase::TimeChoice) {
             self.menu_open = false;
         }
@@ -475,7 +487,7 @@ impl BattleControls {
         }
     }
 
-    fn track_right_button(&mut self, frame: &FrameInput) {
+    fn track_right_button(&mut self, frame: &FrameInput, commands: &mut Vec<Command>) {
         if frame.right_pressed {
             self.right_press = Some(RightPress {
                 origin: frame.mouse,
@@ -489,7 +501,7 @@ impl BattleControls {
             && let Some(press) = self.right_press.take()
             && !press.dragged
         {
-            self.menu_open = !self.menu_open;
+            self.ask_for_weapons(commands);
         }
     }
 
@@ -531,6 +543,7 @@ mod tests {
     use sf_game::Aiming;
     use sf_game::GameEvent;
     use sf_game::VehicleKind;
+    use sf_game::tutorial::{Course, Level, Outcome, Subject};
 
     fn held(keys: &[Key]) -> FrameInput {
         FrameInput {
@@ -1574,5 +1587,88 @@ mod tests {
         assert!(game.charging());
         drive(&mut game, &mut controls, &FrameInput::default(), None, 1);
         assert_eq!(game.projectiles()[0].homing, Some(cell));
+    }
+
+    fn mission_game() -> Course {
+        Course::new(Subject::Weapon(WeaponKind::Turret), Level::Hard)
+    }
+
+    #[test]
+    fn the_weapon_key_swaps_the_two_weapons_of_a_mission() {
+        let course = mission_game();
+        let game = course.game();
+        let mut controls = controls_for(game);
+        controls.lock_menu(true);
+        controls.set_swap(course.other_weapon());
+        let swapped = vec![Command::SelectWeapon(WeaponKind::Rocket)];
+        let key = controls.input(&pressed(&[Key::Tab]), None, game);
+        assert_eq!(key.commands, swapped);
+        assert!(!controls.menu_open());
+        let triangle = controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, game);
+        assert_eq!(triangle.commands, swapped);
+        assert!(!controls.menu_open());
+        let press = controls.input(&right_press((50.0, 50.0)), None, game);
+        assert!(press.commands.is_empty());
+        let release = controls.input(&right_release((50.0, 50.0)), None, game);
+        assert_eq!(release.commands, swapped);
+        assert!(!controls.menu_open());
+        controls.set_swap(None);
+        let key = controls.input(&pressed(&[Key::Tab]), None, game);
+        controls.input(&right_press((50.0, 50.0)), None, game);
+        let release = controls.input(&right_release((50.0, 50.0)), None, game);
+        assert!(key.commands.is_empty() && release.commands.is_empty());
+        assert!(!controls.menu_open());
+    }
+
+    fn play(
+        course: &mut Course,
+        controls: &mut BattleControls,
+        frame: &FrameInput,
+        cell: Option<IVec2>,
+    ) {
+        controls.set_swap(course.other_weapon());
+        let input = controls.input(frame, cell, course.game());
+        course.tick(input);
+    }
+
+    fn rest(course: &mut Course, controls: &mut BattleControls, ticks: u32) {
+        for _ in 0..ticks {
+            play(course, controls, &FrameInput::default(), None);
+        }
+    }
+
+    #[test]
+    fn the_fan_mission_is_won_from_the_controls() {
+        let mut course = Course::new(Subject::Weapon(WeaponKind::Fan), Level::Easy);
+        let mut controls = controls_for(course.game());
+        controls.lock_menu(true);
+        let behind = IVec2 { x: 256, y: 129 };
+        play(
+            &mut course,
+            &mut controls,
+            &click_at((0.0, 0.0)),
+            Some(behind),
+        );
+        play(&mut course, &mut controls, &pressed(&[Key::Space]), None);
+        rest(&mut course, &mut controls, 300);
+        assert_eq!(course.step(), 1);
+        assert_eq!(course.game().selected_weapon(), WeaponKind::Fan);
+        play(&mut course, &mut controls, &pressed(&[Key::Tab]), None);
+        assert_eq!(course.game().selected_weapon(), WeaponKind::Rocket);
+        rest(&mut course, &mut controls, 1);
+        for _ in 0..200 {
+            if course.pupil().aim_degrees == 30 {
+                break;
+            }
+            play(&mut course, &mut controls, &held(&[Key::Up]), None);
+        }
+        assert_eq!(course.pupil().aim_degrees, 30);
+        rest(&mut course, &mut controls, 1);
+        play(&mut course, &mut controls, &pressed(&[Key::Space]), None);
+        for _ in 0..59 {
+            play(&mut course, &mut controls, &held(&[Key::Space]), None);
+        }
+        rest(&mut course, &mut controls, 600);
+        assert_eq!(course.outcome(), Some(Outcome::Won));
     }
 }

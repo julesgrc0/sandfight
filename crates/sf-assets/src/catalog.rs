@@ -188,6 +188,8 @@ pub enum SpriteId {
     UiField,
     UiKnob,
     UiStar,
+    MarkTarget,
+    MarkTargetTip,
     UnitLaugh,
     UnitScared,
     UnitCold,
@@ -304,6 +306,7 @@ pub enum SpriteId {
     HeldFort,
     HeldInterceptor,
     BuildingTurret,
+    BuildingTurretBarrel,
     BuildingInterceptor,
     WeaponTesla,
     CardTesla,
@@ -317,7 +320,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 226] = [
+    pub const ALL: [SpriteId; 229] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -418,6 +421,8 @@ impl SpriteId {
         SpriteId::UiField,
         SpriteId::UiKnob,
         SpriteId::UiStar,
+        SpriteId::MarkTarget,
+        SpriteId::MarkTargetTip,
         SpriteId::UnitLaugh,
         SpriteId::UnitScared,
         SpriteId::UnitCold,
@@ -534,6 +539,7 @@ impl SpriteId {
         SpriteId::HeldFort,
         SpriteId::HeldInterceptor,
         SpriteId::BuildingTurret,
+        SpriteId::BuildingTurretBarrel,
         SpriteId::BuildingInterceptor,
         SpriteId::WeaponTesla,
         SpriteId::CardTesla,
@@ -669,6 +675,8 @@ impl SpriteId {
             SpriteId::UiField => "ui_field",
             SpriteId::UiKnob => "ui_knob",
             SpriteId::UiStar => "ui_star",
+            SpriteId::MarkTarget => "mark_target",
+            SpriteId::MarkTargetTip => "mark_target_tip",
             SpriteId::PlaneCargo => "plane_cargo",
             SpriteId::PlaneCargoOpen => "plane_cargo_open",
             SpriteId::PlaneJet => "plane_jet",
@@ -772,6 +780,7 @@ impl SpriteId {
             SpriteId::HeldFort => "held_fort",
             SpriteId::HeldInterceptor => "held_interceptor",
             SpriteId::BuildingTurret => "building_turret",
+            SpriteId::BuildingTurretBarrel => "building_turret_barrel",
             SpriteId::BuildingInterceptor => "building_interceptor",
             SpriteId::WeaponTesla => "weapon_tesla",
             SpriteId::CardTesla => "card_tesla",

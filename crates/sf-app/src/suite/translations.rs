@@ -311,6 +311,7 @@ fn every_game_table_is_in_the_catalogue() {
             Tip::Drive,
             Tip::Fly,
             Tip::Leave,
+            Tip::Switch,
         ] {
             texts.push(label(tip, weapon));
         }

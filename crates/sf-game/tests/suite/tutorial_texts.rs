@@ -95,6 +95,7 @@ fn the_figures_rounded_in_the_hints_still_win() {
         pupil.wait(20);
         pupil.order(Command::SelectWeapon(WeaponKind::Rifle));
         pupil.shoot(-20);
+        pupil.fire();
     });
     won(WeaponKind::Clone, Level::Easy, |pupil| {
         pupil.hold(Buttons::FIRE, 86);

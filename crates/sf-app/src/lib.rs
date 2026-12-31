@@ -67,6 +67,7 @@ mod lightning;
 pub mod links;
 pub mod liquids;
 pub mod list_scroll;
+mod live_water;
 pub mod look;
 pub mod map_preview;
 pub mod match_source;
@@ -118,6 +119,7 @@ pub mod staging;
 pub mod stats;
 #[cfg(test)]
 mod suite;
+pub mod target_arrow;
 #[cfg(test)]
 mod test_game;
 pub mod text_bridge;

@@ -27,7 +27,11 @@ impl BattleView {
             .map_or_else(|| unit.rect(), Vehicle::rect);
         let from = to_screen((body.min_x, body.min_y));
         let to = to_screen((body.max_x + 1, body.max_y + 1));
-        let scale = readout_scale(frame.scale);
+        let shown = frame
+            .sight
+            .as_ref()
+            .map_or(frame.scale, |sight| sight.scale);
+        let scale = readout_scale(shown);
         let angle = readout.sight.map(|sight| angle_text(sight.degrees));
         let power = readout.charge.map(|charge| percent_text(charge.power));
         let height = ui.text_size(scale);

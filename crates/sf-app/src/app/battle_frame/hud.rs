@@ -89,10 +89,8 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
     let scale = plan.scale;
     let safe = &plan.safe;
     let hud = &plan.hud;
-    let pad = &plan.pad;
     let viewport = plan.viewport;
     let graphics = ctx.settings.graphics;
-    let ending = plan.ending;
     let bar = &plan.bar;
     let chat_layout = &plan.chat_layout;
     let watching = plan.watching;
@@ -104,32 +102,27 @@ fn draw_mission_or_hud(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<
     let feed_rise = ctx.feed_rise;
     let mut pressed = None;
     if let Some(mission) = &mission {
-        let pause_button = (ctx.touch.shown() && !ending)
-            .then(|| {
-                pad.parts()
-                    .into_iter()
-                    .find(|(part, _)| *part == PadPart::Button(PadControl::Options))
-                    .map(|(_, rect)| rect)
-            })
-            .flatten();
-        ctx.ui.update_text_size(d, scale);
+        let mission_scale = safe.scale;
+        ctx.ui.update_text_size(d, mission_scale);
         ctx.ui.draw_marks(
             d,
             &MarkView {
                 marks: &mission.marks,
                 labels: &ctx.battle.hp_labels(),
+                arrows: &ctx.battle.target_arrows(),
+                spots: &ctx.battle.mark_spots(),
                 origin: (0, 0),
                 camera: view_camera,
                 screen: (viewport.w, viewport.h),
                 area: safe.area,
                 panel: mission.covered,
-                pause: pause_button,
                 clock: run.clock,
                 animated: graphics.animations,
-                scale,
+                scale: mission_scale,
             },
         );
-        pressed = mission.draw_overlay(d, ctx.ui, ctx.battle, scale);
+        pressed = mission.draw_overlay(d, ctx.ui, ctx.battle, mission_scale);
+        ctx.ui.update_text_size(d, scale);
     } else {
         ctx.battle.draw_hud(
             d,
@@ -275,8 +268,8 @@ fn draw_banners(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) {
 
 fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
     let plan = ctx.plan;
-    let scale = plan.scale;
     let safe = &plan.safe;
+    let scale = safe.scale;
     let hud = &plan.hud;
     let pad = &plan.pad;
     let viewport = plan.viewport;
@@ -318,7 +311,11 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
             .iter()
             .map(|hint| chip_size(hint, None, &metrics))
             .collect();
-        let label_height = 2 * ctx.ui.text_size(world_text_scale(scale));
+        let numbers = match ctx.mission {
+            Some(_) => plan.safe.scale,
+            None => world_text_scale(plan.scale),
+        };
+        let label_height = 2 * ctx.ui.text_size(numbers);
         let bodies = ctx
             .battle
             .hatch_bodies(game, view_camera, &viewport, label_height);
@@ -349,8 +346,12 @@ fn draw_touch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>, hatch: Option<Hatch
     let game = ctx.game;
     let mission = &ctx.mission;
     if ctx.touch.shown() && !ending {
-        let measure = |line: &str| ctx.ui.text_width(line, world_text_scale(scale));
-        let text = ctx.ui.text_metrics(world_text_scale(scale), &measure);
+        let numbers = match mission {
+            Some(_) => plan.safe.scale,
+            None => world_text_scale(scale),
+        };
+        let measure = |line: &str| ctx.ui.text_width(line, numbers);
+        let text = ctx.ui.text_metrics(numbers, &measure);
         let veiled = veiled_parts(pad, ctx.camera, plan.screen, game.units(), &text);
         draw_pad(
             d,
@@ -364,12 +365,13 @@ fn draw_touch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>, hatch: Option<Hatch
                 hatch,
                 scale,
                 veiled,
+                solid: mission.is_some(),
             },
         );
         if let Some(mission) = &mission {
             draw_beacons(
                 d,
-                pad,
+                (pad, blocked.as_ref()),
                 mission.beacons,
                 run.clock,
                 graphics.animations,

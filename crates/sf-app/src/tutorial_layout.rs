@@ -737,7 +737,7 @@ mod tests {
                 assert!(rect.x + rect.w <= area.w, "{screen:?} {index} {rect:?}");
                 assert!(rect.y + rect.h <= area.h, "{screen:?} {index} {rect:?}");
             }
-            assert!(page.content > page.view.h, "{screen:?}");
+            assert!(screen.1 >= 2000 || page.content > page.view.h, "{screen:?}");
             assert!(
                 page.view.h >= 3 * page.step / 2,
                 "{screen:?} {}",

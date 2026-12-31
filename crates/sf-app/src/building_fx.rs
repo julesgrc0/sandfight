@@ -1,17 +1,18 @@
 use crate::battle_view::{BattleView, WorldFrame};
 use crate::building_view::{PIVOT_ROW, barrel_line};
-use crate::effects::Discharge;
+use crate::effects::{Discharge, DischargeEnd};
 use crate::gfx::{color, draw_segment, faded};
 use crate::graphics::ParticleLevel;
-use crate::lightning::{arc_points, arc_seed};
+use crate::lightning::{arc_points, arc_seed, within_zone};
+use crate::live_water::{GLOW_CELLS, Part, WATER_CORE, WATER_HALO, strokes};
 use crate::particles::{DUST_COLORS, Grain, Particles};
 use crate::shot_fx::SMOKE_COLORS;
 use crate::theme::theme;
 use raylib::prelude::*;
 use sf_assets::palette_color;
-use sf_core::{IRect, hash32};
+use sf_core::{IRect, IVec2, hash32};
 use sf_game::tuning::{INTERCEPT_TICKS, TESLA_INTERVAL_TICKS, TESLA_RADIUS, TICKS_PER_SECOND};
-use sf_game::{Building, BuildingKind, Facing, Game, Hunt, Prey, Shot};
+use sf_game::{Building, BuildingKind, Facing, Game, GameEvent, Hunt, Prey, Shot};
 use sf_sim::World;
 use std::f32::consts::{PI, TAU};
 
@@ -26,6 +27,7 @@ const DASH_THICKNESS: f32 = 0.6;
 const LASER_ALPHA: (f32, f32) = (0.25, 0.8);
 const REACH_ALPHA: (f32, f32) = (0.2, 0.6);
 const ELECTRIC_BLUE: char = 'v';
+const GLOW_WHITE: char = 'w';
 const RETICLE_HALF: (f32, f32) = (13.0, 7.0);
 const HUNT_RETICLE_HALF: f32 = 5.0;
 const RETICLE_ARM: f32 = 3.0;
@@ -40,8 +42,6 @@ const DISCHARGE_CORE: f32 = 1.1;
 const CHARGE_ARCS: f32 = 4.0;
 const CHARGE_RADIUS: (f32, f32) = (4.0, 9.0);
 const CHARGE_REACH: f32 = 0.85;
-const SPARK_RARITY: u32 = 4;
-const SPARK_REACH: f32 = 2.0;
 const MISSILE_THICKNESS: f32 = 2.4;
 const MISSILE_LENGTH: f32 = 5.0;
 const MISSILE_LOB: f32 = 0.6;
@@ -194,6 +194,45 @@ pub(crate) fn tesla_ball(tower: &Building) -> Point {
     (tower.center().x as f32 + 0.5, tower.pos.y as f32 + BALL_ROW)
 }
 
+pub(crate) fn tesla_zone(tower: &Building) -> Point {
+    let center = tower.center();
+    cell_middle(center.x, center.y)
+}
+
+fn zone_arc(zone: Point, halo: f32, points: &[Point]) -> Vec<Point> {
+    within_zone(zone, TESLA_RADIUS as f32 - halo / 2.0, points)
+}
+
+fn in_zone(zone: Point, at: Point) -> bool {
+    span(zone, at) <= TESLA_RADIUS as f32 + 1e-3
+}
+
+fn link_arc(zone: Point, from: Point, to: Point, seed: u32, halo: f32) -> Option<Vec<Point>> {
+    in_zone(zone, to).then(|| zone_arc(zone, halo, &arc_points(from, to, seed)))
+}
+
+pub(crate) fn surface_strike(cells: &[IVec2], ball: Point, zone: Point) -> Option<Point> {
+    cells
+        .iter()
+        .map(|cell| cell_middle(cell.x, cell.y))
+        .filter(|&at| in_zone(zone, at))
+        .min_by(|&near, &far| span(ball, near).total_cmp(&span(ball, far)))
+}
+
+pub(crate) fn water_striker(events: &[GameEvent], charged: &[IVec2]) -> Option<u8> {
+    let at = events
+        .iter()
+        .position(|event| matches!(event, GameEvent::WaterCharged { cells } if cells == charged))?;
+    events[..at].iter().rev().find_map(|event| match *event {
+        GameEvent::Electrified {
+            building,
+            through_water: true,
+            ..
+        } => Some(building),
+        _ => None,
+    })
+}
+
 fn between(from: Point, to: Point, share: f32) -> Point {
     (
         from.0 + (to.0 - from.0) * share,
@@ -255,6 +294,19 @@ fn reticle_corners(center: Point, half: f32) -> impl Iterator<Item = (Point, Poi
                 (corner, (corner.0, corner.1 - y * RETICLE_ARM)),
             ]
         })
+}
+
+fn aim_dashes(
+    pivot: Point,
+    tip: Point,
+    target: Point,
+    shift: f32,
+) -> impl Iterator<Item = (Point, Point)> {
+    let beyond = span(pivot, target) > span(pivot, tip);
+    beyond
+        .then(|| dashes(tip, target, shift))
+        .into_iter()
+        .flatten()
 }
 
 fn shot_progress(shot: Shot, alpha: f32) -> f32 {
@@ -686,14 +738,14 @@ fn draw_turret_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
         let target = cell_middle(aim.x, aim.y);
         let charge = charge_share(turret, alpha);
         let angle = barrel_angle(frame, turret);
-        let tip = barrel_line(turret, angle).1;
+        let (pivot, tip) = barrel_line(turret, angle);
         let shift = if frame.animations {
             (frame.game.tick() as f32 + alpha) * DASH_CELLS_PER_TICK
         } else {
             0.0
         };
         let tint = color(faded(theme().danger, laser_alpha(charge)));
-        for (from, to) in dashes(tip, target, shift) {
+        for (from, to) in aim_dashes(pivot, tip, target, shift) {
             canvas.line(from, to, DASH_THICKNESS, tint);
         }
         canvas.reticle(target, reticle_half(charge), color(theme().danger));
@@ -717,6 +769,7 @@ fn draw_tesla_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
 ) {
     let game = frame.game;
     let ball = tesla_ball(tower);
+    let zone = tesla_zone(tower);
     let seed = arc_seed(game.tick(), frame.animations);
     let victims = game
         .units()
@@ -725,8 +778,9 @@ fn draw_tesla_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
     for unit in victims {
         let center = unit.center();
         let to = cell_middle(center.x, center.y);
-        let arc = arc_points(ball, to, seed ^ u32::from(unit.id));
-        canvas.arc(&arc, ARC_HALO, ARC_CORE);
+        if let Some(arc) = link_arc(zone, ball, to, seed ^ u32::from(unit.id), ARC_HALO) {
+            canvas.arc(&arc, ARC_HALO, ARC_CORE);
+        }
     }
     let Some(aim) = tower.aim else {
         return;
@@ -738,17 +792,22 @@ fn draw_tesla_attack<D: RaylibDraw, F: Fn(Point) -> Vector2>(
         let draw = hash32(seed, index, u32::from(tower.id));
         let angle = TAU * (draw % 360) as f32 / 360.0;
         let to = (ball.0 + radius * angle.cos(), ball.1 + radius * angle.sin());
-        canvas.arc(&crackle(ball, to, draw), ARC_HALO, ARC_CORE);
+        canvas.arc(
+            &zone_arc(zone, ARC_HALO, &crackle(ball, to, draw)),
+            ARC_HALO,
+            ARC_CORE,
+        );
     }
     let target = cell_middle(aim.x, aim.y);
     let tip = charge_tip(ball, target, charge);
-    canvas.arc(&arc_points(ball, tip, seed), ARC_CORE, ARC_CORE / 2.0);
+    let feeler = zone_arc(zone, ARC_CORE, &arc_points(ball, tip, seed));
+    canvas.arc(&feeler, ARC_CORE, ARC_CORE / 2.0);
     let Some(blue) = palette_color(ELECTRIC_BLUE) else {
         return;
     };
     canvas.reticle(target, reticle_half(charge), color(blue));
     let tint = color(faded(blue, reach_alpha(charge)));
-    for (from, to) in dashed_circle(ball, TESLA_RADIUS as f32) {
+    for (from, to) in dashed_circle(zone, TESLA_RADIUS as f32) {
         canvas.line(from, to, DASH_THICKNESS, tint);
     }
 }
@@ -758,40 +817,52 @@ fn draw_discharge<D: RaylibDraw, F: Fn(Point) -> Vector2>(
     frame: &WorldFrame,
     discharge: &Discharge,
 ) {
-    let Some(to) = prey_center(frame, Prey::Unit(discharge.unit)) else {
-        return;
-    };
     let seed = arc_seed(frame.game.tick(), frame.animations);
-    canvas.arc(
-        &arc_points(discharge.from, to, seed),
-        DISCHARGE_HALO,
-        DISCHARGE_CORE,
-    );
+    let arc = match discharge.to {
+        DischargeEnd::Unit(id) => {
+            let victim = frame.game.units().iter().find(|unit| unit.id == id);
+            let linked = victim.is_some_and(|unit| {
+                let center = unit.center();
+                in_zone(discharge.zone, cell_middle(center.x, center.y))
+            });
+            prey_center(frame, Prey::Unit(id))
+                .filter(|_| linked)
+                .map(|to| {
+                    let points = arc_points(discharge.from, to, seed);
+                    zone_arc(discharge.zone, DISCHARGE_HALO, &points)
+                })
+        }
+        DischargeEnd::Water(to) => {
+            link_arc(discharge.zone, discharge.from, to, seed, DISCHARGE_HALO)
+        }
+    };
+    if let Some(arc) = arc {
+        canvas.arc(&arc, DISCHARGE_HALO, DISCHARGE_CORE);
+    }
 }
 
 fn draw_live_water<D: RaylibDraw, F: Fn(Point) -> Vector2>(
     canvas: &mut Canvas<D, F>,
     frame: &WorldFrame,
 ) {
+    let Some(white) = palette_color(GLOW_WHITE) else {
+        return;
+    };
     let seed = arc_seed(frame.game.tick(), frame.animations);
-    for cells in frame.effects.live_water() {
-        for (index, cell) in cells.iter().enumerate() {
-            let draw = hash32(seed, index as u32, 0);
-            if !draw.is_multiple_of(SPARK_RARITY) {
-                continue;
+    for charge in frame.effects.live_water() {
+        for stroke in strokes(charge, seed, frame.animations) {
+            match stroke.part {
+                Part::Glow => {
+                    let tint = color(faded(white, stroke.alpha));
+                    canvas.line(stroke.from, stroke.to, GLOW_CELLS, tint);
+                }
+                Part::Current => {
+                    canvas.arc(&[stroke.from, stroke.to], WATER_HALO, WATER_CORE);
+                }
+                Part::Spark => {
+                    canvas.arc(&[stroke.from, stroke.to], ARC_HALO, ARC_CORE);
+                }
             }
-            let from = (cell.x as f32 + 0.5, cell.y as f32);
-            let lean = if draw & 4 == 0 {
-                -SPARK_REACH
-            } else {
-                SPARK_REACH
-            };
-            let to = (from.0 + lean, from.1 - 1.0);
-            canvas.arc(
-                &[from, (from.0, from.1 - SPARK_REACH), to],
-                ARC_HALO,
-                ARC_CORE,
-            );
         }
     }
 }
@@ -870,6 +941,106 @@ mod tests {
         }
         assert!(seen.len() > 10);
         assert!((0..COLUMN_PERIOD_TICKS).any(|tick| column_progress(tick, 0).is_some()));
+    }
+
+    fn far(from: Point, degrees: u32, distance: f32) -> Point {
+        let (sin, cos) = (degrees as f32).to_radians().sin_cos();
+        (from.0 + distance * cos, from.1 + distance * sin)
+    }
+
+    #[test]
+    fn no_arc_leaves_the_zone() {
+        let tesla = tower(BuildingKind::Tesla);
+        let (zone, ball) = (tesla_zone(&tesla), tesla_ball(&tesla));
+        let centre = tesla.center();
+        assert_eq!(zone, cell_middle(centre.x, centre.y));
+        let reach = TESLA_RADIUS as f32;
+        let mut victims: Vec<Point> = (0..360)
+            .step_by(15)
+            .map(|degrees| far(zone, degrees, reach))
+            .collect();
+        victims.extend([
+            (zone.0, zone.1 - reach),
+            (zone.0, zone.1 + reach),
+            (zone.0 + 80.0, zone.1),
+        ]);
+        for (seed, halo) in (0..200).flat_map(|seed| [(seed, ARC_HALO), (seed, DISCHARGE_HALO)]) {
+            for &victim in &victims {
+                let arcs = [
+                    link_arc(zone, ball, victim, seed, halo),
+                    Some(zone_arc(zone, halo, &arc_points(ball, victim, seed))),
+                    Some(zone_arc(zone, halo, &crackle(ball, victim, seed))),
+                ];
+                for point in arcs.into_iter().flatten().flatten() {
+                    let outer = span(zone, point) + halo / 2.0;
+                    assert!(outer <= reach + 0.01, "{seed} {victim:?} {point:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_victim_out_of_the_zone_is_no_longer_linked() {
+        let tesla = tower(BuildingKind::Tesla);
+        let (zone, ball) = (tesla_zone(&tesla), tesla_ball(&tesla));
+        let near = (zone.0 + 30.0, zone.1);
+        let arc = link_arc(zone, ball, near, 3, ARC_HALO).expect("a victim in the zone");
+        assert_eq!((arc.first(), arc.last()), (Some(&ball), Some(&near)));
+        assert_eq!(
+            link_arc(zone, ball, (zone.0 + 45.5, zone.1), 3, ARC_HALO),
+            None
+        );
+        assert_eq!(
+            link_arc(zone, ball, (zone.0 + 80.0, zone.1), 3, ARC_HALO),
+            None
+        );
+    }
+
+    #[test]
+    fn a_strike_through_water_lands_on_the_surface() {
+        let tesla = tower(BuildingKind::Tesla);
+        let (zone, ball) = (tesla_zone(&tesla), tesla_ball(&tesla));
+        let cell = |x, y| IVec2 { x, y };
+        let cells = [cell(160, 66), cell(130, 66), cell(115, 66), cell(70, 40)];
+        assert_eq!(surface_strike(&cells, ball, zone), Some((115.5, 66.5)));
+        assert_eq!(surface_strike(&[cell(200, 66)], ball, zone), None);
+        assert_eq!(surface_strike(&[], ball, zone), None);
+    }
+
+    #[test]
+    fn each_charged_water_belongs_to_the_tower_that_struck_it() {
+        let zapped = |building, through_water| GameEvent::Electrified {
+            building,
+            unit: building,
+            through_water,
+        };
+        let charged = |x| GameEvent::WaterCharged {
+            cells: vec![IVec2 { x, y: 0 }],
+        };
+        let events = [
+            zapped(1, true),
+            charged(1),
+            zapped(2, true),
+            zapped(3, false),
+            charged(2),
+        ];
+        assert_eq!(water_striker(&events, &[IVec2 { x: 1, y: 0 }]), Some(1));
+        assert_eq!(water_striker(&events, &[IVec2 { x: 2, y: 0 }]), Some(2));
+        assert_eq!(water_striker(&events[3..], &[IVec2 { x: 2, y: 0 }]), None);
+    }
+
+    #[test]
+    fn a_target_closer_than_the_muzzle_draws_no_backward_dash() {
+        let (pivot, tip) = ((10.0, 10.0), (21.0, 10.0));
+        for target in [(14.0, 10.0), (21.0, 10.0), (10.0, 10.0), (10.0, 18.0)] {
+            assert_eq!(aim_dashes(pivot, tip, target, 0.0).count(), 0, "{target:?}");
+        }
+        let far: Vec<_> = aim_dashes(pivot, tip, (60.0, 10.0), 0.0).collect();
+        assert!(!far.is_empty());
+        assert!(
+            far.iter()
+                .all(|(from, to)| from.0 >= tip.0 && to.0 > from.0)
+        );
     }
 
     #[test]

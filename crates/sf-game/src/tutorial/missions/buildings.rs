@@ -1,6 +1,6 @@
 use super::{
-    AIM_AND_FIRE, PLAIN, POINT, TRAVEL, area, guide, lava, levels, rock, seconds, shots, spot,
-    step, target, water,
+    PLAIN, POINT, TRAVEL, area, guide, lava, levels, rock, seconds, shots, spot, step, target,
+    water,
 };
 use crate::building::BuildingKind;
 use crate::tutorial::level::Subject;
@@ -55,6 +55,7 @@ const fn gunner(x: i32, salvo: Salvo) -> Actor {
 }
 
 const RAISE_FORT: &[Tip] = &[Tip::Fire];
+const SWITCH_AND_FIRE: &[Tip] = &[Tip::Switch, Tip::Aim, Tip::Fire];
 
 pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     (
@@ -87,11 +88,11 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
             },
             Mission {
                 title: "Tourelle ennemie",
-                hint: "Tirer deux roquettes à 40 degrés, lâchées à 67 %",
+                hint: "Prendre la roquette, puis tirer deux fois à 40 degrés, lâché à 67 %",
                 steps: &[step(
                     "Détruire la tourelle ennemie à la roquette",
                     Goal::See(Signal::BuildingWrecked, Some(area(388, 118, 398, 129))),
-                    &[Tip::Aim, Tip::Fire],
+                    SWITCH_AND_FIRE,
                 )],
                 ammo: 2,
                 also: Some(WeaponKind::Rocket),
@@ -245,7 +246,7 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
                 step(
                     "Abattre la cible au fusil depuis le haut",
                     Goal::Destroy,
-                    AIM_AND_FIRE,
+                    SWITCH_AND_FIRE,
                 ),
             ],
             ammo: 1,
@@ -377,13 +378,20 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 6] = [
     levels(
         Mission {
             title: "La soufflerie",
-            hint: "Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %",
+            hint: "Poser la soufflerie derrière soi, prendre la roquette, puis tirer à 30 degrés et 67 %",
             landmark: area(272, 90, 436, 129),
-            steps: &[step(
-                "Toucher la cible hors de portée grâce au souffle",
-                Goal::Destroy,
-                AIM_AND_FIRE,
-            )],
+            steps: &[
+                step(
+                    "Poser la soufflerie derrière soi",
+                    Goal::See(Signal::BuildingRaised, None),
+                    POINT,
+                ),
+                step(
+                    "Toucher la cible hors de portée grâce au souffle",
+                    Goal::Destroy,
+                    SWITCH_AND_FIRE,
+                ),
+            ],
             also: Some(WeaponKind::Rocket),
             start: spot(272, 0),
             others: &[target(420, 0, 20)],

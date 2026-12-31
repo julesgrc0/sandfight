@@ -60,7 +60,7 @@ use crate::keymap::keyboard_key;
 use crate::language;
 use crate::layout::{
     GestureStep, Insets, Layout, PanelContent, PanelGesture, PanelView, Rect as ViewRect,
-    ScrollbarGrab, content_layout, ui_scale, wheel_scroll,
+    ScrollbarGrab, content_layout, mission_scale, ui_scale, wheel_scroll,
 };
 use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;
@@ -121,7 +121,7 @@ use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
 use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overlay, visible_from};
 use crate::timestep::Timestep;
-use crate::touch::{PadControl, PadPart, pad_parts};
+use crate::touch::{PadPart, pad_parts};
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons, draw_pad};
 use crate::tutorial::DefeatStreak;
 use crate::tutorial_layout::Entry;

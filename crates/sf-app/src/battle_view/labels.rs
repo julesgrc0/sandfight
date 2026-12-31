@@ -1,5 +1,7 @@
 use super::*;
 use crate::building_view::draw_stock;
+use crate::target_arrow::{Sight, TargetArrow};
+use sf_core::IRect;
 
 pub(super) struct OutlineStyle {
     pub(super) scale: i32,
@@ -157,6 +159,8 @@ pub(crate) struct Pending {
     pub(crate) above: Option<Tag>,
     pub(crate) marker: Option<i32>,
     pub(crate) stock: Option<ViewRect>,
+    pub(crate) aim: Option<(i32, i32)>,
+    pub(crate) work: Option<IRect>,
 }
 
 impl Pending {
@@ -166,11 +170,109 @@ impl Pending {
         let above = self.above.as_ref().map(|tag| outlined(tag.rect, border));
         let marker = self
             .marker
+            .filter(|_| self.aim.is_none())
             .map(|center| marker_zone(center, self.number.rect.y - gap, zoom));
         [Some(number), above, marker, self.stock]
             .into_iter()
             .flatten()
             .collect()
+    }
+}
+
+pub(crate) struct Head {
+    pub(crate) unit: u8,
+    pub(crate) number: ViewRect,
+    pub(crate) marker: Option<ViewRect>,
+    pub(crate) aim: Option<(i32, i32)>,
+}
+
+pub(crate) struct Stacked {
+    pub(crate) lift: i32,
+    pub(crate) arrow: Option<TargetArrow>,
+}
+
+pub(crate) fn stack_heads(
+    heads: &[Head],
+    active: Option<u8>,
+    sight: Option<&Sight>,
+    placed: &mut Vec<ViewRect>,
+) -> Vec<Stacked> {
+    let aimed: Vec<Option<(&Sight, (i32, i32))>> =
+        heads.iter().map(|head| sight.zip(head.aim)).collect();
+    let mut boxes: Vec<(u8, ViewRect, Option<ViewRect>)> = heads
+        .iter()
+        .zip(&aimed)
+        .map(|(head, aimed)| {
+            let above = match aimed {
+                Some((sight, body)) => sight.reserves(*body, &head.number),
+                None => head.marker,
+            };
+            (head.unit, head.number, above)
+        })
+        .collect();
+    stack_labels(&mut boxes, active, placed);
+    heads
+        .iter()
+        .zip(&aimed)
+        .zip(boxes)
+        .map(|((head, aimed), (_, number, above))| {
+            let lift = head.number.y - number.y;
+            let arrow = aimed.map(|(sight, body)| {
+                let reserved = above.map(|zone| zone.shifted(0, -lift));
+                sight.settle(placed, body, number, reserved)
+            });
+            Stacked { lift, arrow }
+        })
+        .collect()
+}
+
+pub(crate) fn drawn_origin(
+    base: (i32, i32),
+    ahead: (i32, i32),
+    wall_shift: i32,
+    lift: i32,
+    zoom: f32,
+) -> (i32, i32) {
+    (
+        base.0 + ahead.0 + wall_shift,
+        base.1 + ahead.1 + (lift as f32 * zoom).round() as i32,
+    )
+}
+
+pub(crate) fn body_center(
+    origin: (i32, i32),
+    (width, height): (i32, i32),
+    zoom: f32,
+) -> (i32, i32) {
+    (
+        origin.0 + (width as f32 * zoom / 2.0).round() as i32,
+        origin.1 + (height as f32 * zoom / 2.0).round() as i32,
+    )
+}
+
+pub(crate) fn aim_at_the_rest(
+    sight: &Sight,
+    game: &Game,
+    placed: &mut Vec<ViewRect>,
+    arrows: &mut Vec<TargetArrow>,
+    on_screen: &dyn Fn(IRect) -> ViewRect,
+) {
+    let drawn = |area: IRect| {
+        game.units()
+            .iter()
+            .any(|unit| unit.alive && unit.exposed() && unit.rect() == area)
+            || game.vehicles().iter().any(|vehicle| vehicle.rect() == area)
+            || game
+                .buildings()
+                .iter()
+                .any(|building| building.rect() == area)
+    };
+    for &area in sight.targets.iter().filter(|area| !drawn(**area)) {
+        let rect = on_screen(area);
+        let body = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+        let reserved = sight.reserves(body, &rect);
+        placed.extend(reserved);
+        arrows.push(sight.settle(placed, body, rect, reserved));
     }
 }
 
@@ -224,12 +326,37 @@ impl BattleView {
         frame: &WorldFrame,
         pending: &mut Vec<Pending>,
         (labels, anchors): (&mut Vec<ViewRect>, &mut Anchors),
+        (sight, arrows, spots): (
+            Option<&Sight>,
+            &mut Vec<TargetArrow>,
+            &mut Vec<(IRect, ViewRect)>,
+        ),
     ) {
         let zoom = frame.camera.zoom;
         let gap = zoom.round() as i32;
-        let scale = world_text_scale(frame.scale);
+        let scale = frame.label_scale;
         for item in pending.drain(..) {
-            let lift = place_block(labels, &item.block(zoom, scale));
+            let aimed = sight.zip(item.aim);
+            let mut block = item.block(zoom, scale);
+            let number = outlined(item.number.rect, scale);
+            let top = item
+                .above
+                .as_ref()
+                .map_or(number, |above| outlined(above.rect, scale));
+            let reserved = aimed.and_then(|(sight, body)| sight.reserves(body, &top));
+            block.extend(reserved);
+            let marked = sight
+                .zip(item.work)
+                .map(|(sight, area)| (sight, area, sight.mark_zone(&top)));
+            block.extend(marked.map(|(_, _, zone)| zone));
+            let lift = place_block(labels, &block);
+            if let Some((sight, area, zone)) = marked {
+                spots.push((area, sight.mark_settle(labels, zone.shifted(0, -lift))));
+            }
+            if let Some((sight, body)) = aimed {
+                let reserved = reserved.map(|zone| zone.shifted(0, -lift));
+                arrows.push(sight.settle(labels, body, top.shifted(0, -lift), reserved));
+            }
             if let (Some(stock), Struck::Building(id)) = (item.stock, item.target)
                 && let Some(building) = frame.game.buildings().iter().find(|other| other.id == id)
             {
@@ -240,7 +367,7 @@ impl BattleView {
             anchors.push((item.target, number, lift));
             let tint = item.number.tint;
             self.draw_tag(d, ui, &item.number.text, (number.x, number.y), tint, scale);
-            if let Some(center_x) = item.marker {
+            if let Some(center_x) = item.marker.filter(|_| item.aim.is_none()) {
                 let at = (center_x, number.y - gap);
                 self.draw_marker(d, at, (zoom, frame.seconds), tint);
             }
@@ -265,6 +392,14 @@ impl BattleView {
 
     pub fn hp_labels(&self) -> Ref<'_, [ViewRect]> {
         Ref::map(self.scratch.borrow(), |scratch| scratch.labels.as_slice())
+    }
+
+    pub fn mark_spots(&self) -> Ref<'_, [(IRect, ViewRect)]> {
+        Ref::map(self.scratch.borrow(), |scratch| scratch.spots.as_slice())
+    }
+
+    pub fn target_arrows(&self) -> Ref<'_, [TargetArrow]> {
+        Ref::map(self.scratch.borrow(), |scratch| scratch.arrows.as_slice())
     }
 }
 
@@ -332,6 +467,8 @@ mod tests {
             above: Some(number(x, 12, 280)),
             marker: None,
             stock: None,
+            aim: None,
+            work: None,
         }
     }
 
@@ -387,6 +524,8 @@ mod tests {
             above: None,
             marker: Some(200),
             stock: None,
+            aim: None,
+            work: None,
         };
         place_block(&mut placed, &vehicle.block(ZOOM, 2));
         assert_readable(&placed[..2]);
@@ -427,6 +566,8 @@ mod tests {
                     above: Some(tag(6, 300 - 14 * scale)),
                     marker: None,
                     stock: None,
+                    aim: None,
+                    work: None,
                 };
                 place_block(&mut placed, &pending.block(ZOOM, scale));
             }

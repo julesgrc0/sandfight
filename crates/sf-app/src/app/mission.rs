@@ -1,25 +1,25 @@
 use super::*;
 use crate::aim_readout::{AimReadout, Readout};
 use crate::follow::{followed_projectile, is_loaded_attacker};
-use crate::hint_bulb::{HintBubble, Hinting, covered_by, hint_cap, hint_toggled};
-use crate::hints::{Cap, Controls, Device, Hint, HintFade, touch_parts};
+use crate::hint_bulb::{HintBubble, Hinting, hint_cap, hint_toggled};
+use crate::hints::{Cap, Controls, Device, Hint, HintFade, told_hints, touch_parts};
 use crate::hud::HudLayout;
 use crate::input::Key;
 use crate::mission_framing::{
-    chip_size, current_step, mission_framing, mission_layout, wrapped_size,
+    current_step, hint_sizes, mission_framing, mission_layout, mission_parts,
 };
 use crate::mission_layout::{
-    ChipSize, EndCard, HintChip, MissionPanel, WindBox, hint_chips, union,
+    EndCard, HintChip, MissionPanel, WindBox, hint_chips, shadowed, union,
 };
 use crate::pad_clearance::HeldShift;
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
 use crate::tutorial::{
     Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon, limit_text, lit_stars,
-    mission_status,
+    mission_status, short_limit_text, short_status,
 };
 use crate::ui::{PanelPress, PanelView};
-use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mark, Outcome, PUPIL, Subject};
+use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mark, MarkKind, Outcome, PUPIL, Subject};
 use sf_game::{BotLevel, WeaponKind};
 use sf_lang::tr;
 
@@ -83,7 +83,7 @@ pub(super) struct MissionScene {
     pub view: StageView,
     hints: Vec<Hint>,
     zone: ViewRect,
-    wrap: bool,
+    one_row: bool,
     bubble: Option<HintBubble>,
     hint_cap: Option<Cap>,
 }
@@ -97,6 +97,8 @@ pub(super) struct MissionFrame {
     emblem: Emblem,
     title: &'static str,
     status: String,
+    short: String,
+    starred_short: bool,
     stars: u8,
     objective: &'static str,
     icon: Icon,
@@ -111,6 +113,8 @@ pub(super) struct MissionFrame {
     wind: Option<(WindBox, f32)>,
     pub covered: ViewRect,
     pub marks: Vec<Mark>,
+    pub targets: Vec<IRect>,
+    pub works: Vec<IRect>,
     hints: Vec<Hint>,
     chips: Vec<HintChip>,
     alpha: f32,
@@ -118,8 +122,11 @@ pub(super) struct MissionFrame {
     pub beacons: PadParts,
 }
 
-pub(super) fn mission_pad(pad: &mut PadLayout) {
-    mission_layout(pad);
+pub(super) fn mission_pad(pad: &mut PadLayout, source: Option<&MatchSource>) {
+    let swaps = source
+        .and_then(MatchSource::course)
+        .is_some_and(|course| course.mission().swaps_weapons());
+    mission_layout(pad, swaps);
 }
 
 fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {
@@ -180,8 +187,9 @@ impl App {
     ) -> Option<MissionScene> {
         let mission = run.mission.as_mut()?;
         let course = run.source.as_ref()?.course()?;
-        let scale = ui_scale(screen, self.coarse);
-        let base = SafeScreen::new(screen, self.insets, scale);
+        let scale = mission_scale(screen, self.coarse);
+        let base = SafeScreen::new(screen, self.insets, scale)
+            .with_world_scale(ui_scale(screen, self.coarse));
         let touch = self
             .touch
             .shown()
@@ -207,11 +215,13 @@ impl App {
         let held = mission.held.as_ref();
         let framing = mission_framing(base, course, touch, &controls, &text, hinting, held);
         mission.held = framing.held;
-        let hints = course
+        let tips = course
             .tips()
             .into_iter()
             .map(|tip| controls.mission_hint(tip, course.game()))
             .collect();
+        let shown = touch.map(|parts| mission_parts(parts, course.mission().swaps_weapons()));
+        let hints = told_hints(tips, shown);
         let empty = ViewRect {
             x: 0,
             y: 0,
@@ -230,7 +240,7 @@ impl App {
             view: framing.view,
             hints,
             zone: framing.zone,
-            wrap: framing.wrap,
+            one_row: framing.one_row,
             bubble: framing.bubble,
             hint_cap: hint_cap(&controls),
         })
@@ -365,22 +375,13 @@ impl App {
         let hints = shown.to_vec();
         let measure = |line: &str| self.ui.text_width(line, scale);
         let text = self.ui.text_metrics(scale, &measure);
-        let sizes: Vec<ChipSize> = hints
-            .iter()
-            .map(|hint| {
-                if scene.wrap {
-                    wrapped_size(hint, scene.zone.w, &text)
-                } else {
-                    chip_size(hint, None, &text)
-                }
-            })
-            .collect();
+        let sizes = hint_sizes(&hints, scene.zone.w, scene.one_row, &text);
         let steps = course.mission().steps;
         let step = &steps[current_step(course)];
         let subject = course.mission().subject;
         let end = ending.then(|| course.outcome()).flatten().map(|outcome| {
             let metrics = MenuMetrics {
-                scale,
+                scale: ui_scale(scene.safe.screen, self.coarse),
                 coarse: self.coarse,
             };
             let progress = &self.settings.tutorial;
@@ -415,15 +416,34 @@ impl App {
                 content,
             )
         });
+        let marks = if ending { Vec::new() } else { course.marks() };
+        let works = marks
+            .iter()
+            .filter(|mark| mark.kind == MarkKind::Work)
+            .map(|mark| mark.area)
+            .collect();
+        let targets = marks
+            .iter()
+            .filter(|mark| mark.kind == MarkKind::Target)
+            .map(|mark| mark.area)
+            .collect();
+        let limit = (mission.limit_left > 0.0)
+            .then(|| (course.mission().par, course.stars()))
+            .and_then(|(par, stars)| limit_text(par, stars).zip(short_limit_text(par, stars)));
+        let starred_short = limit.is_some();
+        let (status, short) = limit.unwrap_or_else(|| {
+            let (level, ammo, turns) = (course.level(), course.ammo_left(), course.turns_left());
+            (
+                mission_status(level, ammo, turns),
+                short_status(level, ammo, turns),
+            )
+        });
         Some(MissionFrame {
             emblem: Emblem::from(subject),
             title: tr(course.mission().title),
-            status: (mission.limit_left > 0.0)
-                .then(|| limit_text(course.mission().par, course.stars()))
-                .flatten()
-                .unwrap_or_else(|| {
-                    mission_status(course.level(), course.ammo_left(), course.turns_left())
-                }),
+            status,
+            short,
+            starred_short,
             stars: course.stars(),
             objective: tr(step.text),
             icon: goal_icon(step),
@@ -436,11 +456,17 @@ impl App {
             bubble: scene.bubble.clone(),
             hint_cap: scene.hint_cap.clone(),
             wind: scene.wind.map(|wind| (wind, course.game().wind() as f32)),
-            covered: scene.wind.iter().fold(
-                covered_by(scene.panel.frame, scene.bubble.as_ref()),
-                |covered, wind| union(&covered, &wind.frame),
-            ),
-            marks: if ending { Vec::new() } else { course.marks() },
+            covered: scene
+                .wind
+                .map(|wind| wind.frame)
+                .into_iter()
+                .chain(scene.bubble.as_ref().map(|bubble| bubble.frame))
+                .fold(shadowed(scene.panel.frame, scale), |covered, rect| {
+                    union(&covered, &shadowed(rect, scale))
+                }),
+            marks,
+            targets,
+            works,
             chips: hint_chips(&scene.zone, scale, &sizes),
             hints,
             alpha,
@@ -489,6 +515,8 @@ impl MissionFrame {
         let view = PanelView {
             title: self.title,
             status: &self.status,
+            short: &self.short,
+            starred_short: self.starred_short,
             stars: self.stars,
             objective: self.objective,
             icon: self.icon,

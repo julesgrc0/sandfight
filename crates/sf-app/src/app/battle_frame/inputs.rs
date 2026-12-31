@@ -1,6 +1,7 @@
 use super::*;
 use crate::hint_bulb::keep_press_off_the_field;
 use crate::layout::Rect;
+use sf_game::tutorial::Course;
 
 pub(super) struct FrameInputs {
     pub(super) plan: FramePlan,
@@ -165,10 +166,12 @@ impl App {
                 input.left_down = false;
             }
         }
-        keep_press_off_the_field(
-            &mut input,
-            scene.as_ref().and_then(|scene| scene.panel.bulb),
-        );
+        for button in scene
+            .iter()
+            .flat_map(|scene| [scene.panel.bulb, scene.panel.pause_tap])
+        {
+            keep_press_off_the_field(&mut input, button);
+        }
         let below_top_bar = hud.top_bar.y + hud.top_bar.h;
         let over_room = self.shield_room_panel(&mut input, screen, scale, below_top_bar);
         run.controls.set_layout(hud.clone());
@@ -209,7 +212,7 @@ impl App {
         pad.shown = pad.shown.intersection(allowed);
         pad.idle = pad.idle.intersection(allowed);
         if scene.is_some() {
-            mission_pad(&mut pad);
+            mission_pad(&mut pad, run.source.as_ref());
         }
         pad.absorbing = self.touch.absorbing(self.rl.get_time(), pad.shown);
         let label_width = (0..message_count())
@@ -529,6 +532,8 @@ impl App {
         });
         run.controls
             .set_touch_pointer(self.coarse || self.touch.frame().touching);
+        run.controls
+            .set_swap(source.course().and_then(Course::other_weapon));
         let mut human = run
             .controls
             .input(control_input, mouse_cell, source.game()?);

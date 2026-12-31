@@ -1,4 +1,4 @@
-use crate::pupil::{Pupil, steady};
+use crate::pupil::{Pupil, RETREAT_TICKS, steady};
 use crate::tutorial_levels_support::walk_jumping_to;
 use sf_game::tutorial::{Course, Defeat, Level, Outcome, Subject};
 use sf_game::{Buttons, Command, Facing, Phase, WeaponCategory, WeaponKind};
@@ -668,6 +668,7 @@ fn skip_until_judged(pupil: &mut Pupil) {
         if pupil.course.outcome().is_some() {
             return;
         }
+        pupil.wait(RETREAT_TICKS);
         pupil.order(Command::SkipTurn);
         pupil.until(Buttons::empty(), |course| {
             course.outcome().is_some() || course.game().phase() != Phase::Action

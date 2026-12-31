@@ -12,6 +12,14 @@ sprite building_turret 11 12 1
 kmk..n..knk
 kkk..k..kkk
 
+sprite building_turret_barrel 12 6 1
+.........kkk
+kkkkkkkkkkwk
+kwwwwwwwwkmk
+knnnnnnnnkmk
+kkkkkkkkkknk
+.........kkk
+
 sprite building_interceptor 11 13 1
 .....k.....
 ....kwk....

@@ -2173,6 +2173,12 @@ La soufflerie
 Toucher la cible hors de portée grâce au souffle
 Порази дальнюю цель с помощью ветра
 
+Poser la soufflerie derrière soi
+Поставить вентилятор позади
+
+Changer d'arme
+Сменить оружие
+
 Franchir la fosse grâce au souffle
 Перепрыгни яму с помощью ветра
 
@@ -2926,8 +2932,8 @@ Poser la seconde mine plus loin, puis reculer
 Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
 Вентилятор позади, к краю и прыгнуть вправо
 
-Poser la soufflerie derrière soi, puis tirer à 30 degrés et 67 %
-Вентилятор позади, выстрел 30 градусов и 67%
+Poser la soufflerie derrière soi, prendre la roquette, puis tirer à 30 degrés et 67 %
+Вентилятор позади, взять ракету, выстрел 30 градусов и 67%
 
 Poser la tesla au bord de l'eau pour toucher la cible
 Поставить теслу у кромки воды, чтобы достать цель
@@ -3088,8 +3094,8 @@ Sur la butte
 Tir croisé
 Перекрёстный огонь
 
-Tirer deux roquettes à 40 degrés, lâchées à 67 %
-Две ракеты под 40 градусов, на 67%
+Prendre la roquette, puis tirer deux fois à 40 degrés, lâché à 67 %
+Взять ракету, два выстрела под 40 градусов, на 67%
 
 Tirer par-dessus la falaise depuis le bassin
 Стрелять через утёс из бассейна
@@ -3288,3 +3294,10 @@ Voler jusqu'à la zone, au-dessus de la lave
 
 À bonne distance
 Вдали от взрыва
+
+1 tir
+1 выстрел
+
+{0} tirs
+Выстрелов: {0}
+

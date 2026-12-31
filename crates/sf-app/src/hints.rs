@@ -124,6 +124,7 @@ fn actions(tip: Tip) -> &'static [Action] {
         Tip::Board | Tip::Leave => &[Action::Backflip],
         Tip::Drive => &[Action::Left, Action::Right],
         Tip::Fly => &[Action::Left, Action::Right, Action::AimUp, Action::AimDown],
+        Tip::Switch => &[Action::WeaponMenu],
     }
 }
 
@@ -161,6 +162,7 @@ pub fn label(tip: Tip, weapon: WeaponKind) -> &'static str {
         Tip::Drive => "Conduire",
         Tip::Fly => "Piloter",
         Tip::Leave => Hatch::Leave.label(),
+        Tip::Switch => "Changer d'arme",
     }
 }
 
@@ -228,6 +230,7 @@ fn touch_control(action: Action) -> Option<PadControl> {
         Action::Fire => Some(PadControl::Cross),
         Action::Jump => Some(PadControl::Circle),
         Action::Backflip => Some(PadControl::Square),
+        Action::WeaponMenu => Some(PadControl::Triangle),
         Action::Fuse1 | Action::Fuse2 | Action::Fuse3 | Action::Fuse4 | Action::Fuse5 => {
             Some(PadControl::Fuse)
         }
@@ -354,6 +357,22 @@ fn touch_caps(tip: Tip) -> Vec<Cap> {
     with_dpad(sides, others)
 }
 
+pub fn told_hints(hints: Vec<Hint>, shown: Option<PadParts>) -> Vec<Hint> {
+    let Some(shown) = shown else {
+        return hints;
+    };
+    let worn = |cap: &Cap| match cap {
+        Cap::Dpad(_) => shown.contains(PadPart::Dpad),
+        Cap::Button(control) => shown.contains(PadPart::Button(*control)),
+        Cap::Text(_) | Cap::Icon(_) => false,
+    };
+    let charge = tr("Maintenir puis lâcher");
+    hints
+        .into_iter()
+        .filter(|hint| hint.label == charge || hint.caps.is_empty() || !hint.caps.iter().all(worn))
+        .collect()
+}
+
 pub fn touch_parts(tips: &[Tip]) -> PadParts {
     let mut parts = PadParts::default();
     for cap in tips.iter().flat_map(|tip| touch_caps(*tip)) {
@@ -382,7 +401,7 @@ mod tests {
         .hint(tip, weapon)
     }
 
-    const TIPS: [Tip; 15] = [
+    const TIPS: [Tip; 16] = [
         Tip::Move,
         Tip::Jump,
         Tip::Aim,
@@ -398,6 +417,7 @@ mod tests {
         Tip::Drive,
         Tip::Fly,
         Tip::Leave,
+        Tip::Switch,
     ];
 
     #[test]

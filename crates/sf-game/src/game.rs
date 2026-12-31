@@ -1395,11 +1395,32 @@ impl Game {
         self.phase_elapsed >= RESOLVE_MIN_TICKS && self.calm >= CALM_TICKS
     }
 
+    pub(crate) fn at_rest_for(&self, ticks: u32) -> bool {
+        self.calm >= ticks
+            && self.strike_ticks_left() == 0
+            && self.walker_ticks_left() == 0
+            && self.landing_ticks_left() == 0
+    }
+
     pub(crate) fn in_motion(&self) -> bool {
+        self.holds_a_sheep_or_a_rope() || self.moving_besides_sheep_and_rope()
+    }
+
+    pub(crate) fn holds_a_sheep_or_a_rope(&self) -> bool {
+        self.rope.is_some()
+            || self
+                .walkers
+                .iter()
+                .any(|walker| walker.kind == WalkerKind::Sheep)
+    }
+
+    pub(crate) fn moving_besides_sheep_and_rope(&self) -> bool {
         !self.projectiles.is_empty()
             || self.drill.is_some()
-            || self.rope.is_some()
-            || !self.walkers.is_empty()
+            || self
+                .walkers
+                .iter()
+                .any(|walker| walker.kind != WalkerKind::Sheep)
             || self
                 .flyovers
                 .iter()

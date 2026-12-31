@@ -82,13 +82,7 @@ fn a_player_who_wastes_every_shot_hears_a_verdict_within_thirty_seconds() {
         }
     }
     assert_eq!(late, []);
-    assert_eq!(
-        unspent,
-        [
-            (WeaponKind::Grapple, Level::Hard),
-            (WeaponKind::Fort, Level::Hard)
-        ]
-    );
+    assert_eq!(unspent, [(WeaponKind::Grapple, Level::Hard)]);
 }
 
 #[test]

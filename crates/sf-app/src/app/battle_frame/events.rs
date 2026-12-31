@@ -1,6 +1,9 @@
 use super::*;
-use crate::building_fx::{launch_puff, muzzle_point, tesla_ball};
+use crate::building_fx::{
+    launch_puff, muzzle_point, surface_strike, tesla_ball, tesla_zone, water_striker,
+};
 use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
+use crate::effects::DischargeEnd;
 use crate::interp::Motion;
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use crate::vehicle_view::{resting_target, shown_muzzle};
@@ -24,6 +27,9 @@ const LOCK_SPARKS: u32 = 3;
 const HIT_SPARKS: u32 = 10;
 const HIT_RING_RADIUS: i32 = 3;
 const DISCHARGE_SPARKS: u32 = 12;
+const WATER_SPARK_POINTS: usize = 6;
+const WATER_SPARKS: u32 = 3;
+const WATER_DEPTH_SEEN: i32 = 6;
 const FORT_DUST_REACH: i32 = FORT_WIDTH / 2;
 const HEAVY_BULLET_STRENGTH: f32 = 1.0;
 const LIGHT_BULLET_STRENGTH: f32 = 0.4;
@@ -47,6 +53,15 @@ fn building_anchor(game: &Game, events: &[GameEvent], id: u8) -> Option<(i32, i3
 
 fn cell_center(cell: IVec2) -> (f32, f32) {
     (cell.x as f32 + 0.5, cell.y as f32 + 0.5)
+}
+
+fn water_depth(world: &World, top: IVec2) -> i32 {
+    (0..WATER_DEPTH_SEEN)
+        .take_while(|&down| {
+            world.in_bounds(top.x, top.y + down)
+                && world.material(top.x, top.y + down) == Material::Water
+        })
+        .count() as i32
 }
 
 fn mostly_rock(world: &World, (x, y): (i32, i32), radius: i32) -> bool {
@@ -290,7 +305,11 @@ pub(in crate::app) fn apply_event(
             let victim = game.units().iter().find(|victim| victim.id == unit);
             if let Some((tower, victim)) = tower.zip(victim) {
                 let center = victim.center();
-                sinks.effects.discharge(tesla_ball(tower), unit);
+                sinks.effects.discharge(
+                    tesla_ball(tower),
+                    tesla_zone(tower),
+                    DischargeEnd::Unit(unit),
+                );
                 sinks
                     .particles
                     .sparks((center.x, center.y), DISCHARGE_SPARKS, graphics.particles);
@@ -343,8 +362,27 @@ pub(in crate::app) fn apply_event(
                 .effects
                 .announce(x, y - INTERCEPT_LABEL_LIFT, tr("Intercepté").to_string());
         }
-        GameEvent::WaterCharged { cells } if graphics.animations => {
-            sinks.effects.charge_water(&cells);
+        GameEvent::WaterCharged { cells } => {
+            let tower = water_striker(moment.events, &cells).and_then(|id| building_of(game, id));
+            if let Some(tower) = tower {
+                let (ball, zone) = (tesla_ball(tower), tesla_zone(tower));
+                if let Some(at) = surface_strike(&cells, ball, zone) {
+                    sinks.effects.discharge(ball, zone, DischargeEnd::Water(at));
+                }
+            }
+            sinks
+                .effects
+                .charge_water(&cells, tower.map(tesla_ball), |cell| {
+                    water_depth(game.world(), cell)
+                });
+            if graphics.animations {
+                let every = cells.len().div_ceil(WATER_SPARK_POINTS).max(1);
+                for cell in cells.iter().step_by(every) {
+                    sinks
+                        .particles
+                        .sparks((cell.x, cell.y), WATER_SPARKS, graphics.particles);
+                }
+            }
         }
         GameEvent::BuildingDestroyed { x, y, .. } => {
             sinks.particles.burst(
@@ -540,6 +578,25 @@ mod tests {
         };
         let outcome = apply(shot, &game, graphics);
         (outcome.effects.air_trails().collect(), outcome.wakes)
+    }
+
+    #[test]
+    fn electrified_water_is_kept_without_animations_but_throws_no_spark() {
+        let game = game_in_action();
+        let charged = || GameEvent::WaterCharged {
+            cells: (0..64).map(|x| IVec2 { x, y: 30 }).collect(),
+        };
+        for animations in [true, false] {
+            let graphics = GraphicsSettings {
+                animations,
+                ..GraphicsSettings::default()
+            };
+            let outcome = apply(charged(), &game, graphics);
+            assert_eq!(outcome.effects.live_water().count(), 1);
+            let grains = outcome.particles.len();
+            assert!(grains <= WATER_SPARK_POINTS * WATER_SPARKS as usize);
+            assert_eq!(grains > 0, animations);
+        }
     }
 
     #[test]

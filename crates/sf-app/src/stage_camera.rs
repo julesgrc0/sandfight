@@ -98,8 +98,20 @@ pub fn stage_view(
     lowest: i32,
 ) -> StageView {
     let core = core_of(stage, pupil);
-    let (fitting, room) = chosen_room(core, clear, screen);
-    let level = fitting.max(lowest).clamp(MIN_ZOOM, MAX_ZOOM);
+    let (fitting, _) = chosen_room(core, clear, screen);
+    stage_view_at(stage, pupil, screen, clear, fitting.max(lowest))
+}
+
+pub fn stage_view_at(
+    stage: IRect,
+    pupil: (f32, f32),
+    screen: (i32, i32),
+    clear: &[Rect],
+    level: i32,
+) -> StageView {
+    let core = core_of(stage, pupil);
+    let (_, room) = chosen_room(core, clear, screen);
+    let level = level.clamp(MIN_ZOOM, MAX_ZOOM);
     let axis = |core, pupil, (start, length): (i32, i32), screen: i32, rest| {
         let middle = start as f32 + length as f32 / 2.0;
         aimed(core, pupil, length, level, rest) - (middle - screen as f32 / 2.0) / level as f32

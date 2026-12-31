@@ -288,14 +288,23 @@ export class GamePage {
 		await this.step(45);
 	}
 
-	async touch(x: number, y: number): Promise<void> {
+	async press(x: number, y: number): Promise<void> {
 		if (!this.session) throw new Error("la page n'est pas tactile");
 		await this.session.send('Input.dispatchTouchEvent', {
 			type: 'touchStart',
 			touchPoints: [{ x, y }]
 		});
 		await this.step(3);
+	}
+
+	async lift(): Promise<void> {
+		if (!this.session) throw new Error("la page n'est pas tactile");
 		await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	}
+
+	async touch(x: number, y: number): Promise<void> {
+		await this.press(x, y);
+		await this.lift();
 		await this.step(30);
 	}
 

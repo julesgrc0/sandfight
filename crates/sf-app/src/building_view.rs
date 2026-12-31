@@ -10,12 +10,12 @@ use crate::staging::unfold_height;
 use crate::theme::theme;
 use crate::ui::UiResources;
 use raylib::prelude::*;
-use sf_assets::Rgba;
+use sf_assets::{Rgba, SpriteId};
 use sf_core::{IRect, IVec2, hash32};
 use sf_game::{Building, BuildingKind, Facing};
 
-const BARREL_CELLS: f32 = 6.0;
-const BARREL_THICKNESS: f32 = 1.6;
+const BARREL_CELLS: f32 = 11.0;
+const BARREL_PIVOT: (f32, f32) = (1.0, 3.0);
 pub(crate) const PIVOT_ROW: f32 = 3.5;
 const BAR_HEIGHT_CELLS: f32 = 1.0;
 const STOCK_GAP_CELLS: f32 = 0.6;
@@ -57,6 +57,45 @@ pub(crate) fn barrel_line(building: &Building, angle: f32) -> ((f32, f32), (f32,
         pivot.1 + angle.sin() * BARREL_CELLS,
     );
     (pivot, tip)
+}
+
+struct BarrelPose {
+    dest: Rectangle,
+    origin: Vector2,
+    degrees: f32,
+    mirrored: bool,
+}
+
+fn barrel_pose(
+    building: &Building,
+    angle: f32,
+    (left, top): (f32, f32),
+    zoom: f32,
+    (width, height): (f32, f32),
+) -> BarrelPose {
+    let ((x, y), _) = barrel_line(building, angle);
+    let mirrored = angle.cos() < 0.0;
+    let across = if mirrored {
+        width - BARREL_PIVOT.0
+    } else {
+        BARREL_PIVOT.0
+    };
+    let degrees = if mirrored {
+        angle.to_degrees() - 180.0
+    } else {
+        angle.to_degrees()
+    };
+    BarrelPose {
+        dest: Rectangle::new(
+            left + (x - building.pos.x as f32) * zoom,
+            top + (y - building.pos.y as f32) * zoom,
+            width * zoom,
+            height * zoom,
+        ),
+        origin: Vector2::new(across * zoom, BARREL_PIVOT.1 * zoom),
+        degrees,
+        mirrored,
+    }
 }
 
 impl BattleView {
@@ -102,21 +141,26 @@ impl BattleView {
                 self.draw_rising(d, id, &placement, unfold_height(progress));
                 continue;
             }
-            self.draw_sprite(d, id, &placement);
             if building.kind == BuildingKind::Turret {
-                let angle = barrel_angle(frame, building);
-                let (pivot, tip) = barrel_line(building, angle);
-                let outline = BARREL_THICKNESS * zoom + 2.0;
-                let edge = color(theme().background);
-                draw_segment(d, on_screen(pivot), on_screen(tip), outline, edge);
-                draw_segment(
+                let barrel = &self.frames(SpriteId::BuildingTurretBarrel, placement.team)[0];
+                let size = (barrel.width() as f32, barrel.height() as f32);
+                let pose = barrel_pose(
+                    building,
+                    barrel_angle(frame, building),
+                    (origin.0 as f32, origin.1 as f32),
+                    zoom,
+                    size,
+                );
+                barrel.draw_about(
                     d,
-                    on_screen(pivot),
-                    on_screen(tip),
-                    BARREL_THICKNESS * zoom,
-                    color(theme().text),
+                    barrel.height(),
+                    pose.dest,
+                    (pose.origin, pose.degrees),
+                    pose.mirrored,
+                    Color::WHITE,
                 );
             }
+            self.draw_sprite(d, id, &placement);
             if building.kind == BuildingKind::Fan {
                 let tint = color(faded(theme().text, STREAK_ALPHA));
                 let tick = if frame.animations { game.tick() } else { 0 };
@@ -132,7 +176,7 @@ impl BattleView {
                     );
                 }
             }
-            let scale = frame.scale.max(1);
+            let scale = frame.label_scale;
             let gap = zoom.round() as i32;
             let width = (building.rect().width() as f32 * zoom).round() as i32;
             let bar = (BAR_HEIGHT_CELLS * zoom).round().max(2.0) as i32;
@@ -170,6 +214,16 @@ impl BattleView {
                 number,
                 above,
                 marker: None,
+                aim: frame
+                    .sight
+                    .as_ref()
+                    .filter(|sight| sight.aims_at(building.rect()))
+                    .map(|_| (origin.0 + width / 2, (roof + top) / 2)),
+                work: frame
+                    .sight
+                    .as_ref()
+                    .filter(|sight| sight.owns(building.rect()))
+                    .map(|_| building.rect()),
                 stock: stocked.then_some(ViewRect {
                     x: origin.0,
                     y: roof,
@@ -262,5 +316,62 @@ mod tests {
         let (_, down) = barrel_line(&turret(Facing::Left), std::f32::consts::FRAC_PI_2);
         assert!((down.0 - pivot.0).abs() < 0.1);
         assert!(down.1 > pivot.1 + BARREL_CELLS - 0.1);
+    }
+
+    fn muzzle_on_screen(pose: &BarrelPose, zoom: f32) -> (f32, f32) {
+        let width = sf_assets::Catalog::load()
+            .sprite(SpriteId::BuildingTurretBarrel)
+            .width as f32;
+        let tip = if pose.mirrored { 0.0 } else { width * zoom };
+        let along = tip - pose.origin.x;
+        let (sin, cos) = pose.degrees.to_radians().sin_cos();
+        (pose.dest.x + along * cos, pose.dest.y + along * sin)
+    }
+
+    #[test]
+    fn the_barrel_sprite_ends_at_the_muzzle() {
+        let catalog = sf_assets::Catalog::load();
+        let sprite = catalog.sprite(SpriteId::BuildingTurretBarrel);
+        assert_eq!((BARREL_PIVOT, BARREL_CELLS), ((1.0, 3.0), 11.0));
+        assert_eq!(sprite.width as f32 - BARREL_PIVOT.0, BARREL_CELLS);
+        assert_eq!(2.0 * BARREL_PIVOT.1, sprite.height as f32);
+    }
+
+    #[test]
+    fn the_drawn_barrel_follows_its_line_at_any_zoom() {
+        let turret = turret(Facing::Right);
+        for zoom in [1.0, 1.7, 3.0] {
+            let origin = (40.0, 20.0);
+            for step in 0..72 {
+                let angle = step as f32 * std::f32::consts::TAU / 72.0;
+                let (pivot, tip) = barrel_line(&turret, angle);
+                let pose = barrel_pose(&turret, angle, origin, zoom, (12.0, 6.0));
+                let held = |(x, y): (f32, f32)| {
+                    (
+                        origin.0 + (x - turret.pos.x as f32) * zoom,
+                        origin.1 + (y - turret.pos.y as f32) * zoom,
+                    )
+                };
+                let (at, muzzle) = (held(pivot), held(tip));
+                assert!((pose.dest.x - at.0).abs() < 1e-3 && (pose.dest.y - at.1).abs() < 1e-3);
+                let drawn = muzzle_on_screen(&pose, zoom);
+                let off = (drawn.0 - muzzle.0).hypot(drawn.1 - muzzle.1);
+                assert!(off < 1e-2, "{angle} {zoom} {off}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_barrel_keeps_its_light_on_top() {
+        let turret = turret(Facing::Right);
+        let pose =
+            |degrees: f32| barrel_pose(&turret, degrees.to_radians(), (0.0, 0.0), 1.0, (12.0, 6.0));
+        for degrees in [-80.0, 0.0, 45.0, 80.0] {
+            assert!(!pose(degrees).mirrored, "{degrees}");
+        }
+        for degrees in [100.0, 180.0, 260.0, -100.0] {
+            assert!(pose(degrees).mirrored, "{degrees}");
+        }
+        assert_eq!(pose(180.0).degrees.rem_euclid(360.0), 0.0);
     }
 }

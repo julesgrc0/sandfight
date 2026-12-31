@@ -124,12 +124,22 @@ pub fn turns_text(turns: u8) -> String {
 
 pub fn mission_status(level: Level, ammo: Option<u8>, turns: Option<u8>) -> String {
     let name = tr(level.name_fr());
-    let limit = match (turns, ammo) {
-        (Some(turns), _) => turns_text(turns),
-        (None, Some(ammo)) => fill(tr("Munitions : {0}"), &[&ammo]),
-        (None, None) => return name.to_string(),
-    };
-    format!("{name} - {limit}")
+    match mission_limit(ammo, turns) {
+        Some(limit) => format!("{name} - {limit}"),
+        None => name.to_string(),
+    }
+}
+
+pub fn short_status(level: Level, ammo: Option<u8>, turns: Option<u8>) -> String {
+    mission_limit(ammo, turns).unwrap_or_else(|| tr(level.name_fr()).to_string())
+}
+
+fn mission_limit(ammo: Option<u8>, turns: Option<u8>) -> Option<String> {
+    match (turns, ammo) {
+        (Some(turns), _) => Some(turns_text(turns)),
+        (None, Some(ammo)) => Some(fill(tr("Munitions : {0}"), &[&ammo])),
+        (None, None) => None,
+    }
 }
 
 impl TutorialProgress {
@@ -409,6 +419,24 @@ pub fn limit_text(par: Par, stars: u8) -> Option<String> {
         (true, _) => fill(tr("{0} étoiles : en {1} tirs"), &[&stars, &limit]),
         (false, _) => fill(tr("{0} étoiles : en {1} s"), &[&stars, &limit]),
     })
+}
+
+pub fn short_limit_text(par: Par, stars: u8) -> Option<String> {
+    let text = match (par, stars) {
+        (Par::Shots { three, .. }, 3) => shots_text(u16::from(three)),
+        (Par::Shots { two, .. }, 2) => shots_text(u16::from(two)),
+        (Par::Seconds { three, .. }, 3) => fill(tr("{0} s"), &[&three]),
+        (Par::Seconds { two, .. }, 2) => fill(tr("{0} s"), &[&two]),
+        _ => return None,
+    };
+    Some(text)
+}
+
+fn shots_text(shots: u16) -> String {
+    match shots {
+        1 => tr("1 tir").to_string(),
+        _ => fill(tr("{0} tirs"), &[&shots]),
+    }
 }
 
 pub fn lit_stars(earned: u8, seconds: f32, animated: bool) -> u8 {

@@ -45,6 +45,7 @@ use crate::sprites::{
     held_sprite, projectile_frame, projectile_sprite, projectile_turn, turned_about, unit_sprite,
 };
 use crate::stack_text::StackText;
+use crate::target_arrow::{Sight, TargetArrow};
 use crate::theme::theme;
 use crate::touch_view::{ButtonStyle, Presence, draw_plate, draw_raised};
 use crate::ui::{UiResources, paint_button_body, paint_card};
@@ -55,6 +56,7 @@ use sf_assets::skin::{HEAD_ROOM, Skin};
 use sf_assets::{
     Catalog, Icon, NEUTRAL_TEAM, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color,
 };
+use sf_core::IRect;
 use sf_core::IVec2;
 use sf_game::{
     BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
@@ -91,9 +93,12 @@ pub(crate) use hud::draw_wind_bar;
 pub use hud::{ChatMenuView, HudFrame};
 pub(crate) use idle_marks::draw_exhaust;
 use idle_marks::{draw_blink, draw_glint, draw_sweat};
+#[cfg(test)]
+pub(crate) use labels::place_block;
+pub(crate) use labels::{Head, body_center, drawn_origin, stack_heads};
 use labels::{OutlineStyle, draw_outlined, hp_label_style};
 pub(crate) use labels::{Pending, Tag, marker_zone, place_near, place_text};
-use labels::{floater_top, stack_labels};
+use labels::{aim_at_the_rest, floater_top};
 pub(crate) use labels::{hp_label_rect, outlined, world_text_scale};
 pub use rope::{
     clear_of_terrain, drawn_rope_length, rope_points, rope_reach, rope_thickness, thrown_rope,
@@ -206,6 +211,7 @@ struct UnitTag {
     text: i32,
     tint: Rgba,
     marker: Option<i32>,
+    aim: Option<(i32, i32)>,
 }
 
 #[derive(Default)]
@@ -216,6 +222,8 @@ struct Scratch {
     veil: Vec<(i32, Color)>,
     labels: Vec<ViewRect>,
     overheads: Vec<Overhead>,
+    arrows: Vec<TargetArrow>,
+    spots: Vec<(IRect, ViewRect)>,
 }
 
 #[derive(Clone, Copy)]
@@ -226,6 +234,7 @@ pub struct Blend<'a> {
 
 pub struct WorldFrame<'a> {
     pub game: &'a Game,
+    pub label_scale: i32,
     pub camera: &'a Camera,
     pub viewport: ViewRect,
     pub effects: &'a Effects,
@@ -247,6 +256,7 @@ pub struct WorldFrame<'a> {
     pub animations: bool,
     pub ripples: &'a Ripples,
     pub readout: Option<Readout>,
+    pub sight: Option<Sight<'a>>,
     pub scale: i32,
 }
 
@@ -389,7 +399,7 @@ impl BattleView {
         };
         let tick = game.tick();
         let gap = zoom.round() as i32;
-        let label_scale = world_text_scale(frame.scale);
+        let label_scale = frame.label_scale;
         let mut scratch = self.scratch.borrow_mut();
         let scratch = &mut *scratch;
         draw_stats::section(Category::Particles);
@@ -401,6 +411,8 @@ impl BattleView {
         self.draw_crates(d, frame, &to_screen);
         scratch.labels.clear();
         scratch.anchors.clear();
+        scratch.arrows.clear();
+        scratch.spots.clear();
         self.draw_vehicles(d, ui, frame, &mut scratch.pending, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
@@ -412,6 +424,10 @@ impl BattleView {
         let mut tags: Vec<UnitTag> = Vec::new();
         self.draw_foundations(d, frame, &to_screen);
         self.draw_buildings(d, ui, frame, &mut scratch.pending, &to_screen);
+        if let Some(preview) = frame.wall_preview {
+            draw_wall_preview(d, preview, frame, &to_screen);
+        }
+        let sight = frame.sight.as_ref();
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
             if !unit.exposed() {
@@ -485,10 +501,7 @@ impl BattleView {
                 0
             };
             let lift = buoy.map_or(0, |surface| buoy_lift(rect, surface));
-            let origin = (
-                base.0 + ahead.0 + wall_shift,
-                base.1 + ahead.1 + (lift as f32 * zoom).round() as i32,
-            );
+            let origin = drawn_origin(base, ahead, wall_shift, lift, zoom);
             let team = self.team_index(unit.player);
             let shake = match (reaction, frame.animations) {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
@@ -636,23 +649,29 @@ impl BattleView {
                     text: unit.hp,
                     tint: self.team_color(unit.player),
                     marker: marked.then(|| origin.0 + (width as f32 * zoom / 2.0).round() as i32),
+                    aim: sight
+                        .filter(|sight| sight.aims_at(rect))
+                        .map(|_| body_center(origin, (width, height), zoom)),
                 });
             }
         }
         drop(units_draw);
         let outline_gap = hp_label_style(theme().text, label_scale).gap;
-        let mut boxes: Vec<(u8, ViewRect, Option<ViewRect>)> = tags
+        let heads: Vec<Head> = tags
             .iter()
-            .map(|tag| {
-                let zone = tag
+            .map(|tag| Head {
+                unit: tag.unit,
+                number: outlined(tag.hp_label, outline_gap),
+                marker: tag
                     .marker
-                    .map(|center| marker_zone(center, tag.hp_label.y - gap, zoom));
-                (tag.unit, outlined(tag.hp_label, outline_gap), zone)
+                    .map(|center| marker_zone(center, tag.hp_label.y - gap, zoom)),
+                aim: tag.aim,
             })
             .collect();
-        stack_labels(&mut boxes, game.active_unit(), &mut scratch.labels);
-        for (tag, &(_, stacked, _)) in tags.iter().zip(&boxes) {
-            let lift = outlined(tag.hp_label, outline_gap).y - stacked.y;
+        let stacked = stack_heads(&heads, game.active_unit(), sight, &mut scratch.labels);
+        for (tag, stacked) in tags.iter().zip(&stacked) {
+            let lift = stacked.lift;
+            scratch.arrows.extend(stacked.arrow);
             let hp_label = tag.hp_label.shifted(0, -lift);
             let position = (hp_label.x, hp_label.y);
             let label = StackText::<12>::of(format_args!("{}", tag.text));
@@ -665,7 +684,7 @@ impl BattleView {
             scratch
                 .anchors
                 .push((Struck::Unit(tag.unit), hp_label, lift));
-            if let Some(center_x) = tag.marker {
+            if let Some(center_x) = tag.marker.filter(|_| tag.aim.is_none()) {
                 let at = (center_x, position.1 - gap);
                 self.draw_marker(d, at, (zoom, frame.seconds), tag.tint);
             }
@@ -673,7 +692,26 @@ impl BattleView {
         let walker_tags = (&mut scratch.rows, &mut scratch.labels);
         self.draw_walkers(d, ui, frame, walker_tags, &to_screen);
         let tags_into = (&mut scratch.labels, &mut scratch.anchors);
-        self.draw_pending(d, ui, frame, &mut scratch.pending, tags_into);
+        let aimed_into = (sight, &mut scratch.arrows, &mut scratch.spots);
+        self.draw_pending(d, ui, frame, &mut scratch.pending, tags_into, aimed_into);
+        if let Some(sight) = sight {
+            aim_at_the_rest(
+                sight,
+                game,
+                &mut scratch.labels,
+                &mut scratch.arrows,
+                &|area| {
+                    let from = to_screen((area.min_x, area.min_y));
+                    let to = to_screen((area.max_x + 1, area.max_y + 1));
+                    ViewRect {
+                        x: from.0,
+                        y: from.1,
+                        w: to.0 - from.0,
+                        h: to.1 - from.1,
+                    }
+                },
+            );
+        }
         self.draw_shields(d, frame, &to_screen);
         for projectile in game.projectiles() {
             let id = projectile_sprite(projectile.weapon, projectile.load);
@@ -702,9 +740,6 @@ impl BattleView {
         }
         for &ring in &frame.building_rings {
             draw_range_ring(d, ring, zoom, &to_screen);
-        }
-        if let Some(preview) = frame.wall_preview {
-            draw_wall_preview(d, preview, frame, &to_screen);
         }
         if shows_crosshair(frame.wall_preview) {
             self.draw_crosshair(d, game, frame.reticle, zoom, &to_screen);

@@ -61,6 +61,32 @@ fn shown(exhibit: Exhibit, events: &[GameEvent]) -> bool {
         Exhibit::Landing => flew(events, FlyoverKind::Transport),
         Exhibit::Supply => flew(events, FlyoverKind::Supply),
         Exhibit::Hauler => flew(events, FlyoverKind::Hauler),
+        Exhibit::TeslaWater => struck_through_water(events) == [true] && water_charged(events),
+    }
+}
+
+fn struck_through_water(events: &[GameEvent]) -> Vec<bool> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::Electrified { through_water, .. } => Some(through_water),
+            _ => None,
+        })
+        .collect()
+}
+
+fn water_charged(events: &[GameEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, GameEvent::WaterCharged { .. }))
+}
+
+#[test]
+fn the_water_scene_electrifies_its_target_through_the_pool_alone() {
+    for seed in SEEDS {
+        let (events, _) = play(Exhibit::TeslaWater, seed);
+        assert_eq!(struck_through_water(&events), [true], "seed {seed}");
+        assert!(water_charged(&events), "seed {seed}");
     }
 }
 
@@ -94,6 +120,7 @@ fn names_round_trip() {
         Exhibit::Weapon(WeaponKind::MachineGun).name(),
         "machine_gun"
     );
+    assert_eq!(Exhibit::TeslaWater.name(), "tesla_water");
     assert_eq!(Exhibit::from_name("nothing"), None);
 }
 

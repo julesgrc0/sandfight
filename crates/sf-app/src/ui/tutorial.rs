@@ -6,17 +6,18 @@ use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
 use crate::mission_framing::{TextMetrics, WIND_LABEL};
 use crate::mission_layout::{
-    BOB, EndCard, HintChip, MARK_GAP, MARK_ICON, MARK_MARGIN, MissionPanel, WindBox, counter_text,
-    edge_arrow, end_card, iconed_room, mark_rect, mark_slot, shared_frames, target_frame,
-    title_scale,
+    BOB, EndCard, HintChip, MARK_ICON, MissionPanel, SHORT_STAR, WindBox, counter_text, edge_arrow,
+    end_card, iconed_room, mark_rect, mark_spot, title_scale,
 };
 use crate::page_scroll::PageFrame;
+use crate::target_arrow::TargetArrow;
 use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
 use crate::tutorial::{Emblem, EndAction, EndButton, EndContent, TutorialProgress};
 use crate::tutorial_layout::{
     CardTail, Entry, EntryCard, ResumeCard, Section, TutorialLayout, notice_frame, subject_name,
 };
+use sf_core::IRect;
 use sf_game::tutorial::{Level, MAX_STARS, Mark, MarkKind, Subject};
 use sf_lang::tr;
 use sf_sim::Material;
@@ -75,6 +76,8 @@ pub struct TutorialDrawn {
 pub struct PanelView<'a> {
     pub title: &'a str,
     pub status: &'a str,
+    pub short: &'a str,
+    pub starred_short: bool,
     pub stars: u8,
     pub objective: &'a str,
     pub icon: Icon,
@@ -97,12 +100,13 @@ pub enum PanelPress {
 pub struct MarkView<'a> {
     pub marks: &'a [Mark],
     pub labels: &'a [ViewRect],
+    pub arrows: &'a [TargetArrow],
+    pub spots: &'a [(IRect, ViewRect)],
     pub camera: &'a Camera,
     pub screen: (i32, i32),
     pub origin: (i32, i32),
     pub area: ViewRect,
     pub panel: ViewRect,
-    pub pause: Option<ViewRect>,
     pub clock: f32,
     pub animated: bool,
     pub scale: i32,
@@ -177,12 +181,17 @@ impl UiResources {
             self.draw_label(d, view.title, title, scale, colors.accent);
         }
         if let Some(status) = &panel.status {
-            self.draw_label(d, view.status, status, scale, colors.text_dim);
+            self.draw_status(d, view, status, panel.short, scale);
         }
         if let Some(rect) = &panel.stars {
             self.draw_stars(d, (rect.x + rect.w / 2, rect.y), view.stars, scale);
         }
-        self.draw_glyph(d, &panel.icon, view.icon, colors.text, scale);
+        let icon = panel.icon;
+        let middle = (
+            icon.x as f32 + icon.w as f32 / 2.0,
+            icon.y as f32 + icon.h as f32 / 2.0,
+        );
+        self.draw_glyph_sized(d, middle, icon.h as f32, view.icon, colors.text);
         self.draw_objective(d, view.objective, &panel.objective, scale);
         if let Some(rect) = &panel.progress
             && let Some((done, wanted)) = view.progress
@@ -190,7 +199,7 @@ impl UiResources {
             if view.gauge {
                 self.draw_gauge(d, rect, done, wanted, scale);
             } else {
-                let text = counter_text(done, wanted, rect.w, scale);
+                let text = counter_text(done, wanted);
                 self.draw_centered(d, &text, rect, scale, colors.text);
             }
         }
@@ -209,12 +218,40 @@ impl UiResources {
             .is_some_and(|bulb| self.icon_button(d, &bulb, Icon::Lightbulb, view.hint_open, scale));
         let paused = panel
             .pause
-            .is_some_and(|pause| self.icon_button(d, &pause, Icon::Pause, false, scale));
+            .zip(panel.pause_tap)
+            .is_some_and(|(face, tap)| self.icon_button_within(d, &face, &tap, Icon::Pause));
         if paused {
             Some(PanelPress::Pause)
         } else {
             asked.then_some(PanelPress::Hint)
         }
+    }
+
+    fn draw_status(
+        &self,
+        d: &mut impl RaylibDraw,
+        view: &PanelView,
+        rect: &ViewRect,
+        short: bool,
+        scale: i32,
+    ) {
+        let text = if short { view.short } else { view.status };
+        let lead = if short && view.starred_short {
+            SHORT_STAR * scale
+        } else {
+            0
+        };
+        let width = self.text_width(text, scale).min(rect.w - lead);
+        let room = ViewRect {
+            x: rect.x + rect.w - width,
+            w: width,
+            ..*rect
+        };
+        if lead > 0 {
+            let top = rect.y + (rect.h - STAR_SIDE * scale) / 2;
+            self.draw_star(d, (room.x - lead, top), true, scale);
+        }
+        self.draw_label(d, text, &room, scale, theme().text_dim);
     }
 
     pub fn draw_hint_bubble(&self, d: &mut impl RaylibDraw, bubble: &HintBubble, scale: i32) {
@@ -230,7 +267,7 @@ impl UiResources {
 
     fn draw_objective(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
         let size = self.text_size(scale);
-        let lines = (rect.h / size).clamp(1, 2);
+        let lines = (rect.h / size).clamp(1, 3);
         let fitted = fit_text(text, rect.w, lines as usize, |part| {
             self.text_width(part, scale)
         });
@@ -388,20 +425,9 @@ impl UiResources {
         let scale = view.scale;
         let clock = if view.animated { view.clock } else { 0.0 };
         let bob = ((clock * BOB_SPEED).sin() * (BOB * scale) as f32).round() as i32;
-        let taken: Vec<ViewRect> = [Some(view.panel), view.pause]
-            .into_iter()
-            .flatten()
-            .collect();
-        let side = MARK_ICON * scale;
-        let slot_of = |rect: &ViewRect| mark_slot(rect, &taken, &view.area, side, MARK_GAP * scale);
-        let mut targets = Vec::new();
+        let taken = [view.panel];
         for mark in view.marks {
-            let margin = if mark.kind == MarkKind::Target {
-                MARK_MARGIN
-            } else {
-                0
-            };
-            let rect = mark_rect(view.camera, view.screen, mark.area, margin)
+            let rect = mark_rect(view.camera, view.screen, mark.area, 0)
                 .shifted(view.origin.0, view.origin.1);
             let (icon, tint) = match mark.kind {
                 MarkKind::Target => (Icon::Target, colors.danger),
@@ -412,22 +438,40 @@ impl UiResources {
             };
             let center = (rect.x + rect.w / 2, rect.y + rect.h / 2);
             let card_side = ARROW_CARD * scale;
+            if mark.kind == MarkKind::Target {
+                continue;
+            }
             if let Some((card, chevron)) = edge_arrow(&view.area, &view.panel, center, card_side) {
                 self.draw_card(d, &card);
                 self.draw_glyph(d, &card, chevron, tint, scale);
                 continue;
             }
-            if mark.kind == MarkKind::Target {
-                targets.push(target_frame(&rect, view.labels, border(scale)));
-                continue;
-            }
-            self.draw_dashes(d, &rect, scale, clock, tint);
-            self.draw_glyph(d, &slot_of(&rect), icon, tint, scale);
+            self.draw_dashes(d, &rect, view.labels, (scale, clock), tint);
+            let spot = view
+                .spots
+                .iter()
+                .find(|(area, _)| *area == mark.area)
+                .map(|(_, spot)| spot.shifted(view.origin.0, view.origin.1))
+                .unwrap_or_else(|| mark_spot(&rect, view.labels, &taken, &view.area, scale));
+            self.draw_glyph(d, &spot, icon, tint, scale);
         }
-        for frame in shared_frames(targets, side) {
-            self.draw_corners(d, &frame, scale, colors.danger);
-            let slot = slot_of(&frame).shifted(0, bob);
-            self.draw_glyph(d, &slot, Icon::Target, colors.danger, scale);
+        for arrow in view.arrows {
+            self.draw_target_arrow(d, arrow, bob, scale);
+        }
+    }
+
+    pub(crate) fn draw_target_arrow(
+        &self,
+        d: &mut impl RaylibDraw,
+        arrow: &TargetArrow,
+        bob: i32,
+        scale: i32,
+    ) {
+        let tint = self.tint(Rgba::hex(0xffffff));
+        let (disc, tips) = &self.arrow;
+        let tip = &tips[arrow.pointing as usize];
+        for (sprite, rect) in [(disc, arrow.disc(scale)), (tip, arrow.tip(scale))] {
+            sprite.draw(d, bounds(&rect.shifted(0, bob)), false, tint);
         }
     }
 
@@ -459,8 +503,8 @@ impl UiResources {
         &self,
         d: &mut impl RaylibDraw,
         rect: &ViewRect,
-        scale: i32,
-        clock: f32,
+        numbers: &[ViewRect],
+        (scale, clock): (i32, f32),
         tint: Rgba,
     ) {
         let dash = DASH * scale;
@@ -474,6 +518,9 @@ impl UiResources {
                 (to > from).then_some((from, to - from))
             })
         };
+        let drawn = |dash: ViewRect| {
+            (!numbers.iter().any(|number| number.intersects(&dash))).then_some(dash)
+        };
         for (from, long) in along(rect.w) {
             for y in [rect.y, rect.y + rect.h - thick] {
                 let dash = ViewRect {
@@ -482,7 +529,9 @@ impl UiResources {
                     w: long,
                     h: thick,
                 };
-                self.block(d, &dash, tint);
+                if let Some(dash) = drawn(dash) {
+                    self.block(d, &dash, tint);
+                }
             }
         }
         for (from, long) in along(rect.h) {
@@ -493,7 +542,9 @@ impl UiResources {
                     w: thick,
                     h: long,
                 };
-                self.block(d, &dash, tint);
+                if let Some(dash) = drawn(dash) {
+                    self.block(d, &dash, tint);
+                }
             }
         }
     }
