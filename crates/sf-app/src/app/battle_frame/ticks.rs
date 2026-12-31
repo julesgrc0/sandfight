@@ -55,6 +55,7 @@ impl App {
                 .projectiles()
                 .iter()
                 .any(|projectile| projectile.load == Load::Shell);
+            let fire_held = given.buttons.contains(Buttons::FIRE);
             source.advance(given);
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
@@ -82,6 +83,9 @@ impl App {
             let tick = game.tick();
             let round = game.round();
             let events = source.drain_events();
+            if let Some(mission) = run.mission.as_mut() {
+                mission.aim.observe(source.course(), &events, fire_held);
+            }
             if sf_profile::ENABLED {
                 self.observe_simulated(&events, source.game()?);
             }

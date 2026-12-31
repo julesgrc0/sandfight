@@ -1,4 +1,5 @@
 use super::*;
+use crate::aim_readout::{AimReadout, Readout};
 use crate::follow::{followed_projectile, is_loaded_attacker};
 use crate::hint_bulb::{HintBubble, Hinting, covered_by, hint_cap, hint_toggled};
 use crate::hints::{Cap, Controls, Device, Hint, HintFade, touch_parts};
@@ -40,9 +41,14 @@ pub(super) struct MissionRun {
     lit: u8,
     hint_open: bool,
     held: Option<HeldShift>,
+    pub(super) aim: AimReadout,
 }
 
 impl MissionRun {
+    pub(super) fn readout(&self, tick: u64) -> Option<Readout> {
+        self.aim.shown(tick)
+    }
+
     fn new(gamepad: bool) -> MissionRun {
         MissionRun {
             camera: StageCamera::default(),
@@ -61,6 +67,7 @@ impl MissionRun {
             ending: 0.0,
             lit: 0,
             hint_open: false,
+            aim: AimReadout::default(),
             held: None,
         }
     }
