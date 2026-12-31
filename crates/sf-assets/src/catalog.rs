@@ -304,6 +304,7 @@ pub enum SpriteId {
     HeldFort,
     HeldInterceptor,
     BuildingTurret,
+    BuildingTurretBarrel,
     BuildingInterceptor,
     WeaponTesla,
     CardTesla,
@@ -317,7 +318,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 226] = [
+    pub const ALL: [SpriteId; 227] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -534,6 +535,7 @@ impl SpriteId {
         SpriteId::HeldFort,
         SpriteId::HeldInterceptor,
         SpriteId::BuildingTurret,
+        SpriteId::BuildingTurretBarrel,
         SpriteId::BuildingInterceptor,
         SpriteId::WeaponTesla,
         SpriteId::CardTesla,
@@ -772,6 +774,7 @@ impl SpriteId {
             SpriteId::HeldFort => "held_fort",
             SpriteId::HeldInterceptor => "held_interceptor",
             SpriteId::BuildingTurret => "building_turret",
+            SpriteId::BuildingTurretBarrel => "building_turret_barrel",
             SpriteId::BuildingInterceptor => "building_interceptor",
             SpriteId::WeaponTesla => "weapon_tesla",
             SpriteId::CardTesla => "card_tesla",
