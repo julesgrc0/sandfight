@@ -1,6 +1,3 @@
-Brûler les deux cabanes
-Quema las dos cabañas
-
 Difficile
 Difícil
 
@@ -10,14 +7,8 @@ Fácil
 Moyen
 Medio
 
-Percer le plafond à l'acide
-Perfora el techo con ácido
-
 Plus de munitions
 Sin munición
-
-Poser un mur pour monter
-Levanta un muro para subir
 
 {0} : {1}
 {0}: {1}
@@ -82,9 +73,6 @@ Te toca dibujar
 Abandonner
 Rendirse
 
-Abattre les deux cibles
-Derriba los dos blancos
-
 Accrocher
 Enganchar
 
@@ -96,12 +84,6 @@ Acero
 
 Activez la localisation
 Activa la ubicación
-
-Arroser les trois cibles
-Rocía los tres blancos
-
-Balayer les trois cibles
-Barre los tres blancos
 
 Banane explosive
 Plátano bomba
@@ -118,23 +100,11 @@ Boom
 Choisir une cible
 Elige un blanco
 
-Contourner le mur avec le missile
-Rodea el muro con el misil
-
 Coup de circuit
 Jonrón
 
-Cribler la cible
-Acribilla el blanco
-
 Maintenir le tir pour cribler la cible
 Mantén el disparo para acribillar el blanco
-
-Envoyer la cible dans la lave
-Manda el blanco a la lava
-
-Exploser près de la cible
-Explota junto al blanco
 
 Faire exploser
 Detonar
@@ -171,9 +141,6 @@ Metralleta
 
 Mouton explosif
 Oveja bomba
-
-Poser une poutre au-dessus du vide
-Pon una viga sobre el hueco
 
 Poutre
 Viga
@@ -319,9 +286,6 @@ Permite el Bluetooth en los ajustes
 Avaler
 Tragar
 
-Avaler la pilule
-Traga la píldora
-
 Avec
 Con
 
@@ -421,9 +385,6 @@ Brrr...
 Brûler la cabane
 Quema la cabaña
 
-Brûler la cabane et son occupant
-Quema la cabaña con su ocupante
-
 Bulle de protection
 Burbuja protectora
 
@@ -513,9 +474,6 @@ Chaud chaud !
 
 Chaud devant !
 ¡Que quema!
-
-Choisir le futur gagnant
-Elige el futuro ganador
 
 Choisir un futur
 Elige un futuro
@@ -655,9 +613,6 @@ Abre un cráter
 Maintenir pour creuser
 Mantén para cavar
 
-Creuser jusqu'à la grotte
-Cava hasta la cueva
-
 Croix
 Cruz
 
@@ -730,9 +685,6 @@ falta la descripción local
 Désert
 Desierto
 
-Désigner les trois cibles
-Marca los tres blancos
-
 Désigner un point
 Elige un punto
 
@@ -762,9 +714,6 @@ Trace el horizonte de su zona
 
 Mer
 Mar
-
-Détruire la cible sans se blesser
-Destruye el blanco sin herirte
 
 Deuil
 Luto
@@ -862,17 +811,11 @@ Vehículos
 Enseveli
 Sepultado
 
-Enterrer la cible dans le puits
-Entierra el blanco en el pozo
-
 Entrée
 Intro
 
 Entrez un code
 Escribe un código
-
-Envoyer le clone au bout du tunnel
-Envía el clon al final del túnel
 
 Équilibré
 Equilibrado
@@ -1234,14 +1177,8 @@ Soltar la cuerda
 Lacs
 Lagos
 
-Laisser venir la cible
-Espera al blanco
-
 Lancer
 Empezar
-
-Lancer la grenade dans le trou
-Lanza la granada al hoyo
 
 Lave
 Lava
@@ -1639,9 +1576,6 @@ Num Intro
 Percer la butte à l'explosif
 Vuela el montículo con explosivos
 
-Percer la dalle
-Perfora la losa
-
 Personnalisé
 Personalizado
 
@@ -1669,23 +1603,11 @@ Suelta y corre
 Poser
 Colocar
 
-Poser la bulle et marcher sur la mine
-Ponte la burbuja y pisa la mina
-
-Poser un mur au-dessus du vide
-Levanta un muro sobre el vacío
-
-Poser une mine sur son chemin
-Pon una mina en su camino
-
 Poudre
 Pólvora
 
 Poudre noire
 Pólvora
-
-Pousser la cible dans la lave
-Empuja el blanco a la lava
 
 Précis
 Apunta
@@ -1722,9 +1644,6 @@ Salir de la lección
 
 Quitter la mission
 Salir de la misión
-
-Raser la forteresse
-Arrasa la fortaleza
 
 Raté !
 ¡Fallo!
@@ -1771,20 +1690,11 @@ Unirse
 Rejoindre l'autre bord
 Llega a la otra orilla
 
-Rejoindre l'instructeur
-Llega hasta el instructor
-
-Rejoindre l'instructeur enfermé
-Rescata al instructor atrapado
-
 Rejoindre un autre salon ? Vous quitterez la partie en cours.
 ¿Unirte a otra sala? Saldrás de la partida actual.
 
 Rejouer
 Repetir
-
-Rejouer le même tour
-Repite el mismo turno
 
 Relief
 Relieve
@@ -2032,9 +1942,6 @@ Tiro certero
 Tirer
 Disparar
 
-Tirer une première roquette
-Dispara un primer cohete
-
 Tirs
 Tiros
 
@@ -2043,15 +1950,6 @@ Touché !
 
 Touche retirée de {0}
 Tecla quitada de {0}
-
-Toucher les deux cibles
-Acierta los dos blancos
-
-Toucher les deux cibles cachées
-Acierta los dos blancos ocultos
-
-Toucher les trois cibles
-Acierta los tres blancos
 
 Toucher pour exploser
 Toca para explotar
@@ -2121,9 +2019,6 @@ Venganza
 
 Vent
 Viento
-
-Verser l'acide sur le pont
-Echa ácido en el puente
 
 Version différente
 Versión distinta
@@ -2206,14 +2101,8 @@ Alcanza los tres blancos agrupados
 Derrière la butte
 Tras el montículo
 
-Arroser les cibles derrière la butte
-Riega los blancos tras el montículo
-
 Averse dispersée
 Aguacero disperso
-
-Abattre les trois cibles dispersées
-Derriba los tres blancos dispersos
 
 Bâtiments
 Edificios
@@ -2230,15 +2119,6 @@ No hay sitio
 La sentinelle
 El centinela
 
-Poser la tourelle à portée du marcheur
-Coloca la torreta al alcance del caminante
-
-Couvrir les deux marcheurs avec une tourelle
-Cubre a los dos caminantes con una torreta
-
-Détruire la tourelle ennemie sans tomber
-Destruye la torreta enemiga sin caer
-
 Véhicules
 Vehículos
 
@@ -2247,24 +2127,6 @@ Siguiente nivel
 
 Monter à bord
 Sube a bordo
-
-Détruire la cible
-Destruye el objetivo
-
-Rouler jusqu'à la zone
-Conduce hasta la zona
-
-Détruire les deux cibles
-Destruye ambos objetivos
-
-Voler jusqu'à la zone
-Vuela hasta la zona
-
-Passer le défilé
-Cruza el desfiladero
-
-Cribler les deux cibles
-Acribilla ambos objetivos
 
 Se poser dans la zone
 Aterriza en la zona
@@ -2293,32 +2155,8 @@ Escalera
 Fort
 Fuerte
 
-Poser un escalier de bois
-Coloca una escalera de madera
-
 Monter sur la corniche
 Sube a la cornisa
-
-Poser un escalier au-dessus de la lave
-Coloca una escalera sobre la lava
-
-Enchaîner deux escaliers
-Encadena dos escaleras
-
-Dresser un fort face à la tourelle
-Levanta un fuerte frente a la torreta
-
-Dresser le fort
-Levanta el fuerte
-
-Atteindre la cible cachée depuis le haut
-Alcanza el blanco oculto desde arriba
-
-Monter sur la butte et dresser le fort
-Sube al montículo y levanta el fuerte
-
-Rejoindre l'instructeur sur les hauteurs
-Reúnete con el instructor en lo alto
 
 L'escalier
 La escalera
@@ -2332,29 +2170,11 @@ Misil de defensa
 La défense
 La defensa
 
-Arrêter la roquette avec la défense
-Detén el cohete con la defensa
-
-Arrêter la frappe aérienne
-Detén el ataque aéreo
-
-Survivre à la roquette et à la frappe
-Sobrevive al cohete y al ataque
-
 Tesla
 Torre tesla
 
 La tesla
 La tesla
-
-Attirer le marcheur près de la tesla
-Atraer al caminante junto a la tesla
-
-Électrocuter la cible par l'eau
-Electrocutar el objetivo por el agua
-
-Sortir de l'eau
-Salir del agua
 
 Électrocuter la cible sans se mouiller
 Electrocutar el objetivo sin mojarse
@@ -2370,9 +2190,6 @@ Alcanza el blanco lejano gracias al viento
 
 Franchir la fosse grâce au souffle
 Cruza el foso gracias al viento
-
-Détourner la roquette
-Desvía el cohete
 
 Sous-marin
 Submarino
@@ -2428,14 +2245,1061 @@ Detrás del acantilado
 Passer le tunnel
 Cruza el túnel
 
-Détruire les trois cibles
-Destruye los tres blancos
-
-Sauve qui peut
-Sálvese quien pueda
-
 Indice
 Pista
 
 Peindre un pont d'une rive à l'autre, au-dessus de la lave
 Pintar un puente de una orilla a la otra, por encima de la lava
+
+Abattre la cible au fusil depuis le haut
+Abatir el blanco con el rifle desde arriba
+
+Abattre la cible au sol et celle du rocher
+Abatir el blanco del suelo y el de la roca
+
+Toucher la cible cachée
+Dar al blanco oculto
+
+Abattre la cible proche et celle de la colline
+Abatir el blanco cercano y el de la colina
+
+Abattre les deux cibles perchées
+Abatir los dos blancos en alto
+
+Abattre les trois, malgré le vent
+Abatir los tres pese al viento
+
+Abattre les trois cibles
+Abatir los tres blancos
+
+Activer la bulle près de la première mine, puis courir à droite en sautant
+Activa la burbuja junto a la primera mina y corre a la derecha saltando
+
+Activer la bulle sur place, puis avancer vers la droite jusqu'à la mine
+Activa la burbuja donde estás y avanza a la derecha hasta la mina
+
+Aller et retour
+Ida y vuelta
+
+Aller sur la petite butte, dresser le fort, puis continuer à droite jusqu'en haut
+Ir al montículo, levantar el fuerte y seguir a la derecha hasta arriba
+
+Appeler entre les deux dernières cibles : le vent ramène le feu vers la gauche
+Llamar entre los dos últimos blancos: el viento trae el fuego a la izquierda
+
+Appeler entre les deux premières cibles : le vent pousse les bombes à droite
+Llamar entre los dos primeros blancos: el viento empuja las bombas a la derecha
+
+Appeler la bombe, puis se mettre à l'abri
+Pedir la bomba y ponerse a cubierto
+
+Appeler sur la cible de gauche, puis au tour suivant un peu avant celle de droite
+Llamar sobre el blanco izquierdo y, al turno siguiente, antes del derecho
+
+Appeler un peu avant la première cible, puis entre les deux cibles les plus hautes
+Llamar antes del primer blanco y luego entre los dos más altos
+
+Arroser la pente en comptant le vent
+Barrer la pendiente contando el viento
+
+Arroser les cibles de la pente en deux appels
+Barrer los blancos de la pendiente en dos llamadas
+
+Arroser les deux cibles derrière la butte
+Rociar los dos blancos tras el montículo
+
+Arroser les trois cibles de napalm
+Cubrir los tres blancos de napalm
+
+Arroser les trois cibles étagées sur les marches
+Rociar los tres blancos escalonados
+
+Arrêter le clone contre la cible, au milieu
+Detener el clon contra el blanco, en el centro
+
+Au bord, poser un mur à plat, puis un second à 30 degrés, et traverser en sautant
+En el borde, muro plano, otro a 30 grados, y cruzar saltando
+
+Au bout du couloir
+Al fondo del pasillo
+
+Au-delà du muret
+Tras el muro bajo
+
+Aux abris
+A cubierto
+
+Avaler la pilule des deux essais
+La píldora de dos intentos
+
+Avancer au bord, tirer la corde à 55 degrés, se balancer et sauter en face
+Ir al borde, lanzar la cuerda a 55 grados, balancearse y saltar
+
+Avancer au bord, tirer à 60 degrés, prendre un long élan, puis sauter
+Ir al borde, tirar a 60 grados, tomar impulso largo y saltar
+
+Avancer au contact de la cible et frapper
+Acercarse al blanco y golpear
+
+Avancer au contact face à la cible, viser à 55 degrés et frapper
+Acercarse de cara al blanco, apuntar a 55 grados y golpear
+
+Avancer au contact face à la cible, viser à 75 degrés et frapper
+Acercarse de cara al blanco, apuntar a 75 grados y golpear
+
+Avancer au contact, viser à 5 degrés et frapper
+Acercarse, apuntar a 5 grados y golpear
+
+Aligner les deux cibles, tirer
+Alinear los dos y disparar
+
+Avancer presque au-dessus de la première salle, puis viser 40 degrés vers le bas
+Avanzar casi sobre la primera sala y apuntar 40 grados hacia abajo
+
+Avancer près de la cible, poser, puis reculer vers la gauche avant l'explosion
+Acercarse al blanco, colocar y retroceder a la izquierda antes de la explosión
+
+Avancer près de la première mine, activer la bulle, puis courir vers la droite
+Acercarse a la primera mina, activar la burbuja y correr a la derecha
+
+Avancer près du bord, viser à 10 degrés, poser le mur, puis traverser en sautant
+Ir cerca del borde, apuntar a 10 grados, poner el muro y cruzar saltando
+
+Avancer vers la droite en sautant jusqu'à la cible, puis frapper
+Avanzar a la derecha saltando hasta el blanco y golpear
+
+Avancer à l'aplomb de la grotte, puis creuser droit vers le bas
+Ponerse sobre la cueva y cavar recto hacia abajo
+
+Balayage
+Barrido
+
+Balayer le sol puis la corniche
+Barrer el suelo y la cornisa
+
+Balayer les trois cibles d'un seul coup
+Barrer los tres blancos de un golpe
+
+Bien aligné
+Bien alineado
+
+Bien compté
+Bien contado
+
+Brûler les deux cabanes
+Quemar las dos cabañas
+
+Choisir le futur qui touche la cible
+Elegir el futuro que alcanza el blanco
+
+Cibles perchées
+Blancos en alto
+
+Combler le fossé de lave avec du sable
+Llenar el foso de lava con arena
+
+Contourner le socle pour gagner la grotte
+Rodear la roca madre para llegar a la cueva
+
+Contre le vent
+Contra el viento
+
+Courant dans l'eau
+Corriente en el agua
+
+Couvrir le grand vide avec deux murs
+Cubrir el gran vacío con dos muros
+
+Creuser droit vers la grotte, sous ses pieds
+Cavar recto a la cueva, bajo sus pies
+
+Creuser vers le bas pour broyer la cible
+Cavar hacia abajo para triturar el blanco
+
+Cribler la cible au-delà du défilé
+Ametrallar el blanco tras el desfiladero
+
+Cribler la cible cachée derrière le muret
+Ametrallar el blanco oculto tras el muro bajo
+
+Cribler de chaque côté du pic
+Ametrallar a ambos lados
+
+Cribler à gauche du pic, le survoler pour l'autre cible, puis se poser
+Ametrallar a la izquierda del pico, sobrevolarlo y luego aterrizar
+
+Dans la cuvette
+En la hondonada
+
+Dans le mille
+En el blanco
+
+Depuis la corniche
+Desde la cornisa
+
+Depuis les créneaux
+Desde las almenas
+
+Dernière pilule
+Última píldora
+
+Derrière la colline
+Tras la colina
+
+Derrière le mur
+Tras el muro
+
+Des deux côtés
+Por ambos lados
+
+Descendre profond avant la lave, puis creuser vers la droite
+Bajar mucho antes de la lava y cavar a la derecha
+
+Descendre près de la cible, poser, puis fuir vers la gauche en sautant
+Bajar cerca del blanco, colocar y huir a la izquierda saltando
+
+Descendre à gauche du socle, puis creuser vers la droite jusqu'à la grotte
+Bajar a la izquierda de la roca y cavar a la derecha hasta la cueva
+
+Deux bassins
+Dos estanques
+
+Deux cabanes
+Dos cabañas
+
+Deux cordes
+Dos cuerdas
+
+Deux marcheurs
+Dos caminantes
+
+Deux mines
+Dos minas
+
+Deux obus
+Dos proyectiles
+
+Deux sauts
+Dos saltos
+
+Deux volées
+Dos tramos
+
+Deux étages
+Dos pisos
+
+Double attaque
+Doble ataque
+
+Double portée
+Doble tramo
+
+Dresser le fort sur place, puis grimper dessus vers la droite
+Levantar el fuerte aquí y treparlo hacia la derecha
+
+Dresser le fort, avancer en haut, prendre le fusil et viser 20 degrés vers le bas
+Levantar el fuerte, subir, tomar el rifle y apuntar 20 grados abajo
+
+Dresser un fort pour se cacher de la tourelle
+Levantar un fuerte para esconderse de la torreta
+
+Dresser un fort face au muret
+Fuerte frente al muro bajo
+
+Désigner chaque cible derrière la falaise et tirer : les missiles passent au-dessus
+Marcar cada blanco tras el acantilado y disparar: los misiles pasan por encima
+
+Désigner la cible de gauche : le souffle emporte toute la forteresse
+Marcar el blanco izquierdo: la onda arrasa la fortaleza
+
+Désigner, puis plonger dedans
+Marcar y caer dentro
+
+Désigner la cible du milieu : le feu couvre les trois
+Marcar el blanco central: el fuego cubre los tres
+
+Désigner la cible du milieu : une frappe couvre les trois
+Marcar el blanco central: un ataque cubre los tres
+
+Désigner la cible et tirer à 70 degrés à pleine jauge : le missile se faufile
+Marcar y disparar a 70 grados, a tope: el misil se cuela
+
+Désigner la cible, puis passer entre les deux murs
+Marcar el blanco y pasar entre los dos muros
+
+Désigner la cible, puis tirer par-dessus le mur
+Marcar el blanco y disparar por encima del muro
+
+Désigner la cible, puis tirer à 70 degrés à pleine jauge
+Marcar el blanco y disparar a 70 grados a tope
+
+Désigner la cible, puis tirer à 85 degrés aux deux tiers de la jauge
+Marcar el blanco y disparar a 85 grados con dos tercios de barra
+
+Désigner la salle du haut, puis au tour suivant le sol de la salle basse
+Marcar la sala alta y, al turno siguiente, el suelo de la baja
+
+Désigner le bord de la fosse de lave, puis monter les marches
+Marcar el borde del foso de lava y subir los peldaños
+
+Désigner le bord gauche du vide, un peu au-dessus du sol, puis sauter en face
+Marcar el borde izquierdo, un poco sobre el suelo, y saltar
+
+Désigner le centre de la forteresse, puis courir à gauche sous l'abri
+Marcar el centro de la fortaleza y correr a la izquierda bajo techo
+
+Désigner le milieu de la petite salle, puis tirer
+Marcar el centro de la sala pequeña y disparar
+
+Désigner le milieu du vide, juste sous le niveau du sol, puis traverser
+Marcar el centro del vacío, justo bajo el suelo, y cruzar
+
+Désigner le mur de gauche, puis au tour suivant le milieu de la forteresse
+Marcar el muro izquierdo y luego el centro de la fortaleza
+
+Désigner le sol de la salle, à gauche de l'instructeur, puis tirer
+Marcar el suelo de la sala, a la izquierda del instructor, y disparar
+
+Désigner le sol juste avant la corniche, puis monter en sautant
+Marcar el suelo justo antes de la cornisa y subir saltando
+
+Désigner le sol sur la route du marcheur, puis passer son tour jusqu'à sa venue
+Marcar el suelo en el camino del caminante y pasar turnos
+
+Désigner le sol tout au bord de l'eau : le courant atteint la cible au loin
+Marcar el suelo junto al agua: la corriente llega al blanco
+
+Désigner le sol un peu à droite de soi, puis attendre la roquette
+Marcar el suelo un poco a la derecha y esperar el cohete
+
+Désigner le sol un peu à droite de soi, puis laisser tomber les bombes
+Marcar el suelo un poco a la derecha y dejar caer las bombas
+
+Désigner le sol à mi-chemin du marcheur : la tourelle tire toute seule
+Marcar el suelo a medio camino: la torreta dispara sola
+
+Désigner les cibles au fond de la cuvette
+Marcar los blancos al fondo de la hondonada
+
+Désigner les trois cibles derrière la montagne
+Marcar los tres blancos tras la montaña
+
+Frapper en comptant le vent
+Atacar contando el viento
+
+Détruire la cible au canon
+Destruir el blanco a cañonazos
+
+Détruire la tourelle ennemie à la roquette
+Destruir la torreta enemiga con cohetes
+
+Détruire les deux cibles au canon
+Destruir los dos blancos a cañonazos
+
+Frapper les cibles du bassin
+Dar a los tres desde el agua
+
+Embarquer, puis désigner chaque cible et tirer
+Subir a bordo, marcar cada blanco y disparar
+
+Enchaîner deux cordes au-dessus du grand vide
+Encadenar dos cuerdas sobre el gran vacío
+
+Ensevelir la cible au fond du puits
+Enterrar el blanco al fondo del pozo
+
+Ensevelir la cible perchée dans son puits
+Enterrar el blanco en alto en su pozo
+
+Entre deux murs
+Entre dos muros
+
+Entre les deux
+Entre los dos
+
+Entrer dans le couloir, poser juste avant la cible, puis ressortir vers la gauche
+Entrar en el pasillo, colocar antes del blanco y salir por la izquierda
+
+Envoyer la cible dans la lave à la batte
+Batear el blanco hacia la lava
+
+Envoyer la cible dans le trou étroit
+Enviar el blanco al hueco estrecho
+
+Envoyer le clone au bout du tunnel, sur la cible
+Enviar el clon al final del túnel, sobre el blanco
+
+Envoyer le clone par le passage du bas
+Enviar el clon por el paso de abajo
+
+Face au vent
+Frente al viento
+
+Exploser entre les deux cibles
+Explotar entre los dos
+
+Faire exploser le mouton près de la cible
+Explotar la oveja cerca del blanco
+
+Faire fondre le toit au-dessus de la cible
+Fundir el techo sobre el blanco
+
+Faire passer la cible par-dessus le mur
+Pasar el blanco por encima del muro
+
+Faire sauter le mouton au-delà des deux blocs
+Hacer saltar la oveja más allá de los dos bloques
+
+Figer toute la largeur de la coulée
+Endurecer todo el ancho del río
+
+Forer en descendant jusque sous le mur, puis avancer tout droit sur la cible
+Perforar bajo el muro y avanzar recto al blanco
+
+Forer en descendant vers la droite, puis avancer à plat jusqu'à la cible
+Perforar bajando a la derecha y seguir plano hasta el blanco
+
+Forer la butte jusqu'à la zone
+Perforar el montículo hasta la zona
+
+Forteresse enterrée
+Fortaleza enterrada
+
+Frapper la cible de gauche en allant vers elle, puis au tour suivant celle de droite
+Golpear el blanco izquierdo yendo hacia él y luego el derecho
+
+Frapper la cible pour la jeter dans la lave
+Golpear el blanco hacia la lava
+
+Gagner la berge à gauche en sautant, puis poser la tesla tout au bord de l'eau
+Saltar a la orilla izquierda y poner la tesla junto al agua
+
+Gagner la corniche et frapper la cible
+Llegar a la cornisa y golpear el blanco
+
+Gagner la première salle, celle du haut
+Llegar a la primera sala, la de arriba
+
+Gagner la seconde salle, en contrebas
+Llegar a la segunda sala, abajo
+
+Gagner les hauteurs par les créneaux
+Alcanzar las alturas desde las almenas
+
+Glisser la grenade dans la fosse étroite
+Meter la granada en el foso estrecho
+
+Glisser la grenade sous l'abri
+Meter la granada bajo el techo
+
+Gonfler la bulle et marcher sur les mines
+Inflar la burbuja y pisar las minas
+
+Gonfler la bulle juste avant les mines
+Inflar la burbuja justo antes de las minas
+
+Grimper rejoindre l'instructeur
+Trepar hasta el instructor
+
+Haut plafond
+Techo alto
+
+Hors de la fosse
+Fuera del foso
+
+Une cible dans chaque fosse
+Un blanco en cada foso
+
+L'escalade
+La escalada
+
+La crypte
+La cripta
+
+La pente
+La pendiente
+
+La poser un peu à droite de soi, entre les deux marcheurs
+Ponerla un poco a la derecha, entre los dos caminantes
+
+La rampe
+La rampa
+
+Lancer la grenade dans la fosse, sur la cible
+Lanzar la granada al foso, sobre el blanco
+
+Lancer par-dessus le mur sans se blesser
+Lanzar sobre el muro sin herirse
+
+Lancer par-dessus le mur sur la cabane
+Lanzar sobre el muro a la cabaña
+
+Lancer à 10 degrés aux deux tiers, puis 10 degrés vers le bas à pleine jauge, et traverser
+Lanzar a 10 grados dos tercios, luego 10 abajo a tope, y cruzar
+
+Le bon choix
+La buena elección
+
+Le défilé
+El desfiladero
+
+Le détour
+El desvío
+
+Le grand bassin
+El gran estanque
+
+Le grand saut
+El gran salto
+
+Le grand vide
+El gran vacío
+
+Le plafond
+El techo
+
+Le pont épais
+El puente grueso
+
+Les marches
+Los escalones
+
+Les pieds au sec
+Con los pies secos
+
+Lober la roquette par-dessus la butte sur la cible
+Lanzar el cohete sobre el montículo al blanco
+
+Lâcher le mouton et le faire exploser entre les cibles, après environ 8 secondes
+Soltar la oveja y explotarla entre los blancos tras unos 8 segundos
+
+Lâcher le mouton et le faire exploser près de la cible, après environ 8 secondes
+Soltar la oveja y explotarla cerca del blanco tras unos 8 segundos
+
+Lâcher le mouton, puis le faire exploser quand il arrive à hauteur de la cible
+Soltar la oveja y explotarla cuando llegue a la altura del blanco
+
+Maintenir le tir presque jusqu'au bout de la jauge, puis relâcher
+Mantener el disparo casi hasta el final de la barra y soltar
+
+Mettre le feu à la cabane et à son occupant
+Prender fuego a la cabaña y a su ocupante
+
+Miner la zone, sur la route des marcheurs
+Minar la zona, en el camino de los caminantes
+
+Miner le début de la zone, reculer, puis poser la seconde mine un peu plus loin
+Minar el inicio, retroceder y poner la segunda algo más lejos
+
+Monter face au passage, le traverser, puis tirer au-dessus de la cible
+Subir frente al paso, cruzarlo y disparar sobre el blanco
+
+Monter haut, puis voler droit vers la droite jusqu'à la zone
+Subir alto y volar recto a la derecha hasta la zona
+
+Monter rejoindre l'instructeur
+Subir a reunirse con el instructor
+
+Monter sur la corniche d'en face
+Subir a la cornisa de enfrente
+
+Monter sur la haute corniche
+Subir a la cornisa alta
+
+Monter sur la petite butte et y dresser un fort
+Subir al montículo y levantar un fuerte
+
+Monter sur la rive d'en face
+Subir a la orilla de enfrente
+
+Monter à bord, baisser le canon de 5 degrés et tirer
+Subir a bordo, bajar el cañón 5 grados y disparar
+
+Monter à bord, lancer le forage et garder le cap vers la droite
+Subir, activar la perforación y seguir a la derecha
+
+Mèche à 1 seconde, viser à 15 degrés et lâcher aux deux tiers de la jauge
+Mecha 1 segundo, apuntar a 15 grados, soltar a dos tercios
+
+Mèche à 1 seconde, viser à 60 degrés et lâcher aux deux tiers de la jauge
+Mecha 1 segundo, apuntar a 60 grados, soltar a dos tercios
+
+Mèche à 1 seconde, viser à 65 degrés et lâcher aux trois quarts de la jauge
+Mecha 1 segundo, apuntar a 65 grados, soltar a tres cuartos
+
+Mèche à 1 seconde, viser à 70 degrés et lâcher aux trois quarts de la jauge
+Mecha 1 segundo, apuntar a 70 grados, soltar a tres cuartos
+
+Mèche à 2 secondes, viser à 10 degrés et lâcher aux deux tiers de la jauge
+Mecha 2 segundos, apuntar a 10 grados, soltar a dos tercios
+
+Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher aux deux tiers de la jauge
+Mecha 3 segundos, apuntar 5 grados abajo, soltar a dos tercios
+
+Mèche à 3 secondes, viser à 15 degrés et lâcher aux deux tiers de la jauge
+Mecha 3 segundos, apuntar a 15 grados, soltar a dos tercios
+
+Mèche à 3 secondes, viser à 30 degrés et lâcher aux deux tiers de la jauge
+Mecha 3 segundos, apuntar a 30 grados, soltar a dos tercios
+
+Mèche à 3 secondes, viser à 35 degrés et lâcher à la moitié de la jauge
+Mecha 3 segundos, apuntar a 35 grados, soltar a media barra
+
+Mèche à 3 secondes, viser à 5 degrés et lâcher à pleine jauge
+Mecha 3 segundos, apuntar a 5 grados, soltar a tope
+
+Mèche à 3 secondes, viser à 50 degrés et lâcher à la moitié de la jauge
+Mecha 3 segundos, apuntar a 50 grados, soltar a media barra
+
+Ouvrir le sol à l'acide
+Abrir el suelo con ácido
+
+Par la meurtrière
+Por la aspillera
+
+Par le bas
+Por abajo
+
+Par-dessus la butte
+Sobre el montículo
+
+Par-dessus le mur
+Sobre el muro
+
+Passer entre les deux rochers
+Pasar entre las dos rocas
+
+Passer sous la lave sans se blesser
+Pasar bajo la lava sin herirse
+
+Entrer par-dessous et broyer
+Entrar por abajo y triturar
+
+Passer sous le mur par le tunnel
+Pasar bajo el muro por el túnel
+
+Peindre de la terre dans le fossé jusqu'à le remplir à ras bord
+Pintar tierra en el foso hasta llenarlo del todo
+
+Peindre la poudre au pied du mur, en un tas bien épais
+Pintar la pólvora al pie del muro, en un montón grueso
+
+Peindre une ligne de bois d'un bord à l'autre du trou
+Pintar una línea de madera de un lado a otro del hueco
+
+Petite chambre
+Sala pequeña
+
+Placer l'unique mine dans la zone
+La única mina en la zona
+
+Plonger sous le mur, remonter, frapper chaque cible, puis sortir et courir à droite
+Bucear bajo el muro, subir, dar a cada blanco, salir y correr a la derecha
+
+Plonger, puis tirer sur les trois cibles
+Bucear y disparar a los tres blancos
+
+Plongée en grotte
+Picado en la cueva
+
+Pluie de bombes
+Lluvia de bombas
+
+Miner le couloir, puis ressortir
+Minar el pasillo y salir
+
+Deux poutres bout à bout
+Dos vigas seguidas
+
+Poser la dynamite dans la fosse, puis sauter dehors
+Colocar la dinamita en el foso y saltar fuera
+
+Poser la dynamite près de la cible, puis fuir
+Colocar la dinamita junto al blanco y huir
+
+Poser la défense : une frappe aérienne approche
+Poner la defensa: llega un ataque aéreo
+
+Poser la défense : une roquette arrive en fin de tour
+Poner la defensa: llega un cohete al final del turno
+
+Poser la défense un peu à gauche de soi, puis laisser venir les deux attaques
+Poner la defensa un poco a la izquierda y esperar los dos ataques
+
+Poser la mine au début de la zone pointillée, puis reculer vers la gauche
+Poner la mina al inicio de la zona punteada y retroceder a la izquierda
+
+Poser la mine dans la zone, sur la route du marcheur
+Poner la mina en la zona, en el camino del caminante
+
+Poser la mine un peu après le début de la zone, puis reculer vers la gauche
+Poner la mina algo después del inicio de la zona y retroceder
+
+Poser la seconde mine plus loin, puis reculer
+Poner la segunda mina más lejos y retroceder
+
+Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
+Poner el ventilador detrás, ir al borde y saltar a la derecha
+
+Poser la soufflerie derrière soi, puis tirer à 30 degrés aux deux tiers de la jauge
+Poner el ventilador detrás y disparar a 30 grados, dos tercios
+
+Poser la tesla au bord de l'eau pour toucher la cible
+Poner la tesla al borde del agua para alcanzar el blanco
+
+Poser la tesla et y attirer le marcheur
+Poner la tesla y atraer al caminante
+
+Poser la tourelle entre soi et le marcheur
+Poner la torreta entre tú y el caminante
+
+Poser la tourelle à portée des deux marcheurs
+Poner la torreta al alcance de los dos caminantes
+
+Poser un escalier de bois contre la corniche
+Poner una escalera de madera contra la cornisa
+
+Poser un escalier par-dessus la lave
+Poner una escalera sobre la lava
+
+Empiler deux escaliers
+Apilar dos escaleras
+
+Un mur en marche sur la falaise
+Muro como escalón al risco
+
+Poser un mur sur le vide, au-dessus de la lave
+Poner un muro sobre el vacío, encima de la lava
+
+Parer les deux attaques
+Parar los dos ataques
+
+Poser une poutre en marche vers la rive haute
+Poner una viga como escalón hacia la orilla alta
+
+Poser une poutre près du bord gauche, la seconde à la suite, puis traverser
+Poner una viga junto al borde izquierdo, la segunda detrás, y cruzar
+
+Poser une poutre à plat sur le vide
+Poner una viga plana sobre el vacío
+
+Premier obus
+Primer proyectil
+
+Premier vol
+Primer vuelo
+
+Grand élan à la longue corde
+Gran impulso, cuerda larga
+
+Quitter le navire et courir à l'abri
+Abandonar el barco y correr a cubierto
+
+Raser la forteresse d'une seule bombe
+Arrasar la fortaleza con una sola bomba
+
+Raser les étages enterrés avec deux bombes
+Arrasar los pisos enterrados con dos bombas
+
+Rebondir sous le toit
+Rebotar bajo el techo
+
+Reculer et attendre que le marcheur passe
+Retroceder y esperar a que pase el caminante
+
+Reculer et laisser venir le marcheur
+Retroceder y dejar venir al caminante
+
+Refroidir d'abord la coulée marquée
+Enfriar primero el río marcado
+
+Refroidir la lave avec de l'eau
+Enfriar la lava con agua
+
+Refroidir la seconde coulée
+Enfriar el segundo río
+
+Rejoindre l'instructeur au bout
+Reunirse con el instructor al final
+
+Rejoindre l'instructeur dans la salle close
+Reunirse con el instructor en la sala cerrada
+
+Rejouer le tour avec un autre tir
+Repetir el turno con otro tiro
+
+Relâcher aux deux tiers de la jauge : le clone s'arrête contre la cible
+Soltar a dos tercios: el clon se detiene contra el blanco
+
+Remplir de glace le cadre au-dessus de la pierre
+Llenar de hielo el marco sobre la piedra
+
+Remplir la crypte sans se blesser
+Llenar la cripta sin herirse
+
+Renvoyer la roquette avec la soufflerie
+Devolver el cohete con el ventilador
+
+Retour à l'envoyeur
+De vuelta al remitente
+
+Revenir au puits de gauche, se tourner à droite, puis relâcher presque à fond
+Volver al pozo izquierdo, girar a la derecha y soltar casi a tope
+
+Ronger le sol épais sous la cible
+Corroer el suelo grueso bajo el blanco
+
+Rouler au pied de la colline, baisser le canon de 10 degrés et tirer
+Ir al pie de la colina, bajar el cañón 10 grados y disparar
+
+Rouler dans la zone, puis tirer deux obus, canon baissé de 5 degrés
+Entrar en la zona y disparar dos veces, cañón 5 grados abajo
+
+Rouler jusqu'à la zone en franchissant le muret
+Rodar hasta la zona superando el muro bajo
+
+S'accrocher au plafond pour franchir la lave
+Engancharse al techo para cruzar la lava
+
+S'approcher de la falaise, viser à 50 degrés, poser le mur, puis monter en sautant
+Acercarse al acantilado, apuntar a 50 grados, poner el muro y saltar
+
+Sable en hauteur
+Arena en alto
+
+Sans bouger, viser 20 degrés vers le bas et tirer
+Sin moverse, apuntar 20 grados abajo y disparar
+
+Saut porté
+Salto impulsado
+
+Saute-mouton
+Salto de oveja
+
+Sauter jusqu'à la corniche d'en face
+Saltar a la cornisa de enfrente
+
+Se protéger d'une bulle, puis marcher sur la mine
+Protegerse con una burbuja y pisar la mina
+
+Se tourner à gauche, poser la soufflerie de ce côté, puis attendre
+Girar a la izquierda, poner el ventilador de ese lado y esperar
+
+Sortir de l'eau par la berge de gauche
+Salir del agua por la orilla izquierda
+
+Sous l'abri
+Bajo el techo
+
+Sous la lave
+Bajo la lava
+
+Sous le toit
+Bajo la cubierta
+
+Sur la butte
+En el montículo
+
+Tir croisé
+Fuego cruzado
+
+Tirer deux roquettes à 40 degrés, lâchées aux deux tiers de la jauge
+Disparar dos cohetes a 40 grados, con dos tercios de barra
+
+Tirer par-dessus la falaise depuis le bassin
+Disparar sobre el acantilado desde el estanque
+
+Tirer une première roquette d'essai
+Disparar un primer cohete de prueba
+
+Tirer à 10 degrés à pleine jauge, puis à 15 degrés à pleine jauge au tour suivant
+Disparar a 10 grados a tope y luego a 15 grados a tope
+
+Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
+Disparar a 15 grados al primero y a 45 grados al más alto
+
+Tirer à 15 degrés à pleine jauge à chaque essai, puis choisir le futur gagnant
+Disparar a 15 grados a tope cada vez y elegir el futuro ganador
+
+Tirer à 20 degrés aux trois quarts de la jauge, puis choisir le futur qui touche
+Disparar a 20 grados, tres cuartos, y quedarse con el futuro que acierta
+
+Tirer à 25 degrés à pleine jauge, puis à 10 degrés aux deux tiers de la jauge
+Disparar a 25 grados a tope y luego a 10 grados a dos tercios
+
+Tirer à 30 degrés aux trois quarts de la jauge à chaque essai, puis choisir
+Disparar a 30 grados, tres cuartos, cada vez y elegir
+
+Tirer à 40 degrés aux trois quarts de la jauge, puis à 15 degrés à pleine jauge
+Disparar a 40 grados, tres cuartos, y a 15 grados a tope
+
+Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
+Disparar a 50 grados, soltar en vuelo, repetir a 60 grados y soltar
+
+Tirer à plat une seconde, puis relever le canon jusqu'à 35 degrés sans lâcher
+Disparar plano un segundo y subir a 35 grados sin soltar
+
+Tirer à plat, puis relever le canon à 10 degrés pour la seconde balle
+Disparar plano y subir el cañón a 10 grados para la segunda bala
+
+Tirer à plat, puis à 30 degrés ; au tour suivant, à 10 degrés par la meurtrière
+Disparar plano y a 30 grados; luego a 10 grados por la aspillera
+
+Toucher la butte à la base pour y poser des charges, jusqu'à la percer
+Tocar la base del montículo para poner cargas hasta perforarlo
+
+Toucher les cibles au sol et celle de l'étage
+Dar a los blancos del suelo y al del piso
+
+Toucher les cibles des deux côtés du mur
+Dar a los blancos a ambos lados del muro
+
+Toucher les deux cibles avec un seul régime
+Dar a los dos blancos con un solo racimo
+
+Toucher les deux cibles malgré le vent
+Dar a los dos blancos pese al viento
+
+Toucher les trois cibles d'un seul éclatement
+Dar a los tres blancos con un estallido
+
+Tourelle ennemie
+Torreta enemiga
+
+Traverser jusqu'à l'instructeur
+Cruzar hasta el instructor
+
+Traverser jusqu'à l'instructeur en face
+Cruzar hasta el instructor de enfrente
+
+Traverser la grande coulée
+Cruzar el gran río
+
+Traverser la roche pour toucher les deux salles
+Atravesar la roca para alcanzar las dos salas
+
+Traverser les trois salles avec un seul rayon
+Atravesar las tres salas con un solo rayo
+
+Traverser sur la croûte jusqu'à l'instructeur
+Cruzar la costra hasta el instructor
+
+Traverser sur la poutre
+Cruzar por la viga
+
+Traverser sur les deux poutres
+Cruzar por las dos vigas
+
+Trois salles
+Tres salas
+
+Trou étroit
+Hueco estrecho
+
+Un de chaque côté
+Uno a cada lado
+
+Un escalier au pied, un second depuis son sommet contre la corniche, puis grimper
+Una escalera al pie, otra desde su cima hasta la cornisa, y trepar
+
+Un seul passage
+Una sola pasada
+
+Une seule mine
+Una sola mina
+
+Verser beaucoup d'acide dans la zone, entre les murets, pour percer la dalle
+Verter mucho ácido en la zona, entre los muros, hasta perforar la losa
+
+Verser beaucoup de sable dans le bassin : il coule au fond et chasse l'eau
+Verter mucha arena en el estanque: se hunde y echa el agua
+
+Verser de l'eau au-dessus de la lave pour la changer en obsidienne
+Verter agua sobre la lava para volverla obsidiana
+
+Verser de l'huile sur l'eau, d'un bord à l'autre
+Verter aceite sobre el agua, de un lado al otro
+
+Verser de la lave sur le bloc de glace jusqu'à le faire fondre
+Verter lava sobre el bloque de hielo hasta derretirlo
+
+Verser de la lave sur le toit de la cabane, puis attendre
+Verter lava en el techo de la cabaña y esperar
+
+Verser de la lave, puis de l'eau dessus, pour faire de l'obsidienne
+Verter lava y luego agua encima para hacer obsidiana
+
+Verser l'acide aux pieds de la cible
+Verter el ácido a los pies del blanco
+
+Verser l'eau sur la plateforme de gauche : elle coule jusqu'au bassin
+Verter agua en la plataforma izquierda: baja hasta el estanque
+
+Verser la lave sur la passerelle et laisser le feu prendre
+Verter lava en la pasarela y dejar que arda
+
+Verser le sable au-dessus de l'entonnoir : il coule seul dans le bac
+Verter arena sobre el embudo: cae sola en la cuba
+
+Verser un peu de lave sur la nappe d'huile pour l'enflammer
+Verter un poco de lava en la mancha de aceite para encenderla
+
+Verser un peu de lave sur la poudre, puis regarder le mur sauter
+Verter un poco de lava en la pólvora y ver saltar el muro
+
+Viser 20 degrés vers le bas : un seul rayon traverse les deux salles
+Apuntar 20 grados abajo: un solo rayo cruza las dos salas
+
+Viser juste dans la petite salle close
+Apuntar bien a la sala cerrada pequeña
+
+Viser à 10 degrés et lâcher aux deux tiers de la jauge
+Apuntar a 10 grados y soltar a dos tercios de barra
+
+Viser à 10 degrés et lâcher à pleine jauge
+Apuntar a 10 grados y soltar a tope
+
+Viser à 15 degrés et lâcher aux trois quarts : le sol fond et la cible tombe
+Apuntar a 15 grados y soltar a tres cuartos: el suelo se funde
+
+Viser à 15 degrés et lâcher à pleine jauge
+Apuntar a 15 grados y soltar a tope
+
+Viser à 20 degrés et lâcher aux deux tiers de la jauge
+Apuntar a 20 grados y soltar a dos tercios de barra
+
+Viser à 25 degrés aux deux tiers de la jauge, puis à 10 degrés à pleine jauge
+Apuntar a 25 grados, dos tercios, y luego a 10 grados a tope
+
+Viser à 30 degrés, lâcher aux deux tiers de la jauge, puis courir en face
+Apuntar a 30 grados, soltar a dos tercios y cruzar corriendo
+
+Viser à 30 degrés, lâcher à la moitié de la jauge, puis traverser en sautant
+Apuntar a 30 grados, soltar a la mitad y cruzar saltando
+
+Viser à 35 degrés, lâcher aux deux tiers : le rocher partage l'eau, puis courir
+Apuntar a 35 grados, dos tercios: la roca reparte el agua, y correr
+
+Viser à 45 degrés et lâcher aux deux tiers de la jauge
+Apuntar a 45 grados y soltar a dos tercios de barra
+
+Viser à 45 degrés et lâcher aux trois quarts de la jauge
+Apuntar a 45 grados y soltar a tres cuartos de barra
+
+Viser à 55 degrés et lâcher aux trois quarts de la jauge
+Apuntar a 55 grados y soltar a tres cuartos de barra
+
+Viser à 60 degrés et lâcher aux deux tiers de la jauge
+Apuntar a 60 grados y soltar a dos tercios de barra
+
+Viser à plat et garder le tir enfoncé jusqu'à la chute de la cible
+Apuntar en plano y disparar sin parar hasta que caiga
+
+Viser à plat et tirer en continu environ trois secondes, sur deux tours
+Apuntar en plano y disparar unos tres segundos, en dos turnos
+
+Voler jusqu'à la zone, au-dessus de la lave
+Volar hasta la zona, sobre la lava
+
+À bonne distance
+A buena distancia

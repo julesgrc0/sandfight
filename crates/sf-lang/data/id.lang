@@ -1,6 +1,3 @@
-Brûler les deux cabanes
-Bakar kedua pondok
-
 Difficile
 Sulit
 
@@ -10,14 +7,8 @@ Mudah
 Moyen
 Sedang
 
-Percer le plafond à l'acide
-Tembus langit-langit dengan asam
-
 Plus de munitions
 Amunisi habis
-
-Poser un mur pour monter
-Pasang tembok untuk naik
 
 {0} : {1}
 {0}: {1}
@@ -82,9 +73,6 @@ Silakan gambar
 Abandonner
 Menyerah
 
-Abattre les deux cibles
-Jatuhkan kedua target
-
 Accrocher
 Kaitkan
 
@@ -96,12 +84,6 @@ Baja
 
 Activez la localisation
 Aktifkan lokasi
-
-Arroser les trois cibles
-Siram ketiga target
-
-Balayer les trois cibles
-Sapu ketiga target
 
 Banane explosive
 Bom pisang
@@ -118,23 +100,11 @@ Dor
 Choisir une cible
 Pilih target
 
-Contourner le mur avec le missile
-Lewati tembok dengan rudal
-
 Coup de circuit
 Home run
 
-Cribler la cible
-Berondong target
-
 Maintenir le tir pour cribler la cible
 Tahan tembakan untuk memberondong target
-
-Envoyer la cible dans la lave
-Lempar target ke lava
-
-Exploser près de la cible
-Meledak dekat target
 
 Faire exploser
 Ledakkan
@@ -171,9 +141,6 @@ Senapan mesin
 
 Mouton explosif
 Domba bom
-
-Poser une poutre au-dessus du vide
-Pasang balok di atas jurang
 
 Poutre
 Balok
@@ -319,9 +286,6 @@ Izinkan Bluetooth di pengaturan
 Avaler
 Telan
 
-Avaler la pilule
-Telan pilnya
-
 Avec
 Dengan
 
@@ -421,9 +385,6 @@ Brrr...
 Brûler la cabane
 Bakar gubuk itu
 
-Brûler la cabane et son occupant
-Bakar gubuk beserta penghuninya
-
 Bulle de protection
 Gelembung pelindung
 
@@ -513,9 +474,6 @@ Panas panas!
 
 Chaud devant !
 Awas panas!
-
-Choisir le futur gagnant
-Pilih masa depan yang menang
 
 Choisir un futur
 Pilih masa depan
@@ -655,9 +613,6 @@ Membuat kawah
 Maintenir pour creuser
 Tahan untuk menggali
 
-Creuser jusqu'à la grotte
-Gali sampai ke gua
-
 Croix
 Silang
 
@@ -730,9 +685,6 @@ deskripsi lokal tidak ada
 Désert
 Gurun
 
-Désigner les trois cibles
-Tandai tiga target
-
 Désigner un point
 Pilih titik
 
@@ -762,9 +714,6 @@ Gambarkan cakrawala zonamu
 
 Mer
 Laut
-
-Détruire la cible sans se blesser
-Hancurkan target tanpa terluka
 
 Deuil
 Duka
@@ -862,17 +811,11 @@ Kendaraan
 Enseveli
 Terkubur
 
-Enterrer la cible dans le puits
-Kubur target di sumur
-
 Entrée
 Enter
 
 Entrez un code
 Isi kode
-
-Envoyer le clone au bout du tunnel
-Kirim klon ke ujung terowongan
 
 Équilibré
 Seimbang
@@ -1234,14 +1177,8 @@ Lepas tali
 Lacs
 Danau
 
-Laisser venir la cible
-Biarkan target datang
-
 Lancer
 Mulai
-
-Lancer la grenade dans le trou
-Lempar granat ke lubang
 
 Lave
 Lava
@@ -1639,9 +1576,6 @@ Num Enter
 Percer la butte à l'explosif
 Ledakkan gundukan itu
 
-Percer la dalle
-Jebol lempengnya
-
 Personnalisé
 Kustom
 
@@ -1669,23 +1603,11 @@ Taruh lalu lari
 Poser
 Taruh
 
-Poser la bulle et marcher sur la mine
-Pasang gelembung, injak ranjau
-
-Poser un mur au-dessus du vide
-Pasang tembok di atas jurang
-
-Poser une mine sur son chemin
-Taruh ranjau di jalannya
-
 Poudre
 Mesiu
 
 Poudre noire
 Mesiu
-
-Pousser la cible dans la lave
-Dorong target ke lava
 
 Précis
 Bidik
@@ -1722,9 +1644,6 @@ Keluar pelajaran
 
 Quitter la mission
 Keluar misi
-
-Raser la forteresse
-Ratakan benteng
 
 Raté !
 Gagal!
@@ -1771,20 +1690,11 @@ Gabung
 Rejoindre l'autre bord
 Capai sisi seberang
 
-Rejoindre l'instructeur
-Temui instruktur
-
-Rejoindre l'instructeur enfermé
-Capai instruktur yang terjebak
-
 Rejoindre un autre salon ? Vous quitterez la partie en cours.
 Gabung ruang lain? Kamu keluar dari laga ini.
 
 Rejouer
 Main lagi
-
-Rejouer le même tour
-Ulangi giliran yang sama
 
 Relief
 Relief
@@ -2032,9 +1942,6 @@ Tembakan kena
 Tirer
 Tembak
 
-Tirer une première roquette
-Tembakkan roket pertama
-
 Tirs
 Tembak
 
@@ -2043,15 +1950,6 @@ Kena!
 
 Touche retirée de {0}
 Tombol dilepas dari {0}
-
-Toucher les deux cibles
-Kenai kedua target
-
-Toucher les deux cibles cachées
-Kenai dua target tersembunyi
-
-Toucher les trois cibles
-Kenai tiga target
 
 Toucher pour exploser
 Ketuk untuk meledak
@@ -2121,9 +2019,6 @@ Balas dendam
 
 Vent
 Angin
-
-Verser l'acide sur le pont
-Tuang asam ke jembatan
 
 Version différente
 Versi berbeda
@@ -2206,14 +2101,8 @@ Kenai tiga target berkelompok
 Derrière la butte
 Di balik gundukan
 
-Arroser les cibles derrière la butte
-Hujani target di balik gundukan
-
 Averse dispersée
 Hujan menyebar
-
-Abattre les trois cibles dispersées
-Jatuhkan tiga target yang tersebar
 
 Bâtiments
 Bangunan
@@ -2230,15 +2119,6 @@ Tidak ada ruang
 La sentinelle
 Sang penjaga
 
-Poser la tourelle à portée du marcheur
-Pasang menara dalam jangkauan pejalan
-
-Couvrir les deux marcheurs avec une tourelle
-Lindungi dua pejalan dengan satu menara
-
-Détruire la tourelle ennemie sans tomber
-Hancurkan menara musuh tanpa gugur
-
 Véhicules
 Kendaraan
 
@@ -2247,24 +2127,6 @@ Level berikutnya
 
 Monter à bord
 Naik ke kendaraan
-
-Détruire la cible
-Hancurkan target
-
-Rouler jusqu'à la zone
-Melaju ke zona
-
-Détruire les deux cibles
-Hancurkan kedua target
-
-Voler jusqu'à la zone
-Terbang ke zona
-
-Passer le défilé
-Lewati celah
-
-Cribler les deux cibles
-Berondong kedua target
 
 Se poser dans la zone
 Mendarat di zona
@@ -2293,32 +2155,8 @@ Tangga
 Fort
 Benteng
 
-Poser un escalier de bois
-Pasang tangga kayu
-
 Monter sur la corniche
 Naik ke tebing
-
-Poser un escalier au-dessus de la lave
-Pasang tangga di atas lava
-
-Enchaîner deux escaliers
-Sambung dua tangga
-
-Dresser un fort face à la tourelle
-Dirikan benteng di depan menara
-
-Dresser le fort
-Dirikan benteng
-
-Atteindre la cible cachée depuis le haut
-Kenai sasaran tersembunyi dari atas
-
-Monter sur la butte et dresser le fort
-Naik ke gundukan lalu dirikan benteng
-
-Rejoindre l'instructeur sur les hauteurs
-Temui instruktur di ketinggian
 
 L'escalier
 Tangga
@@ -2332,29 +2170,11 @@ Rudal pertahanan
 La défense
 Pertahanan
 
-Arrêter la roquette avec la défense
-Hentikan roket dengan pertahanan
-
-Arrêter la frappe aérienne
-Hentikan serangan udara
-
-Survivre à la roquette et à la frappe
-Bertahan dari roket dan serangan
-
 Tesla
 Menara tesla
 
 La tesla
 Tesla
-
-Attirer le marcheur près de la tesla
-Pancing pejalan ke dekat tesla
-
-Électrocuter la cible par l'eau
-Setrum sasaran lewat air
-
-Sortir de l'eau
-Keluar dari air
 
 Électrocuter la cible sans se mouiller
 Setrum sasaran tanpa basah
@@ -2370,9 +2190,6 @@ Kenai target jauh dengan bantuan angin
 
 Franchir la fosse grâce au souffle
 Seberangi lubang dengan bantuan angin
-
-Détourner la roquette
-Belokkan roket
 
 Sous-marin
 Kapal selam
@@ -2428,14 +2245,1061 @@ Di balik tebing
 Passer le tunnel
 Lewati terowongan
 
-Détruire les trois cibles
-Hancurkan tiga target
-
-Sauve qui peut
-Selamatkan diri
-
 Indice
 Petunjuk
 
 Peindre un pont d'une rive à l'autre, au-dessus de la lave
 Lukis jembatan dari satu tepi ke tepi lain, di atas lava
+
+Abattre la cible au fusil depuis le haut
+Bunuh target dengan senapan dari atas
+
+Abattre la cible au sol et celle du rocher
+Bunuh target di tanah dan di atas batu
+
+Toucher la cible cachée
+Kenai target tersembunyi
+
+Abattre la cible proche et celle de la colline
+Bunuh target dekat dan yang di bukit
+
+Abattre les deux cibles perchées
+Bunuh dua target di ketinggian
+
+Abattre les trois, malgré le vent
+Bunuh tiga walau berangin
+
+Abattre les trois cibles
+Bunuh tiga target
+
+Activer la bulle près de la première mine, puis courir à droite en sautant
+Aktifkan gelembung dekat ranjau pertama, lalu lari ke kanan sambil melompat
+
+Activer la bulle sur place, puis avancer vers la droite jusqu'à la mine
+Aktifkan gelembung di tempat, lalu jalan ke kanan sampai ranjau
+
+Aller et retour
+Pergi pulang
+
+Aller sur la petite butte, dresser le fort, puis continuer à droite jusqu'en haut
+Ke gundukan, dirikan benteng, lalu terus ke kanan sampai atas
+
+Appeler entre les deux dernières cibles : le vent ramène le feu vers la gauche
+Panggil di antara dua target terakhir: angin membawa api ke kiri
+
+Appeler entre les deux premières cibles : le vent pousse les bombes à droite
+Panggil di antara dua target pertama: angin mendorong bom ke kanan
+
+Appeler la bombe, puis se mettre à l'abri
+Panggil bom, lalu berlindung
+
+Appeler sur la cible de gauche, puis au tour suivant un peu avant celle de droite
+Panggil di target kiri, giliran berikutnya sebelum target kanan
+
+Appeler un peu avant la première cible, puis entre les deux cibles les plus hautes
+Panggil sebelum target pertama, lalu di antara dua target tertinggi
+
+Arroser la pente en comptant le vent
+Sapu lereng dengan memperhitungkan angin
+
+Arroser les cibles de la pente en deux appels
+Sapu target di lereng dengan dua panggilan
+
+Arroser les deux cibles derrière la butte
+Hujani dua target di balik gundukan
+
+Arroser les trois cibles de napalm
+Tutupi tiga target dengan napalm
+
+Arroser les trois cibles étagées sur les marches
+Hujani tiga target bertingkat di anak tangga
+
+Arrêter le clone contre la cible, au milieu
+Hentikan klon di target, di tengah
+
+Au bord, poser un mur à plat, puis un second à 30 degrés, et traverser en sautant
+Di tepi, pasang dinding datar, lalu 30 derajat, dan menyeberang
+
+Au bout du couloir
+Di ujung lorong
+
+Au-delà du muret
+Di balik tembok kecil
+
+Aux abris
+Cari perlindungan
+
+Avaler la pilule des deux essais
+Telan pil dua percobaan
+
+Avancer au bord, tirer la corde à 55 degrés, se balancer et sauter en face
+Ke tepi, tembak tali 55 derajat, berayun dan lompat
+
+Avancer au bord, tirer à 60 degrés, prendre un long élan, puis sauter
+Ke tepi, tembak 60 derajat, ayunan panjang, lalu lompat
+
+Avancer au contact de la cible et frapper
+Dekati target dan pukul
+
+Avancer au contact face à la cible, viser à 55 degrés et frapper
+Dekati menghadap target, bidik 55 derajat dan pukul
+
+Avancer au contact face à la cible, viser à 75 degrés et frapper
+Dekati menghadap target, bidik 75 derajat dan pukul
+
+Avancer au contact, viser à 5 degrés et frapper
+Dekati, bidik 5 derajat dan pukul
+
+Aligner les deux cibles, tirer
+Sejajarkan dua target, tembak
+
+Avancer presque au-dessus de la première salle, puis viser 40 degrés vers le bas
+Maju hampir di atas ruang pertama, lalu bidik 40 derajat ke bawah
+
+Avancer près de la cible, poser, puis reculer vers la gauche avant l'explosion
+Dekati target, pasang, lalu mundur ke kiri sebelum meledak
+
+Avancer près de la première mine, activer la bulle, puis courir vers la droite
+Dekati ranjau pertama, aktifkan gelembung, lalu lari ke kanan
+
+Avancer près du bord, viser à 10 degrés, poser le mur, puis traverser en sautant
+Dekati tepi, bidik 10 derajat, pasang dinding, lalu menyeberang
+
+Avancer vers la droite en sautant jusqu'à la cible, puis frapper
+Maju ke kanan sambil melompat sampai target, lalu pukul
+
+Avancer à l'aplomb de la grotte, puis creuser droit vers le bas
+Ke atas gua, lalu gali lurus ke bawah
+
+Balayage
+Sapuan
+
+Balayer le sol puis la corniche
+Sapu tanah lalu langkan
+
+Balayer les trois cibles d'un seul coup
+Sapu tiga target sekaligus
+
+Bien aligné
+Sejajar rapi
+
+Bien compté
+Hitungan pas
+
+Brûler les deux cabanes
+Bakar dua gubuk
+
+Choisir le futur qui touche la cible
+Pilih masa depan yang mengenai target
+
+Cibles perchées
+Target di ketinggian
+
+Combler le fossé de lave avec du sable
+Isi parit lava dengan pasir
+
+Contourner le socle pour gagner la grotte
+Putari batuan dasar menuju gua
+
+Contre le vent
+Melawan angin
+
+Courant dans l'eau
+Arus di air
+
+Couvrir le grand vide avec deux murs
+Tutup celah lebar dengan dua dinding
+
+Creuser droit vers la grotte, sous ses pieds
+Gali lurus ke gua, di bawah kaki
+
+Creuser vers le bas pour broyer la cible
+Gali ke bawah untuk menggiling target
+
+Cribler la cible au-delà du défilé
+Tembaki target di balik celah sempit
+
+Cribler la cible cachée derrière le muret
+Tembaki target tersembunyi di balik tembok kecil
+
+Cribler de chaque côté du pic
+Tembaki kedua sisi puncak
+
+Cribler à gauche du pic, le survoler pour l'autre cible, puis se poser
+Tembaki kiri puncak, terbang lewat untuk yang lain, lalu mendarat
+
+Dans la cuvette
+Di dalam cekungan
+
+Dans le mille
+Tepat sasaran
+
+Depuis la corniche
+Dari langkan
+
+Depuis les créneaux
+Dari benteng
+
+Dernière pilule
+Pil terakhir
+
+Derrière la colline
+Di balik bukit
+
+Derrière le mur
+Di balik dinding
+
+Des deux côtés
+Dari dua sisi
+
+Descendre profond avant la lave, puis creuser vers la droite
+Turun dalam sebelum lava, lalu gali ke kanan
+
+Descendre près de la cible, poser, puis fuir vers la gauche en sautant
+Turun dekat target, pasang, lalu kabur ke kiri sambil melompat
+
+Descendre à gauche du socle, puis creuser vers la droite jusqu'à la grotte
+Turun di kiri batuan dasar, lalu gali ke kanan sampai gua
+
+Deux bassins
+Dua kolam
+
+Deux cabanes
+Dua gubuk
+
+Deux cordes
+Dua tali
+
+Deux marcheurs
+Dua pejalan
+
+Deux mines
+Dua ranjau
+
+Deux obus
+Dua peluru
+
+Deux sauts
+Dua lompatan
+
+Deux volées
+Dua anak tangga
+
+Deux étages
+Dua lantai
+
+Double attaque
+Serangan ganda
+
+Double portée
+Bentang ganda
+
+Dresser le fort sur place, puis grimper dessus vers la droite
+Dirikan benteng di tempat, lalu panjat ke kanan
+
+Dresser le fort, avancer en haut, prendre le fusil et viser 20 degrés vers le bas
+Dirikan benteng, naik, ambil senapan, bidik 20 derajat ke bawah
+
+Dresser un fort pour se cacher de la tourelle
+Dirikan benteng untuk bersembunyi dari menara
+
+Dresser un fort face au muret
+Benteng di depan tembok
+
+Désigner chaque cible derrière la falaise et tirer : les missiles passent au-dessus
+Tandai tiap target di balik tebing lalu tembak: rudal melewatinya
+
+Désigner la cible de gauche : le souffle emporte toute la forteresse
+Tandai target kiri: ledakan meratakan seluruh benteng
+
+Désigner, puis plonger dedans
+Tandai, lalu menukik
+
+Désigner la cible du milieu : le feu couvre les trois
+Tandai target tengah: api menutupi ketiganya
+
+Désigner la cible du milieu : une frappe couvre les trois
+Tandai target tengah: satu serangan menutupi ketiganya
+
+Désigner la cible et tirer à 70 degrés à pleine jauge : le missile se faufile
+Tandai dan tembak 70 derajat penuh: rudal menyelinap
+
+Désigner la cible, puis passer entre les deux murs
+Tandai target, lalu lewat di antara dua dinding
+
+Désigner la cible, puis tirer par-dessus le mur
+Tandai target, lalu tembak melewati dinding
+
+Désigner la cible, puis tirer à 70 degrés à pleine jauge
+Tandai target, lalu tembak 70 derajat bertenaga penuh
+
+Désigner la cible, puis tirer à 85 degrés aux deux tiers de la jauge
+Tandai target, lalu tembak 85 derajat, dua pertiga tenaga
+
+Désigner la salle du haut, puis au tour suivant le sol de la salle basse
+Tandai ruang atas, giliran berikutnya lantai ruang bawah
+
+Désigner le bord de la fosse de lave, puis monter les marches
+Tandai tepi parit lava, lalu naiki anak tangga
+
+Désigner le bord gauche du vide, un peu au-dessus du sol, puis sauter en face
+Tandai tepi kiri celah, sedikit di atas tanah, lalu lompat
+
+Désigner le centre de la forteresse, puis courir à gauche sous l'abri
+Tandai tengah benteng, lalu lari ke kiri ke bawah atap
+
+Désigner le milieu de la petite salle, puis tirer
+Tandai tengah ruang kecil, lalu tembak
+
+Désigner le milieu du vide, juste sous le niveau du sol, puis traverser
+Tandai tengah celah, tepat di bawah tanah, lalu menyeberang
+
+Désigner le mur de gauche, puis au tour suivant le milieu de la forteresse
+Tandai dinding kiri, lalu giliran berikutnya tengah benteng
+
+Désigner le sol de la salle, à gauche de l'instructeur, puis tirer
+Tandai lantai ruang, di kiri instruktur, lalu tembak
+
+Désigner le sol juste avant la corniche, puis monter en sautant
+Tandai tanah tepat sebelum langkan, lalu lompat naik
+
+Désigner le sol sur la route du marcheur, puis passer son tour jusqu'à sa venue
+Tandai tanah di jalur pejalan, lalu lewati giliran
+
+Désigner le sol tout au bord de l'eau : le courant atteint la cible au loin
+Tandai tanah di tepi air: arus mencapai target
+
+Désigner le sol un peu à droite de soi, puis attendre la roquette
+Tandai tanah sedikit di kanan, lalu tunggu roket
+
+Désigner le sol un peu à droite de soi, puis laisser tomber les bombes
+Tandai tanah sedikit di kanan, lalu biarkan bom jatuh
+
+Désigner le sol à mi-chemin du marcheur : la tourelle tire toute seule
+Tandai tanah di tengah jalan: menara menembak sendiri
+
+Désigner les cibles au fond de la cuvette
+Tandai target di dasar cekungan
+
+Désigner les trois cibles derrière la montagne
+Tandai tiga target di balik gunung
+
+Frapper en comptant le vent
+Serang, hitung anginnya
+
+Détruire la cible au canon
+Hancurkan target dengan meriam
+
+Détruire la tourelle ennemie à la roquette
+Hancurkan menara musuh dengan roket
+
+Détruire les deux cibles au canon
+Hancurkan dua target dengan meriam
+
+Frapper les cibles du bassin
+Kenai tiga dari kolam
+
+Embarquer, puis désigner chaque cible et tirer
+Naik, lalu tandai tiap target dan tembak
+
+Enchaîner deux cordes au-dessus du grand vide
+Sambung dua tali di atas celah lebar
+
+Ensevelir la cible au fond du puits
+Kubur target di dasar sumur
+
+Ensevelir la cible perchée dans son puits
+Kubur target tinggi di sumurnya
+
+Entre deux murs
+Di antara dua dinding
+
+Entre les deux
+Di antara keduanya
+
+Entrer dans le couloir, poser juste avant la cible, puis ressortir vers la gauche
+Masuk lorong, pasang sebelum target, lalu keluar ke kiri
+
+Envoyer la cible dans la lave à la batte
+Pukul target ke lava
+
+Envoyer la cible dans le trou étroit
+Kirim target ke lubang sempit
+
+Envoyer le clone au bout du tunnel, sur la cible
+Kirim klon ke ujung terowongan, ke target
+
+Envoyer le clone par le passage du bas
+Kirim klon lewat jalur bawah
+
+Face au vent
+Menghadang angin
+
+Exploser entre les deux cibles
+Ledakkan di antara keduanya
+
+Faire exploser le mouton près de la cible
+Ledakkan domba dekat target
+
+Faire fondre le toit au-dessus de la cible
+Lelehkan atap di atas target
+
+Faire passer la cible par-dessus le mur
+Kirim target melewati dinding
+
+Faire sauter le mouton au-delà des deux blocs
+Buat domba melompati dua blok
+
+Figer toute la largeur de la coulée
+Keraskan seluruh lebar aliran
+
+Forer en descendant jusque sous le mur, puis avancer tout droit sur la cible
+Bor sampai bawah dinding, lalu lurus ke target
+
+Forer en descendant vers la droite, puis avancer à plat jusqu'à la cible
+Bor turun ke kanan, lalu datar sampai target
+
+Forer la butte jusqu'à la zone
+Bor gundukan sampai zona
+
+Forteresse enterrée
+Benteng terkubur
+
+Frapper la cible de gauche en allant vers elle, puis au tour suivant celle de droite
+Pukul target kiri sambil mendekat, lalu yang kanan
+
+Frapper la cible pour la jeter dans la lave
+Pukul target ke lava
+
+Gagner la berge à gauche en sautant, puis poser la tesla tout au bord de l'eau
+Lompat ke tepi kiri, lalu pasang tesla di dekat air
+
+Gagner la corniche et frapper la cible
+Capai langkan dan pukul target
+
+Gagner la première salle, celle du haut
+Capai ruang pertama, yang di atas
+
+Gagner la seconde salle, en contrebas
+Capai ruang kedua, di bawah
+
+Gagner les hauteurs par les créneaux
+Capai ketinggian lewat benteng
+
+Glisser la grenade dans la fosse étroite
+Selipkan granat ke parit sempit
+
+Glisser la grenade sous l'abri
+Selipkan granat ke bawah atap
+
+Gonfler la bulle et marcher sur les mines
+Kembangkan gelembung dan injak ranjau
+
+Gonfler la bulle juste avant les mines
+Kembangkan gelembung tepat sebelum ranjau
+
+Grimper rejoindre l'instructeur
+Panjat untuk menemui instruktur
+
+Haut plafond
+Langit-langit tinggi
+
+Hors de la fosse
+Keluar dari parit
+
+Une cible dans chaque fosse
+Satu target tiap parit
+
+L'escalade
+Pendakian
+
+La crypte
+Ruang bawah tanah
+
+La pente
+Lereng
+
+La poser un peu à droite de soi, entre les deux marcheurs
+Pasang sedikit di kanan, di antara dua pejalan
+
+La rampe
+Tanjakan
+
+Lancer la grenade dans la fosse, sur la cible
+Lempar granat ke parit, ke target
+
+Lancer par-dessus le mur sans se blesser
+Lempar lewat dinding tanpa terluka
+
+Lancer par-dessus le mur sur la cabane
+Lempar lewat dinding ke gubuk
+
+Lancer à 10 degrés aux deux tiers, puis 10 degrés vers le bas à pleine jauge, et traverser
+Lempar 10 derajat dua pertiga, lalu 10 ke bawah penuh, menyeberang
+
+Le bon choix
+Pilihan tepat
+
+Le défilé
+Celah sempit
+
+Le détour
+Jalan memutar
+
+Le grand bassin
+Kolam besar
+
+Le grand saut
+Lompatan besar
+
+Le grand vide
+Celah lebar
+
+Le plafond
+Atap
+
+Le pont épais
+Jembatan tebal
+
+Les marches
+Anak tangga
+
+Les pieds au sec
+Kaki tetap kering
+
+Lober la roquette par-dessus la butte sur la cible
+Lambungkan roket di atas gundukan ke target
+
+Lâcher le mouton et le faire exploser entre les cibles, après environ 8 secondes
+Lepas domba dan ledakkan di antara target setelah sekitar 8 detik
+
+Lâcher le mouton et le faire exploser près de la cible, après environ 8 secondes
+Lepas domba dan ledakkan dekat target setelah sekitar 8 detik
+
+Lâcher le mouton, puis le faire exploser quand il arrive à hauteur de la cible
+Lepas domba, ledakkan saat sejajar dengan target
+
+Maintenir le tir presque jusqu'au bout de la jauge, puis relâcher
+Tahan tembakan hampir sampai ujung bar, lalu lepas
+
+Mettre le feu à la cabane et à son occupant
+Bakar gubuk dan penghuninya
+
+Miner la zone, sur la route des marcheurs
+Pasang ranjau di zona, di jalur pejalan
+
+Miner le début de la zone, reculer, puis poser la seconde mine un peu plus loin
+Ranjaui awal zona, mundur, lalu pasang yang kedua agak jauh
+
+Monter face au passage, le traverser, puis tirer au-dessus de la cible
+Naik ke depan celah, lewati, lalu tembak di atas target
+
+Monter haut, puis voler droit vers la droite jusqu'à la zone
+Naik tinggi, lalu terbang lurus ke kanan sampai zona
+
+Monter rejoindre l'instructeur
+Panjat untuk menemui instruktur
+
+Monter sur la corniche d'en face
+Naik ke langkan seberang
+
+Monter sur la haute corniche
+Naik ke langkan tinggi
+
+Monter sur la petite butte et y dresser un fort
+Naik gundukan dan dirikan benteng
+
+Monter sur la rive d'en face
+Naik ke tepi seberang
+
+Monter à bord, baisser le canon de 5 degrés et tirer
+Naik, turunkan meriam 5 derajat dan tembak
+
+Monter à bord, lancer le forage et garder le cap vers la droite
+Naik, mulai mengebor dan terus ke kanan
+
+Mèche à 1 seconde, viser à 15 degrés et lâcher aux deux tiers de la jauge
+Sumbu 1 detik, bidik 15 derajat, lepas di dua pertiga
+
+Mèche à 1 seconde, viser à 60 degrés et lâcher aux deux tiers de la jauge
+Sumbu 1 detik, bidik 60 derajat, lepas di dua pertiga
+
+Mèche à 1 seconde, viser à 65 degrés et lâcher aux trois quarts de la jauge
+Sumbu 1 detik, bidik 65 derajat, lepas di tiga perempat
+
+Mèche à 1 seconde, viser à 70 degrés et lâcher aux trois quarts de la jauge
+Sumbu 1 detik, bidik 70 derajat, lepas di tiga perempat
+
+Mèche à 2 secondes, viser à 10 degrés et lâcher aux deux tiers de la jauge
+Sumbu 2 detik, bidik 10 derajat, lepas di dua pertiga
+
+Mèche à 3 secondes, viser 5 degrés vers le bas et lâcher aux deux tiers de la jauge
+Sumbu 3 detik, bidik 5 derajat ke bawah, lepas di dua pertiga
+
+Mèche à 3 secondes, viser à 15 degrés et lâcher aux deux tiers de la jauge
+Sumbu 3 detik, bidik 15 derajat, lepas di dua pertiga
+
+Mèche à 3 secondes, viser à 30 degrés et lâcher aux deux tiers de la jauge
+Sumbu 3 detik, bidik 30 derajat, lepas di dua pertiga
+
+Mèche à 3 secondes, viser à 35 degrés et lâcher à la moitié de la jauge
+Sumbu 3 detik, bidik 35 derajat, lepas di setengah
+
+Mèche à 3 secondes, viser à 5 degrés et lâcher à pleine jauge
+Sumbu 3 detik, bidik 5 derajat, lepas penuh
+
+Mèche à 3 secondes, viser à 50 degrés et lâcher à la moitié de la jauge
+Sumbu 3 detik, bidik 50 derajat, lepas di setengah
+
+Ouvrir le sol à l'acide
+Buka lantai pakai asam
+
+Par la meurtrière
+Lewat celah tembak
+
+Par le bas
+Lewat bawah
+
+Par-dessus la butte
+Di atas gundukan
+
+Par-dessus le mur
+Di atas dinding
+
+Passer entre les deux rochers
+Lewat di antara dua batu
+
+Passer sous la lave sans se blesser
+Lewat bawah lava tanpa terluka
+
+Entrer par-dessous et broyer
+Masuk lewat bawah dan giling
+
+Passer sous le mur par le tunnel
+Lewat bawah dinding melalui terowongan
+
+Peindre de la terre dans le fossé jusqu'à le remplir à ras bord
+Lukis tanah di parit sampai penuh
+
+Peindre la poudre au pied du mur, en un tas bien épais
+Lukis mesiu di kaki dinding, dalam tumpukan tebal
+
+Peindre une ligne de bois d'un bord à l'autre du trou
+Lukis garis kayu dari satu sisi lubang ke sisi lain
+
+Petite chambre
+Ruang kecil
+
+Placer l'unique mine dans la zone
+Ranjau tunggal di zona
+
+Plonger sous le mur, remonter, frapper chaque cible, puis sortir et courir à droite
+Selam ke bawah dinding, naik, kenai tiap target, keluar dan lari ke kanan
+
+Plonger, puis tirer sur les trois cibles
+Selam, lalu tembak tiga target
+
+Plongée en grotte
+Menukik ke gua
+
+Pluie de bombes
+Hujan bom
+
+Miner le couloir, puis ressortir
+Pasang di lorong, lalu keluar
+
+Deux poutres bout à bout
+Dua balok bersambung
+
+Poser la dynamite dans la fosse, puis sauter dehors
+Pasang dinamit di parit, lalu lompat keluar
+
+Poser la dynamite près de la cible, puis fuir
+Pasang dinamit dekat target, lalu kabur
+
+Poser la défense : une frappe aérienne approche
+Pasang pertahanan: serangan udara datang
+
+Poser la défense : une roquette arrive en fin de tour
+Pasang pertahanan: roket datang di akhir giliran
+
+Poser la défense un peu à gauche de soi, puis laisser venir les deux attaques
+Pasang pertahanan agak ke kiri, lalu tunggu kedua serangan
+
+Poser la mine au début de la zone pointillée, puis reculer vers la gauche
+Pasang ranjau di awal zona bertitik, lalu mundur ke kiri
+
+Poser la mine dans la zone, sur la route du marcheur
+Pasang ranjau di zona, di jalur pejalan
+
+Poser la mine un peu après le début de la zone, puis reculer vers la gauche
+Pasang ranjau sedikit setelah awal zona, lalu mundur
+
+Poser la seconde mine plus loin, puis reculer
+Pasang ranjau kedua lebih jauh, lalu mundur
+
+Poser la soufflerie derrière soi, avancer au bord, puis sauter vers la droite
+Pasang kipas di belakang, ke tepi, lalu lompat ke kanan
+
+Poser la soufflerie derrière soi, puis tirer à 30 degrés aux deux tiers de la jauge
+Pasang kipas di belakang, tembak 30 derajat, dua pertiga
+
+Poser la tesla au bord de l'eau pour toucher la cible
+Pasang tesla di tepi air untuk mengenai target
+
+Poser la tesla et y attirer le marcheur
+Pasang tesla dan pancing pejalan
+
+Poser la tourelle entre soi et le marcheur
+Pasang menara di antara kamu dan pejalan
+
+Poser la tourelle à portée des deux marcheurs
+Pasang menara dalam jangkauan dua pejalan
+
+Poser un escalier de bois contre la corniche
+Pasang tangga kayu ke langkan
+
+Poser un escalier par-dessus la lave
+Pasang tangga di atas lava
+
+Empiler deux escaliers
+Tumpuk dua tangga
+
+Un mur en marche sur la falaise
+Dinding pijakan ke tebing
+
+Poser un mur sur le vide, au-dessus de la lave
+Pasang dinding di atas celah, di atas lava
+
+Parer les deux attaques
+Tahan kedua serangan
+
+Poser une poutre en marche vers la rive haute
+Pasang balok sebagai pijakan ke tepi tinggi
+
+Poser une poutre près du bord gauche, la seconde à la suite, puis traverser
+Pasang balok di tepi kiri, yang kedua sesudahnya, lalu menyeberang
+
+Poser une poutre à plat sur le vide
+Pasang balok datar di atas celah
+
+Premier obus
+Peluru pertama
+
+Premier vol
+Penerbangan pertama
+
+Grand élan à la longue corde
+Ayunan besar, tali panjang
+
+Quitter le navire et courir à l'abri
+Tinggalkan kapal dan lari berlindung
+
+Raser la forteresse d'une seule bombe
+Ratakan benteng dengan satu bom
+
+Raser les étages enterrés avec deux bombes
+Ratakan lantai terkubur dengan dua bom
+
+Rebondir sous le toit
+Pantulkan ke bawah atap
+
+Reculer et attendre que le marcheur passe
+Mundur dan tunggu pejalan lewat
+
+Reculer et laisser venir le marcheur
+Mundur dan biarkan pejalan datang
+
+Refroidir d'abord la coulée marquée
+Dinginkan aliran bertanda dulu
+
+Refroidir la lave avec de l'eau
+Dinginkan lava dengan air
+
+Refroidir la seconde coulée
+Dinginkan aliran kedua
+
+Rejoindre l'instructeur au bout
+Temui instruktur di ujung
+
+Rejoindre l'instructeur dans la salle close
+Temui instruktur di ruang tertutup
+
+Rejouer le tour avec un autre tir
+Ulangi giliran dengan tembakan lain
+
+Relâcher aux deux tiers de la jauge : le clone s'arrête contre la cible
+Lepas di dua pertiga: klon berhenti di target
+
+Remplir de glace le cadre au-dessus de la pierre
+Isi bingkai di atas batu dengan es
+
+Remplir la crypte sans se blesser
+Isi ruang bawah tanah tanpa terluka
+
+Renvoyer la roquette avec la soufflerie
+Kembalikan roket dengan kipas
+
+Retour à l'envoyeur
+Kembali ke pengirim
+
+Revenir au puits de gauche, se tourner à droite, puis relâcher presque à fond
+Kembali ke sumur kiri, hadap kanan, lalu lepas hampir penuh
+
+Ronger le sol épais sous la cible
+Gerogoti lantai tebal di bawah target
+
+Rouler au pied de la colline, baisser le canon de 10 degrés et tirer
+Ke kaki bukit, turunkan meriam 10 derajat dan tembak
+
+Rouler dans la zone, puis tirer deux obus, canon baissé de 5 degrés
+Masuk zona, tembak dua kali, meriam 5 derajat ke bawah
+
+Rouler jusqu'à la zone en franchissant le muret
+Melaju ke zona sambil melewati tembok kecil
+
+S'accrocher au plafond pour franchir la lave
+Kait langit-langit untuk melewati lava
+
+S'approcher de la falaise, viser à 50 degrés, poser le mur, puis monter en sautant
+Dekati tebing, bidik 50 derajat, pasang dinding, lalu lompat naik
+
+Sable en hauteur
+Pasir di ketinggian
+
+Sans bouger, viser 20 degrés vers le bas et tirer
+Tanpa bergerak, bidik 20 derajat ke bawah dan tembak
+
+Saut porté
+Lompat angin
+
+Saute-mouton
+Lompat domba
+
+Sauter jusqu'à la corniche d'en face
+Lompat ke langkan seberang
+
+Se protéger d'une bulle, puis marcher sur la mine
+Lindungi diri dengan gelembung, lalu injak ranjau
+
+Se tourner à gauche, poser la soufflerie de ce côté, puis attendre
+Hadap kiri, pasang kipas di sisi itu, lalu tunggu
+
+Sortir de l'eau par la berge de gauche
+Keluar air lewat tepi kiri
+
+Sous l'abri
+Di bawah naungan
+
+Sous la lave
+Di bawah lava
+
+Sous le toit
+Di bawah atap
+
+Sur la butte
+Di gundukan
+
+Tir croisé
+Tembakan silang
+
+Tirer deux roquettes à 40 degrés, lâchées aux deux tiers de la jauge
+Tembak dua roket 40 derajat, dua pertiga tenaga
+
+Tirer par-dessus la falaise depuis le bassin
+Tembak melewati tebing dari kolam
+
+Tirer une première roquette d'essai
+Tembak roket percobaan pertama
+
+Tirer à 10 degrés à pleine jauge, puis à 15 degrés à pleine jauge au tour suivant
+Tembak 10 derajat penuh, lalu 15 derajat penuh
+
+Tirer à 15 degrés sur la première, puis à 45 degrés sur la plus haute
+Tembak 15 derajat ke yang pertama, 45 derajat ke yang tertinggi
+
+Tirer à 15 degrés à pleine jauge à chaque essai, puis choisir le futur gagnant
+Tembak 15 derajat penuh tiap kali, lalu pilih masa depan menang
+
+Tirer à 20 degrés aux trois quarts de la jauge, puis choisir le futur qui touche
+Tembak 20 derajat, tiga perempat, lalu simpan masa depan yang kena
+
+Tirer à 25 degrés à pleine jauge, puis à 10 degrés aux deux tiers de la jauge
+Tembak 25 derajat penuh, lalu 10 derajat dua pertiga
+
+Tirer à 30 degrés aux trois quarts de la jauge à chaque essai, puis choisir
+Tembak 30 derajat, tiga perempat, tiap kali lalu pilih
+
+Tirer à 40 degrés aux trois quarts de la jauge, puis à 15 degrés à pleine jauge
+Tembak 40 derajat, tiga perempat, lalu 15 derajat penuh
+
+Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher
+Tembak 50 derajat, lepas di udara, ulangi 60 derajat, lalu lepas
+
+Tirer à plat une seconde, puis relever le canon jusqu'à 35 degrés sans lâcher
+Tembak datar sedetik, lalu naikkan ke 35 derajat tanpa lepas
+
+Tirer à plat, puis relever le canon à 10 degrés pour la seconde balle
+Tembak datar, lalu naikkan laras ke 10 derajat untuk peluru kedua
+
+Tirer à plat, puis à 30 degrés ; au tour suivant, à 10 degrés par la meurtrière
+Tembak datar, lalu 30 derajat; berikutnya 10 derajat lewat celah
+
+Toucher la butte à la base pour y poser des charges, jusqu'à la percer
+Sentuh dasar gundukan untuk memasang peledak sampai tembus
+
+Toucher les cibles au sol et celle de l'étage
+Kenai target di tanah dan di lantai atas
+
+Toucher les cibles des deux côtés du mur
+Kenai target di kedua sisi dinding
+
+Toucher les deux cibles avec un seul régime
+Kenai dua target dengan satu tandan
+
+Toucher les deux cibles malgré le vent
+Kenai dua target walau ada angin
+
+Toucher les trois cibles d'un seul éclatement
+Kenai tiga target dengan satu ledakan
+
+Tourelle ennemie
+Menara musuh
+
+Traverser jusqu'à l'instructeur
+Menyeberang ke instruktur
+
+Traverser jusqu'à l'instructeur en face
+Menyeberang ke instruktur di seberang
+
+Traverser la grande coulée
+Menyeberangi aliran besar
+
+Traverser la roche pour toucher les deux salles
+Tembus batu untuk mengenai dua ruang
+
+Traverser les trois salles avec un seul rayon
+Tembus tiga ruang dengan satu sinar
+
+Traverser sur la croûte jusqu'à l'instructeur
+Seberangi kerak sampai instruktur
+
+Traverser sur la poutre
+Menyeberang lewat balok
+
+Traverser sur les deux poutres
+Menyeberang lewat dua balok
+
+Trois salles
+Tiga ruang
+
+Trou étroit
+Lubang sempit
+
+Un de chaque côté
+Satu di tiap sisi
+
+Un escalier au pied, un second depuis son sommet contre la corniche, puis grimper
+Satu tangga di kaki, satu dari puncaknya ke langkan, lalu panjat
+
+Un seul passage
+Satu lintasan
+
+Une seule mine
+Satu ranjau
+
+Verser beaucoup d'acide dans la zone, entre les murets, pour percer la dalle
+Tuang banyak asam di zona, antara dinding, sampai lempeng tembus
+
+Verser beaucoup de sable dans le bassin : il coule au fond et chasse l'eau
+Tuang banyak pasir ke kolam: pasir tenggelam dan mengusir air
+
+Verser de l'eau au-dessus de la lave pour la changer en obsidienne
+Tuang air di atas lava agar jadi obsidian
+
+Verser de l'huile sur l'eau, d'un bord à l'autre
+Tuang minyak di atas air, dari satu sisi ke sisi lain
+
+Verser de la lave sur le bloc de glace jusqu'à le faire fondre
+Tuang lava ke blok es sampai meleleh
+
+Verser de la lave sur le toit de la cabane, puis attendre
+Tuang lava ke atap gubuk, lalu tunggu
+
+Verser de la lave, puis de l'eau dessus, pour faire de l'obsidienne
+Tuang lava, lalu air di atasnya, untuk membuat obsidian
+
+Verser l'acide aux pieds de la cible
+Tuang asam di kaki target
+
+Verser l'eau sur la plateforme de gauche : elle coule jusqu'au bassin
+Tuang air di anjungan kiri: air mengalir ke kolam
+
+Verser la lave sur la passerelle et laisser le feu prendre
+Tuang lava ke jembatan dan biarkan terbakar
+
+Verser le sable au-dessus de l'entonnoir : il coule seul dans le bac
+Tuang pasir di atas corong: pasir masuk bak sendiri
+
+Verser un peu de lave sur la nappe d'huile pour l'enflammer
+Tuang sedikit lava ke tumpahan minyak agar menyala
+
+Verser un peu de lave sur la poudre, puis regarder le mur sauter
+Tuang sedikit lava ke mesiu, lalu lihat dinding meledak
+
+Viser 20 degrés vers le bas : un seul rayon traverse les deux salles
+Bidik 20 derajat ke bawah: satu sinar menembus dua ruang
+
+Viser juste dans la petite salle close
+Bidik tepat ke ruang tertutup kecil
+
+Viser à 10 degrés et lâcher aux deux tiers de la jauge
+Bidik 10 derajat dan lepas di dua pertiga
+
+Viser à 10 degrés et lâcher à pleine jauge
+Bidik 10 derajat dan lepas penuh
+
+Viser à 15 degrés et lâcher aux trois quarts : le sol fond et la cible tombe
+Bidik 15 derajat, lepas di tiga perempat: lantai meleleh
+
+Viser à 15 degrés et lâcher à pleine jauge
+Bidik 15 derajat dan lepas penuh
+
+Viser à 20 degrés et lâcher aux deux tiers de la jauge
+Bidik 20 derajat dan lepas di dua pertiga
+
+Viser à 25 degrés aux deux tiers de la jauge, puis à 10 degrés à pleine jauge
+Bidik 25 derajat, dua pertiga, lalu 10 derajat penuh
+
+Viser à 30 degrés, lâcher aux deux tiers de la jauge, puis courir en face
+Bidik 30 derajat, lepas di dua pertiga, lalu lari menyeberang
+
+Viser à 30 degrés, lâcher à la moitié de la jauge, puis traverser en sautant
+Bidik 30 derajat, lepas di setengah, lalu lompat menyeberang
+
+Viser à 35 degrés, lâcher aux deux tiers : le rocher partage l'eau, puis courir
+Bidik 35 derajat, dua pertiga: batu membagi air, lalu lari
+
+Viser à 45 degrés et lâcher aux deux tiers de la jauge
+Bidik 45 derajat dan lepas di dua pertiga
+
+Viser à 45 degrés et lâcher aux trois quarts de la jauge
+Bidik 45 derajat dan lepas di tiga perempat
+
+Viser à 55 degrés et lâcher aux trois quarts de la jauge
+Bidik 55 derajat dan lepas di tiga perempat
+
+Viser à 60 degrés et lâcher aux deux tiers de la jauge
+Bidik 60 derajat dan lepas di dua pertiga
+
+Viser à plat et garder le tir enfoncé jusqu'à la chute de la cible
+Bidik datar dan tembak terus sampai target jatuh
+
+Viser à plat et tirer en continu environ trois secondes, sur deux tours
+Bidik datar dan tembak terus sekitar tiga detik, dalam dua giliran
+
+Voler jusqu'à la zone, au-dessus de la lave
+Terbang ke zona, di atas lava
+
+À bonne distance
+Di jarak aman

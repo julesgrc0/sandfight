@@ -21,7 +21,6 @@ const fn board() -> Step {
 
 const TANK: Mission = Mission {
     subject: Subject::Vehicle(VehicleKind::Tank),
-    title: "Char",
     start: spot(290, 0),
     vehicle: Some((VehicleKind::Tank, spot(250, 0))),
     ..PLAIN
@@ -29,7 +28,6 @@ const TANK: Mission = Mission {
 
 const HELICOPTER: Mission = Mission {
     subject: Subject::Vehicle(VehicleKind::Helicopter),
-    title: "Hélicoptère",
     start: spot(290, 0),
     vehicle: Some((VehicleKind::Helicopter, spot(244, 0))),
     ..PLAIN
@@ -37,7 +35,6 @@ const HELICOPTER: Mission = Mission {
 
 const BORER: Mission = Mission {
     subject: Subject::Vehicle(VehicleKind::Borer),
-    title: "Foreuse",
     start: spot(290, 0),
     vehicle: Some((VehicleKind::Borer, spot(250, 0))),
     ..PLAIN
@@ -45,7 +42,6 @@ const BORER: Mission = Mission {
 
 const SUBMARINE: Mission = Mission {
     subject: Subject::Vehicle(VehicleKind::Submarine),
-    title: "Sous-marin",
     start: spot(284, 0),
     vehicle: Some((VehicleKind::Submarine, spot(230, 131))),
     ..PLAIN
@@ -56,20 +52,27 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
         TANK.subject,
         [
             Mission {
-                steps: &[board(), step("Détruire la cible", Goal::Destroy, SHELL)],
+                title: "Premier obus",
+                hint: "Monter à bord, baisser le canon de 5 degrés et tirer",
+                steps: &[
+                    board(),
+                    step("Détruire la cible au canon", Goal::Destroy, SHELL),
+                ],
                 others: &[target(348, 0, 15)],
                 par: seconds(15),
                 ..TANK
             },
             Mission {
+                title: "Deux obus",
+                hint: "Rouler dans la zone, puis tirer deux obus, canon baissé de 5 degrés",
                 steps: &[
                     board(),
                     step(
-                        "Rouler jusqu'à la zone",
+                        "Rouler jusqu'à la zone en franchissant le muret",
                         Goal::Reach(area(318, 104, 348, 132)),
                         ROLL,
                     ),
-                    step("Détruire les deux cibles", Goal::Destroy, SHELL),
+                    step("Détruire les deux cibles au canon", Goal::Destroy, SHELL),
                 ],
                 others: &[target(388, 0, 15), target(408, 0, 15)],
                 blocks: &[rock(290, 126, 295, 129)],
@@ -78,7 +81,12 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
                 ..TANK
             },
             Mission {
-                steps: &[board(), step("Détruire la cible", Goal::Destroy, SHELL)],
+                title: "Derrière la colline",
+                hint: "Rouler au pied de la colline, baisser le canon de 10 degrés et tirer",
+                steps: &[
+                    board(),
+                    step("Toucher la cible cachée", Goal::Destroy, SHELL),
+                ],
                 others: &[target(400, 0, 8)],
                 relief: &[(0, 130), (290, 130), (312, 116), (328, 116), (350, 130)],
                 landmark: area(290, 108, 362, 130),
@@ -94,10 +102,12 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
         HELICOPTER.subject,
         [
             Mission {
+                title: "Premier vol",
+                hint: "Monter haut, puis voler droit vers la droite jusqu'à la zone",
                 steps: &[
                     board(),
                     step(
-                        "Voler jusqu'à la zone",
+                        "Voler jusqu'à la zone, au-dessus de la lave",
                         Goal::Reach(area(340, 60, 372, 92)),
                         FLY,
                     ),
@@ -109,14 +119,16 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
                 ..HELICOPTER
             },
             Mission {
+                title: "Le défilé",
+                hint: "Monter face au passage, le traverser, puis tirer au-dessus de la cible",
                 steps: &[
                     board(),
                     step(
-                        "Passer le défilé",
+                        "Passer entre les deux rochers",
                         Goal::Reach(area(336, 68, 362, 106)),
                         FLY,
                     ),
-                    step("Cribler la cible", Goal::Destroy, STRAFE),
+                    step("Cribler la cible au-delà du défilé", Goal::Destroy, STRAFE),
                 ],
                 others: &[target(376, 0, 15)],
                 blocks: &[rock(308, 48, 320, 72), rock(308, 108, 320, 129)],
@@ -125,9 +137,11 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
                 ..HELICOPTER
             },
             Mission {
+                title: "Aller et retour",
+                hint: "Cribler à gauche du pic, le survoler pour l'autre cible, puis se poser",
                 steps: &[
                     board(),
-                    step("Cribler les deux cibles", Goal::Destroy, STRAFE),
+                    step("Cribler de chaque côté du pic", Goal::Destroy, STRAFE),
                     step(
                         "Se poser dans la zone",
                         Goal::See(Signal::Landed, Some(area(354, 108, 394, 132))),
@@ -148,10 +162,12 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
         BORER.subject,
         [
             Mission {
+                title: "Percer la butte",
+                hint: "Monter à bord, lancer le forage et garder le cap vers la droite",
                 steps: &[
                     board(),
                     step(
-                        "Percer la butte",
+                        "Forer la butte jusqu'à la zone",
                         Goal::Reach(area(348, 104, 384, 132)),
                         TUNNEL,
                     ),
@@ -163,7 +179,16 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
                 ..BORER
             },
             Mission {
-                steps: &[board(), step("Droit au but", Goal::Destroy, TUNNEL)],
+                title: "Droit au but",
+                hint: "Forer en descendant vers la droite, puis avancer à plat jusqu'à la cible",
+                steps: &[
+                    board(),
+                    step(
+                        "Creuser vers le bas pour broyer la cible",
+                        Goal::Destroy,
+                        TUNNEL,
+                    ),
+                ],
                 others: &[target(362, 142, 30)],
                 blocks: &[rock(310, 96, 390, 129), hole(334, 140, 380, 159)],
                 landmark: area(334, 140, 380, 159),
@@ -171,7 +196,12 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
                 ..BORER
             },
             Mission {
-                steps: &[board(), step("Le bunker", Goal::Destroy, TUNNEL)],
+                title: "Le bunker",
+                hint: "Forer en descendant jusque sous le mur, puis avancer tout droit sur la cible",
+                steps: &[
+                    board(),
+                    step("Entrer par-dessous et broyer", Goal::Destroy, TUNNEL),
+                ],
                 others: &[target(360, 138, 30)],
                 blocks: &[
                     bedrock(330, 100, 335, 134),
@@ -193,7 +223,16 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
         SUBMARINE.subject,
         [
             Mission {
-                steps: &[board(), step("Trois coups", Goal::Destroy, DIVE)],
+                title: "Trois coups",
+                hint: "Embarquer, puis désigner chaque cible et tirer",
+                steps: &[
+                    board(),
+                    step(
+                        "Plonger, puis tirer sur les trois cibles",
+                        Goal::Destroy,
+                        DIVE,
+                    ),
+                ],
                 others: &[target(296, 0, 15), target(320, 0, 15), target(344, 0, 15)],
                 blocks: &[
                     rock(194, 130, 265, 169),
@@ -205,7 +244,16 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
                 ..SUBMARINE
             },
             Mission {
-                steps: &[board(), step("Derrière la falaise", Goal::Destroy, DIVE)],
+                title: "Derrière la falaise",
+                hint: "Désigner chaque cible derrière la falaise et tirer : les missiles passent au-dessus",
+                steps: &[
+                    board(),
+                    step(
+                        "Tirer par-dessus la falaise depuis le bassin",
+                        Goal::Destroy,
+                        DIVE,
+                    ),
+                ],
                 others: &[target(322, 0, 15), target(346, 0, 15)],
                 blocks: &[
                     rock(194, 130, 265, 169),
@@ -219,16 +267,18 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 4] = [
                 ..SUBMARINE
             },
             Mission {
+                title: "Passer le tunnel",
+                hint: "Plonger sous le mur, remonter, frapper chaque cible, puis sortir et courir à droite",
                 steps: &[
                     board(),
                     step(
-                        "Passer le tunnel",
+                        "Passer sous le mur par le tunnel",
                         Goal::Reach(area(284, 108, 318, 150)),
                         DIVE,
                     ),
-                    step("Détruire les trois cibles", Goal::Destroy, DIVE),
+                    step("Frapper les cibles du bassin", Goal::Destroy, DIVE),
                     step(
-                        "Sauve qui peut",
+                        "Quitter le navire et courir à l'abri",
                         Goal::See(Signal::Scuttled, Some(area(340, 108, 392, 132))),
                         ESCAPE,
                     ),

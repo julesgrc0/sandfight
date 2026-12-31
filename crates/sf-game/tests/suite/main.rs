@@ -53,6 +53,7 @@ mod trajectory;
 mod tutorial;
 mod tutorial_levels;
 mod tutorial_levels_support;
+mod tutorial_texts;
 mod tutorial_vehicles;
 mod tutorial_verdict;
 mod twin_islands;

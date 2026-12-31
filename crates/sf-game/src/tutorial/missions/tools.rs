@@ -3,19 +3,9 @@ use super::{
     shots, spot, step, target,
 };
 use crate::tutorial::level::Subject;
-use crate::tutorial::mission::{Goal, Mission, Signal, Step, Tip};
+use crate::tutorial::mission::{Goal, Mission, Signal, Tip};
 use crate::weapon::WeaponKind;
 
-const PUSH: &[Step] = &[step(
-    "Pousser la cible dans la lave",
-    Goal::Destroy,
-    APPROACH,
-)];
-const BATTED: &[Step] = &[step(
-    "Envoyer la cible dans la lave",
-    Goal::Destroy,
-    &[Tip::Move, Tip::Aim, Tip::Fire],
-)];
 const LAVA_EDGE: &[(i32, i32)] = &[
     (349, 130),
     (350, 168),
@@ -31,7 +21,12 @@ const FIST: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Fist),
     landmark: area(350, 130, 400, 167),
     title: "Du balai",
-    steps: PUSH,
+    hint: "Avancer au contact de la cible et frapper",
+    steps: &[step(
+        "Frapper la cible pour la jeter dans la lave",
+        Goal::Destroy,
+        APPROACH,
+    )],
     start: spot(300, 0),
     others: &[target(344, 0, 60)],
     relief: LAVA_EDGE,
@@ -44,7 +39,12 @@ const BAT: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Bat),
     landmark: area(350, 130, 400, 167),
     title: "Coup de circuit",
-    steps: BATTED,
+    hint: "Avancer au contact, viser à 5 degrés et frapper",
+    steps: &[step(
+        "Envoyer la cible dans la lave à la batte",
+        Goal::Destroy,
+        &[Tip::Move, Tip::Aim, Tip::Fire],
+    )],
     start: spot(300, 0),
     others: &[target(344, 0, 60)],
     relief: LAVA_EDGE,
@@ -56,8 +56,9 @@ const BAT: Mission = Mission {
 const DRILL: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Drill),
     title: "Galerie",
+    hint: "Avancer à l'aplomb de la grotte, puis creuser droit vers le bas",
     steps: &[step(
-        "Creuser jusqu'à la grotte",
+        "Creuser droit vers la grotte, sous ses pieds",
         Goal::Reach(area(330, 158, 376, 174)),
         &[Tip::Fire, Tip::Dig],
     )],
@@ -72,8 +73,9 @@ const GRAPPLE: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Grapple),
     landmark: area(300, 84, 440, 166),
     title: "Balancier",
+    hint: "Avancer au bord, tirer la corde à 55 degrés, se balancer et sauter en face",
     steps: &[step(
-        "Rejoindre l'autre bord",
+        "S'accrocher au plafond pour franchir la lave",
         Goal::Reach(area(394, 116, 440, 139)),
         &[Tip::Aim, Tip::Fire, Tip::Swing, Tip::Reel, Tip::Release],
     )],
@@ -95,8 +97,9 @@ const TELEPORTER: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::Teleporter),
     landmark: area(385, 80, 440, 126),
     title: "Passe-muraille",
+    hint: "Désigner le sol de la salle, à gauche de l'instructeur, puis tirer",
     steps: &[step(
-        "Rejoindre l'instructeur enfermé",
+        "Rejoindre l'instructeur dans la salle close",
         Goal::Reach(area(394, 106, 430, 126)),
         POINT,
     )],
@@ -110,23 +113,28 @@ const TELEPORTER: Mission = Mission {
 const TIME_PILL: Mission = Mission {
     subject: Subject::Weapon(WeaponKind::TimePill),
     title: "Deux futurs",
+    hint: "Tirer à 20 degrés aux trois quarts de la jauge, puis choisir le futur qui touche",
     steps: &[
         step(
-            "Avaler la pilule",
+            "Avaler la pilule des deux essais",
             Goal::See(Signal::PillTaken, None),
             &[Tip::Fire],
         ),
         step(
-            "Tirer une première roquette",
+            "Tirer une première roquette d'essai",
             Goal::See(Signal::FirstFutureSeen, None),
             AIM_AND_FIRE,
         ),
         step(
-            "Rejouer le même tour",
+            "Rejouer le tour avec un autre tir",
             Goal::See(Signal::SecondFutureSeen, None),
             AIM_AND_FIRE,
         ),
-        step("Choisir le futur gagnant", Goal::Destroy, &[Tip::Compare]),
+        step(
+            "Choisir le futur qui touche la cible",
+            Goal::Destroy,
+            &[Tip::Compare],
+        ),
     ],
     also: Some(WeaponKind::Rocket),
     others: &[target(375, 0, 25)],
@@ -138,6 +146,8 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
     levels(
         FIST,
         Mission {
+            title: "Depuis la corniche",
+            hint: "Avancer vers la droite en sautant jusqu'à la cible, puis frapper",
             landmark: area(300, 100, 400, 167),
             relief: &[
                 (317, 130),
@@ -150,9 +160,16 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 (470, 130),
             ],
             par: shots(1),
+            steps: &[step(
+                "Gagner la corniche et frapper la cible",
+                Goal::Destroy,
+                APPROACH,
+            )],
             ..FIST
         },
         Mission {
+            title: "Un de chaque côté",
+            hint: "Frapper la cible de gauche en allant vers elle, puis au tour suivant celle de droite",
             seconds: 60,
             start: spot(330, 0),
             landmark: area(254, 130, 416, 167),
@@ -167,12 +184,15 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 lava(352, 160, 416, 166),
             ],
             par: shots(2),
+            steps: &[step("Une cible dans chaque fosse", Goal::Destroy, APPROACH)],
             ..FIST
         },
     ),
     levels(
         BAT,
         Mission {
+            title: "Par-dessus le mur",
+            hint: "Avancer au contact face à la cible, viser à 55 degrés et frapper",
             landmark: area(330, 100, 400, 167),
             others: &[target(324, 0, 60)],
             blocks: &[
@@ -181,9 +201,16 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 rock(336, 114, 339, 131),
             ],
             par: shots(1),
+            steps: &[step(
+                "Faire passer la cible par-dessus le mur",
+                Goal::Destroy,
+                &[Tip::Move, Tip::Aim, Tip::Fire],
+            )],
             ..BAT
         },
         Mission {
+            title: "Dans le mille",
+            hint: "Avancer au contact face à la cible, viser à 75 degrés et frapper",
             ammo: 1,
             landmark: area(350, 130, 372, 167),
             others: &[target(324, 0, 60)],
@@ -194,15 +221,22 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 lava(356, 160, 368, 166),
             ],
             par: seconds(15),
+            steps: &[step(
+                "Envoyer la cible dans le trou étroit",
+                Goal::Destroy,
+                &[Tip::Move, Tip::Aim, Tip::Fire],
+            )],
             ..BAT
         },
     ),
     levels(
         DRILL,
         Mission {
+            title: "Le détour",
+            hint: "Descendre à gauche du socle, puis creuser vers la droite jusqu'à la grotte",
             landmark: area(300, 130, 400, 186),
             steps: &[step(
-                "Creuser jusqu'à la grotte",
+                "Contourner le socle pour gagner la grotte",
                 Goal::Reach(area(330, 164, 376, 180)),
                 &[Tip::Fire, Tip::Dig],
             )],
@@ -212,11 +246,13 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             ..DRILL
         },
         Mission {
+            title: "Sous la lave",
+            hint: "Descendre profond avant la lave, puis creuser vers la droite",
             seconds: 90,
             unhurt: true,
             landmark: area(300, 130, 420, 186),
             steps: &[step(
-                "Creuser jusqu'à la grotte",
+                "Passer sous la lave sans se blesser",
                 Goal::Reach(area(360, 164, 406, 180)),
                 &[Tip::Fire, Tip::Dig],
             )],
@@ -233,9 +269,11 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
     levels(
         GRAPPLE,
         Mission {
+            title: "Deux cordes",
+            hint: "Tirer à 50 degrés, lâcher en vol, tirer de nouveau à 60 degrés, puis lâcher",
             landmark: area(300, 84, 466, 166),
             steps: &[step(
-                "Rejoindre l'autre bord",
+                "Enchaîner deux cordes au-dessus du grand vide",
                 Goal::Reach(area(430, 116, 464, 139)),
                 &[Tip::Aim, Tip::Fire, Tip::Swing, Tip::Reel, Tip::Release],
             )],
@@ -252,6 +290,8 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             ..GRAPPLE
         },
         Mission {
+            title: "Haut plafond",
+            hint: "Avancer au bord, tirer à 60 degrés, prendre un long élan, puis sauter",
             ammo: 2,
             landmark: area(300, 60, 440, 166),
             relief: &[(296, 130), (318, 40), (446, 40), (468, 130)],
@@ -263,14 +303,21 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 lava(330, 160, 391, 166),
             ],
             par: seconds(15),
+            steps: &[step(
+                "Grand élan à la longue corde",
+                Goal::Reach(area(394, 116, 440, 139)),
+                &[Tip::Aim, Tip::Fire, Tip::Swing, Tip::Reel, Tip::Release],
+            )],
             ..GRAPPLE
         },
     ),
     levels(
         TELEPORTER,
         Mission {
+            title: "Petite chambre",
+            hint: "Désigner le milieu de la petite salle, puis tirer",
             steps: &[step(
-                "Rejoindre l'instructeur enfermé",
+                "Viser juste dans la petite salle close",
                 Goal::Reach(area(400, 106, 428, 122)),
                 POINT,
             )],
@@ -280,16 +327,18 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             ..TELEPORTER
         },
         Mission {
+            title: "Deux sauts",
+            hint: "Désigner la salle du haut, puis au tour suivant le sol de la salle basse",
             ammo: 2,
             landmark: area(336, 80, 440, 160),
             steps: &[
                 step(
-                    "Rejoindre l'instructeur enfermé",
+                    "Gagner la première salle, celle du haut",
                     Goal::Reach(area(400, 106, 428, 122)),
                     POINT,
                 ),
                 step(
-                    "Rejoindre l'instructeur",
+                    "Gagner la seconde salle, en contrebas",
                     Goal::Reach(area(330, 142, 358, 158)),
                     POINT,
                 ),
@@ -303,17 +352,65 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
     levels(
         TIME_PILL,
         Mission {
+            title: "Le bon choix",
+            hint: "Tirer à 30 degrés aux trois quarts de la jauge à chaque essai, puis choisir",
             landmark: area(330, 112, 370, 130),
             others: &[target(412, 0, 8)],
             relief: &[(322, 130), (340, 112), (352, 112), (370, 130)],
             par: shots(2),
+            steps: &[
+                step(
+                    "Avaler la pilule des deux essais",
+                    Goal::See(Signal::PillTaken, None),
+                    &[Tip::Fire],
+                ),
+                step(
+                    "Tirer une première roquette d'essai",
+                    Goal::See(Signal::FirstFutureSeen, None),
+                    AIM_AND_FIRE,
+                ),
+                step(
+                    "Rejouer le tour avec un autre tir",
+                    Goal::See(Signal::SecondFutureSeen, None),
+                    AIM_AND_FIRE,
+                ),
+                step(
+                    "Choisir le futur qui touche la cible",
+                    Goal::Destroy,
+                    &[Tip::Compare],
+                ),
+            ],
             ..TIME_PILL
         },
         Mission {
+            title: "Dernière pilule",
+            hint: "Tirer à 15 degrés à pleine jauge à chaque essai, puis choisir le futur gagnant",
             ammo: 1,
             wind: 5,
             others: &[target(400, 0, 25)],
             par: seconds(15),
+            steps: &[
+                step(
+                    "Avaler la pilule des deux essais",
+                    Goal::See(Signal::PillTaken, None),
+                    &[Tip::Fire],
+                ),
+                step(
+                    "Tirer une première roquette d'essai",
+                    Goal::See(Signal::FirstFutureSeen, None),
+                    AIM_AND_FIRE,
+                ),
+                step(
+                    "Rejouer le tour avec un autre tir",
+                    Goal::See(Signal::SecondFutureSeen, None),
+                    AIM_AND_FIRE,
+                ),
+                step(
+                    "Choisir le futur qui touche la cible",
+                    Goal::Destroy,
+                    &[Tip::Compare],
+                ),
+            ],
             ..TIME_PILL
         },
     ),

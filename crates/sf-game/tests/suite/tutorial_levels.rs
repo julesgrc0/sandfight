@@ -155,7 +155,7 @@ fn one_ray_crosses_three_rooms() {
 fn the_ray_lines_up_from_further_on() {
     steady(WeaponKind::XRay, Level::Hard, |pupil| {
         pupil.walk_to(338);
-        pupil.shoot(-39);
+        pupil.shoot(-40);
     });
 }
 
@@ -398,9 +398,9 @@ fn lava_drops_over_the_wall_onto_the_hut() {
 #[test]
 fn two_cocktails_burn_two_huts_in_the_wind() {
     steady(WeaponKind::LavaCocktail, Level::Hard, |pupil| {
-        pupil.throw(26, 58);
+        pupil.throw(25, 60);
         pupil.next_turn();
-        pupil.throw(11, 82);
+        pupil.throw(10, 90);
     });
 }
 

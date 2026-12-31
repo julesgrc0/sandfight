@@ -64,18 +64,24 @@ pub static LESSONS: [Lesson; 10] = [
         title: "Le remblai",
         fact: "Solide, mais facile à creuser",
         tasks: &[
-            task(
-                "Combler le fossé",
-                Effect::AtLeast(area(40, 84, 79, 99), Dirt, 544),
-                area(32, 60, 87, 99),
-                &[Dirt],
+            hinted(
+                "Peindre de la terre dans le fossé jusqu'à le remplir à ras bord",
+                task(
+                    "Combler le fossé",
+                    Effect::AtLeast(area(40, 84, 79, 99), Dirt, 544),
+                    area(32, 60, 87, 99),
+                    &[Dirt],
+                ),
             ),
-            blasting(task(
-                "Percer la butte à l'explosif",
-                Effect::AtMost(area(115, 56, 134, 83), Dirt, 84),
-                area(100, 40, 149, 90),
-                &[],
-            )),
+            hinted(
+                "Toucher la butte à la base pour y poser des charges, jusqu'à la percer",
+                blasting(task(
+                    "Percer la butte à l'explosif",
+                    Effect::AtMost(area(115, 56, 134, 83), Dirt, 84),
+                    area(100, 40, 149, 90),
+                    &[],
+                )),
+            ),
         ],
         scene: &[block(40, 84, 79, 99, Empty), block(115, 56, 134, 83, Dirt)],
     },
@@ -84,17 +90,23 @@ pub static LESSONS: [Lesson; 10] = [
         title: "L'entonnoir",
         fact: "Il coule et forme des talus",
         tasks: &[
-            task(
-                "Remplir le bac par l'entonnoir",
-                Effect::AtLeast(area(20, 84, 59, 99), Sand, 384),
-                area(16, 20, 63, 57),
-                &[Sand],
+            hinted(
+                "Verser le sable au-dessus de l'entonnoir : il coule seul dans le bac",
+                task(
+                    "Remplir le bac par l'entonnoir",
+                    Effect::AtLeast(area(20, 84, 59, 99), Sand, 384),
+                    area(16, 20, 63, 57),
+                    &[Sand],
+                ),
             ),
-            task(
-                "Combler le bassin",
-                Effect::AtLeast(area(110, 84, 149, 99), Sand, 448),
-                area(108, 40, 151, 99),
-                &[Sand],
+            hinted(
+                "Verser beaucoup de sable dans le bassin : il coule au fond et chasse l'eau",
+                task(
+                    "Combler le bassin",
+                    Effect::AtLeast(area(110, 84, 149, 99), Sand, 448),
+                    area(108, 40, 151, 99),
+                    &[Sand],
+                ),
             ),
         ],
         scene: &[
@@ -121,17 +133,23 @@ pub static LESSONS: [Lesson; 10] = [
         title: "La brèche",
         fact: "Une étincelle et tout saute",
         tasks: &[
-            task(
-                "Tasser la poudre contre le mur",
-                Effect::AtLeast(area(88, 72, 99, 83), Gunpowder, 80),
-                area(70, 40, 99, 83),
-                &[Gunpowder],
+            hinted(
+                "Peindre la poudre au pied du mur, en un tas bien épais",
+                task(
+                    "Tasser la poudre contre le mur",
+                    Effect::AtLeast(area(88, 72, 99, 83), Gunpowder, 80),
+                    area(70, 40, 99, 83),
+                    &[Gunpowder],
+                ),
             ),
-            task(
-                "L'allumer avec de la lave",
-                Effect::AtMost(area(100, 68, 111, 83), Dirt, 76),
-                area(60, 40, 111, 83),
-                &[Gunpowder, Lava],
+            hinted(
+                "Verser un peu de lave sur la poudre, puis regarder le mur sauter",
+                task(
+                    "L'allumer avec de la lave",
+                    Effect::AtMost(area(100, 68, 111, 83), Dirt, 76),
+                    area(60, 40, 111, 83),
+                    &[Gunpowder, Lava],
+                ),
             ),
         ],
         scene: &[block(100, 54, 111, 83, Dirt)],
@@ -141,17 +159,23 @@ pub static LESSONS: [Lesson; 10] = [
         title: "La passerelle",
         fact: "Solide, mais il brûle",
         tasks: &[
-            task(
-                "Construire une passerelle",
-                Effect::Span(area(65, 80, 114, 88), Wood),
-                area(55, 60, 124, 90),
-                &[Wood],
+            hinted(
+                "Peindre une ligne de bois d'un bord à l'autre du trou",
+                task(
+                    "Construire une passerelle",
+                    Effect::Span(area(65, 80, 114, 88), Wood),
+                    area(55, 60, 124, 90),
+                    &[Wood],
+                ),
             ),
-            task(
-                "La brûler avec de la lave",
-                Effect::AtMost(area(55, 60, 124, 90), Wood, 30),
-                area(55, 40, 124, 90),
-                &[Lava],
+            hinted(
+                "Verser la lave sur la passerelle et laisser le feu prendre",
+                task(
+                    "La brûler avec de la lave",
+                    Effect::AtMost(area(55, 60, 124, 90), Wood, 30),
+                    area(55, 40, 124, 90),
+                    &[Lava],
+                ),
             ),
         ],
         scene: &[block(65, 84, 114, 103, Empty)],
@@ -161,17 +185,23 @@ pub static LESSONS: [Lesson; 10] = [
         title: "La fonte",
         fact: "Elle fond près de la chaleur",
         tasks: &[
-            task(
-                "Dresser un bloc de glace",
-                Effect::AtLeast(area(52, 46, 83, 65), Ice, 200),
-                area(52, 40, 83, 65),
-                &[Ice],
+            hinted(
+                "Remplir de glace le cadre au-dessus de la pierre",
+                task(
+                    "Dresser un bloc de glace",
+                    Effect::AtLeast(area(52, 46, 83, 65), Ice, 200),
+                    area(52, 40, 83, 65),
+                    &[Ice],
+                ),
             ),
-            task(
-                "Le faire fondre avec de la lave",
-                Effect::Fewer(area(52, 40, 83, 65), Ice, 40),
-                area(52, 30, 83, 65),
-                &[Lava],
+            hinted(
+                "Verser de la lave sur le bloc de glace jusqu'à le faire fondre",
+                task(
+                    "Le faire fondre avec de la lave",
+                    Effect::Fewer(area(52, 40, 83, 65), Ice, 40),
+                    area(52, 30, 83, 65),
+                    &[Lava],
+                ),
             ),
         ],
         scene: &[
@@ -185,17 +215,23 @@ pub static LESSONS: [Lesson; 10] = [
         title: "Le refroidissement",
         fact: "Elle éteint et refroidit",
         tasks: &[
-            task(
-                "Remplir le bassin",
-                Effect::AtLeast(area(80, 84, 119, 99), Water, 448),
-                area(0, 10, 39, 39),
-                &[Water],
+            hinted(
+                "Verser l'eau sur la plateforme de gauche : elle coule jusqu'au bassin",
+                task(
+                    "Remplir le bassin",
+                    Effect::AtLeast(area(80, 84, 119, 99), Water, 448),
+                    area(0, 10, 39, 39),
+                    &[Water],
+                ),
             ),
-            task(
-                "Refroidir la lave",
-                Effect::AtLeast(area(130, 80, 169, 87), Obsidian, 14),
-                area(128, 20, 175, 83),
-                &[Water],
+            hinted(
+                "Verser de l'eau au-dessus de la lave pour la changer en obsidienne",
+                task(
+                    "Refroidir la lave",
+                    Effect::AtLeast(area(130, 80, 169, 87), Obsidian, 14),
+                    area(128, 20, 175, 83),
+                    &[Water],
+                ),
             ),
         ],
         scene: &[
@@ -211,17 +247,23 @@ pub static LESSONS: [Lesson; 10] = [
         title: "La nappe",
         fact: "Elle flotte et s'enflamme",
         tasks: &[
-            task(
-                "Couvrir l'eau d'huile",
-                Effect::Span(area(60, 80, 119, 91), Oil),
-                area(60, 60, 119, 87),
-                &[Oil],
+            hinted(
+                "Verser de l'huile sur l'eau, d'un bord à l'autre",
+                task(
+                    "Couvrir l'eau d'huile",
+                    Effect::Span(area(60, 80, 119, 91), Oil),
+                    area(60, 60, 119, 87),
+                    &[Oil],
+                ),
             ),
-            task(
-                "L'enflammer avec de la lave",
-                Effect::AtMost(area(60, 60, 119, 99), Oil, 50),
-                area(60, 40, 119, 99),
-                &[Lava],
+            hinted(
+                "Verser un peu de lave sur la nappe d'huile pour l'enflammer",
+                task(
+                    "L'enflammer avec de la lave",
+                    Effect::AtMost(area(60, 60, 119, 99), Oil, 50),
+                    area(60, 40, 119, 99),
+                    &[Lava],
+                ),
             ),
         ],
         scene: &[
@@ -236,17 +278,23 @@ pub static LESSONS: [Lesson; 10] = [
         title: "Feu et pierre",
         fact: "Elle brûle et devient obsidienne",
         tasks: &[
-            task(
-                "Brûler la cabane",
-                Effect::AtMost(area(76, 60, 103, 83), Wood, 40),
-                area(64, 30, 115, 83),
-                &[Lava],
+            hinted(
+                "Verser de la lave sur le toit de la cabane, puis attendre",
+                task(
+                    "Brûler la cabane",
+                    Effect::AtMost(area(76, 60, 103, 83), Wood, 40),
+                    area(64, 30, 115, 83),
+                    &[Lava],
+                ),
             ),
-            task(
-                "La figer avec de l'eau",
-                Effect::AtLeast(area(40, 72, 139, 87), Obsidian, 40),
-                area(40, 30, 139, 83),
-                &[Lava, Water],
+            hinted(
+                "Verser de la lave, puis de l'eau dessus, pour faire de l'obsidienne",
+                task(
+                    "La figer avec de l'eau",
+                    Effect::AtLeast(area(40, 72, 139, 87), Obsidian, 40),
+                    area(40, 30, 139, 83),
+                    &[Lava, Water],
+                ),
             ),
         ],
         scene: &[
@@ -259,11 +307,14 @@ pub static LESSONS: [Lesson; 10] = [
         element: Acid,
         title: "Le perçage",
         fact: "Il ronge tout, sauf le socle",
-        tasks: &[task(
-            "Percer la dalle",
-            Effect::AtLeast(area(80, 96, 99, 103), Acid, 8),
-            area(80, 50, 99, 87),
-            &[Acid],
+        tasks: &[hinted(
+            "Verser beaucoup d'acide dans la zone, entre les murets, pour percer la dalle",
+            task(
+                "Ouvrir le sol à l'acide",
+                Effect::AtLeast(area(80, 96, 99, 103), Acid, 8),
+                area(80, 50, 99, 87),
+                &[Acid],
+            ),
         )],
         scene: &[
             block(76, 72, 79, 83, Rock),

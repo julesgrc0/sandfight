@@ -382,6 +382,15 @@ fn the_tank_tops_the_hill_to_reach_the_hidden_target() {
 }
 
 #[test]
+fn the_rounded_tank_hint_still_wins() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Hard);
+    driver.board();
+    driver.roll_to(285);
+    driver.shell(-100);
+    driver.wins();
+}
+
+#[test]
 fn the_helicopter_reaches_the_zone_in_flight() {
     steady(VehicleKind::Helicopter, Level::Easy, |driver| {
         driver.board();
