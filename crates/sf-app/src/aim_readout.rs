@@ -1,5 +1,5 @@
 use crate::aim_guide::{gauge_rects, power_percent};
-use crate::battle_view::place_near;
+use crate::battle_view::{place_near, world_text_scale};
 use crate::layout::Rect as ViewRect;
 use crate::sprites::{CROSSHAIR_DISTANCE, crosshair_cell};
 use sf_core::{Angle, Fx, IVec2};
@@ -8,7 +8,8 @@ use sf_game::{Aiming, Facing, Game, GameEvent, POWER_TICKS, Phase, VehicleKind};
 
 pub const READOUT_TICKS: u64 = 90;
 const NOTCH_PERCENTS: [i32; 3] = [25, 50, 75];
-const CROSSHAIR_CLEARANCE_CELLS: f32 = 3.5;
+const RING_HALF_CELLS: f32 = 3.5;
+const SKY_CELLS: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sight {
@@ -131,6 +132,10 @@ fn reading(game: &Game) -> Readout {
     }
 }
 
+pub fn readout_scale(interface_scale: i32) -> i32 {
+    world_text_scale(interface_scale) + 1
+}
+
 pub fn angle_text(degrees: i32) -> String {
     degrees.to_string()
 }
@@ -177,21 +182,42 @@ fn power_box(gauge: &ViewRect, border: i32, (w, h): (i32, i32)) -> ViewRect {
     }
 }
 
-fn angle_box(sight: &Sight, view: &ReadoutView, (w, h): (i32, i32)) -> ViewRect {
+fn ring_centre(sight: &Sight, view: &ReadoutView) -> (f32, f32) {
     let cell = (view.to_screen)((sight.from.x, sight.from.y));
     let half = view.zoom / 2.0;
+    (cell.0 as f32 + half, cell.1 as f32 + half)
+}
+
+fn ring_sky(sight: &Sight, view: &ReadoutView) -> ViewRect {
+    let (x, y) = ring_centre(sight, view);
+    let reach = (RING_HALF_CELLS + SKY_CELLS) * view.zoom;
+    let left = (x - reach).floor() as i32;
+    let top = (y - reach).floor() as i32;
+    ViewRect {
+        x: left,
+        y: top,
+        w: (x + reach).ceil() as i32 - left,
+        h: (y + reach).ceil() as i32 - top,
+    }
+}
+
+fn angle_box(sight: &Sight, view: &ReadoutView, (w, h): (i32, i32)) -> ViewRect {
+    let (x, y) = ring_centre(sight, view);
     let angle = (sight.degrees as f32).to_radians();
     let side = match sight.facing {
         Facing::Right => 1.0,
         Facing::Left => -1.0,
     };
     let (dx, dy) = (side * angle.cos(), -angle.sin());
+    let ring = (RING_HALF_CELLS + SKY_CELLS) * view.zoom + 1.0;
     let border = view.scale as f32;
-    let extent = (dx.abs() * w as f32 + dy.abs() * h as f32) / 2.0 + border;
-    let reach = CROSSHAIR_CLEARANCE_CELLS * view.zoom + extent;
+    let apart = |length: i32, direction: f32| {
+        (ring + length as f32 / 2.0 + border) / direction.abs().max(f32::EPSILON)
+    };
+    let reach = apart(w, dx).min(apart(h, dy));
     ViewRect {
-        x: (cell.0 as f32 + half + dx * reach - w as f32 / 2.0).round() as i32,
-        y: (cell.1 as f32 + half + dy * reach - h as f32 / 2.0).round() as i32,
+        x: (x + dx * reach - w as f32 / 2.0).round() as i32,
+        y: (y + dy * reach - h as f32 / 2.0).round() as i32,
         w,
         h,
     }
@@ -205,15 +231,20 @@ pub fn readout_places(
 ) -> ReadoutPlaces {
     placed.push(view.body);
     let border = view.scale;
+    let ring: Vec<ViewRect> = readout
+        .sight
+        .iter()
+        .map(|sight| ring_sky(sight, view))
+        .collect();
     let power = readout.charge.map(|charge| {
         let gauge = gauge_frame(&charge, view);
         placed.push(gauge);
         let wanted = power_box(&gauge, border, power);
-        place_near(&mut placed, wanted, border, &view.screen)
+        place_near(&mut placed, &ring, wanted, border, &view.screen)
     });
     let angle = readout.sight.map(|sight| {
         let wanted = angle_box(&sight, view, angle);
-        place_near(&mut placed, wanted, border, &view.screen)
+        place_near(&mut placed, &ring, wanted, border, &view.screen)
     });
     ReadoutPlaces { angle, power }
 }
@@ -386,8 +417,10 @@ mod tests {
             w: UNIT_WIDTH * zoom,
             h: UNIT_HEIGHT * zoom,
         };
-        let text = (4 * 6 * scale, 11 * scale);
-        let label = hp_label_rect((body.x, body.y), body.w, None, text, zoom);
+        let number = readout_scale(scale);
+        let text = (4 * 6 * number, 11 * number);
+        let label_size = (3 * 6 * scale, 11 * scale);
+        let label = hp_label_rect((body.x, body.y), body.w, None, label_size, zoom);
         let marker = marker_zone(at.0, label.y - zoom, zoom as f32);
         let angle = Angle::from_degrees(degrees);
         let angle = match facing {
@@ -415,19 +448,28 @@ mod tests {
         let view = ReadoutView {
             screen: *window,
             zoom: zoom as f32,
-            scale,
+            scale: number,
             body,
             to_screen: &to_screen,
         };
         let labels = vec![outlined(label, scale), marker];
         let places = readout_places(&readout, (text, text), &view, labels.clone());
-        let angle = outlined(places.angle.expect("angle"), scale);
-        let power = outlined(places.power.expect("power"), scale);
+        let angle = outlined(places.angle.expect("angle"), number);
+        let power = outlined(places.power.expect("power"), number);
+        let from = readout.sight.expect("sight").from;
+        let corner = to_screen((from.x - 3, from.y - 3));
+        let ring = ViewRect {
+            x: corner.0,
+            y: corner.1,
+            w: 7 * zoom,
+            h: 7 * zoom,
+        };
+        let sky = outlined(ring, zoom);
         let gauge = gauge_frame(&readout.charge.expect("charge"), &view);
         let case = (window, zoom, at, facing, degrees);
         assert!(!angle.intersects(&power), "{case:?} {angle:?} {power:?}");
         for rect in [angle, power] {
-            for other in labels.iter().chain([&body, &gauge]) {
+            for other in labels.iter().chain([&body, &gauge, &sky]) {
                 assert!(!rect.intersects(other), "{case:?} {rect:?} {other:?}");
             }
             assert!(

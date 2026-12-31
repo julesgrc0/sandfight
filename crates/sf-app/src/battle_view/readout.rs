@@ -1,5 +1,5 @@
 use super::*;
-use crate::aim_readout::{ReadoutView, angle_text, percent_text, readout_places};
+use crate::aim_readout::{ReadoutView, angle_text, percent_text, readout_places, readout_scale};
 
 const DEGREE_PIXELS: i32 = 3;
 
@@ -27,7 +27,7 @@ impl BattleView {
             .map_or_else(|| unit.rect(), Vehicle::rect);
         let from = to_screen((body.min_x, body.min_y));
         let to = to_screen((body.max_x + 1, body.max_y + 1));
-        let scale = world_text_scale(frame.scale);
+        let scale = readout_scale(frame.scale);
         let angle = readout.sight.map(|sight| angle_text(sight.degrees));
         let power = readout.charge.map(|charge| percent_text(charge.power));
         let height = ui.text_size(scale);

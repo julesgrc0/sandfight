@@ -16,6 +16,7 @@ use sf_game::Unit;
 use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, MarkKind, Mission};
 use sf_lang::tr;
 
+pub const WIND_LABEL: &str = "Vent";
 const HIGHEST_LOWEST_LEVEL: i32 = 3;
 const LABEL_LINES: usize = 2;
 
@@ -153,7 +154,10 @@ pub fn mission_framing(
             ..panel_content(course.mission(), course.level(), touch.is_none(), text)
         },
     );
-    let wind = (course.mission().wind != 0).then(|| wind_box(&base, &panel.frame));
+    let wind = (course.mission().wind != 0).then(|| {
+        let label = ((text.measure)(tr(WIND_LABEL)), text.line);
+        wind_box(&base, &panel.frame, label)
+    });
     let head = wind.map_or(panel.frame, |wind| Rect {
         h: panel
             .frame
@@ -907,7 +911,12 @@ mod tests {
                     };
                     let framing =
                         mission_framing(base, &course, touch, &controls, &text, hinting, None);
-                    let wind = framing.wind.expect("wind").frame;
+                    let shown = framing.wind.expect("wind");
+                    let wind = shown.frame;
+                    assert_eq!(shown.label.w, measure(tr("Vent")));
+                    assert!(shown.label.x >= wind.x && shown.label.y >= wind.y);
+                    assert!(shown.label.x + shown.label.w < shown.gauge.x);
+                    assert!(shown.gauge.x + shown.gauge.w <= wind.x + wind.w);
                     let mut camera = Camera::at(framing.view.level as f32, framing.view.center);
                     let grid = course.game().settings().grid_size();
                     let reach = framing.view.reach(grid, camera.zoom);

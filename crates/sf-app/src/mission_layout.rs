@@ -182,15 +182,17 @@ fn pips_width(steps: usize) -> i32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindBox {
     pub frame: Rect,
+    pub label: Rect,
     pub gauge: Rect,
 }
 
-pub fn wind_box(safe: &SafeScreen, panel: &Rect) -> WindBox {
+pub fn wind_box(safe: &SafeScreen, panel: &Rect, label: (i32, i32)) -> WindBox {
     let scale = safe.scale;
     let gap = MARGIN * scale;
     let pad = WIND_PAD * scale;
     let (width, height) = wind_size(scale);
-    let (w, h) = (width + 2 * pad, height + 2 * pad);
+    let taken = label.0 + pad;
+    let (w, h) = (taken + width + 2 * pad, height + 2 * pad);
     let beside = panel.x + panel.w + gap;
     let lacks_height = safe.area.h / scale < COMPACT_BELOW;
     let (x, y) = if lacks_height && beside + w <= safe.area.x + safe.area.w {
@@ -200,8 +202,14 @@ pub fn wind_box(safe: &SafeScreen, panel: &Rect) -> WindBox {
     };
     WindBox {
         frame: Rect { x, y, w, h },
-        gauge: Rect {
+        label: Rect {
             x: x + pad,
+            y: y + (h - label.1) / 2,
+            w: label.0,
+            h: label.1,
+        },
+        gauge: Rect {
+            x: x + pad + taken,
             y: y + pad,
             w: width,
             h: height,

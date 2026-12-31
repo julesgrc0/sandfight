@@ -4,7 +4,7 @@ use crate::camera::Camera;
 use crate::hint_bulb::{HINT_TITLE, HintBubble, hint_lines, most_hint_lines};
 use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
-use crate::mission_framing::TextMetrics;
+use crate::mission_framing::{TextMetrics, WIND_LABEL};
 use crate::mission_layout::{
     BOB, EndCard, HintChip, MARK_GAP, MARK_ICON, MARK_MARGIN, MissionPanel, WindBox, counter_text,
     edge_arrow, end_card, iconed_room, mark_rect, mark_slot, shared_frames, target_frame,
@@ -147,6 +147,8 @@ impl UiResources {
         scale: i32,
     ) {
         self.draw_card(d, &wind.frame);
+        let at = (wind.label.x, wind.label.y);
+        self.draw_text(d, tr(WIND_LABEL), at, scale, theme().text);
         draw_wind_bar(d, &wind.gauge, strength, scale);
     }
 

@@ -96,10 +96,15 @@ pub(crate) fn place_text(placed: &mut Vec<ViewRect>, text: ViewRect, border: i32
 
 fn freed(
     placed: &[ViewRect],
+    solid: &[ViewRect],
     mut rect: ViewRect,
     past: impl Fn(&ViewRect, &ViewRect) -> i32,
 ) -> ViewRect {
-    while let Some(blocker) = placed.iter().find(|other| crowds(other, &rect)) {
+    while let Some(blocker) = placed
+        .iter()
+        .find(|other| crowds(other, &rect))
+        .or_else(|| solid.iter().find(|other| other.intersects(&rect)))
+    {
         rect.y = past(&rect, blocker);
     }
     rect
@@ -107,6 +112,7 @@ fn freed(
 
 pub(crate) fn place_near(
     placed: &mut Vec<ViewRect>,
+    solid: &[ViewRect],
     text: ViewRect,
     border: i32,
     screen: &ViewRect,
@@ -114,8 +120,12 @@ pub(crate) fn place_near(
     let mut wanted = outlined(text, border);
     wanted.x = wanted.x.min(screen.x + screen.w - wanted.w).max(screen.x);
     wanted.y = wanted.y.min(screen.y + screen.h - wanted.h).max(screen.y);
-    let up = freed(placed, wanted, |rect, blocker| blocker.y - rect.h - 1);
-    let down = freed(placed, wanted, |_, blocker| blocker.y + blocker.h + 1);
+    let up = freed(placed, solid, wanted, |rect, blocker| {
+        blocker.y - rect.h - 1
+    });
+    let down = freed(placed, solid, wanted, |_, blocker| {
+        blocker.y + blocker.h + 1
+    });
     let spot = [up, down]
         .into_iter()
         .filter(|rect| rect.y >= screen.y && rect.y + rect.h <= screen.y + screen.h)
