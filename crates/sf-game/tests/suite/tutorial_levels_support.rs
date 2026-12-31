@@ -114,7 +114,7 @@ fn the_easy_strike_drifts_past() {
 #[test]
 fn napalm_runs_over_the_slope() {
     let mut pupil = Pupil::medium(WeaponKind::Napalm);
-    call_twice(&mut pupil, 360, 396, 105);
+    call_twice(&mut pupil, 360, 390, 105);
     pupil.wins();
 }
 

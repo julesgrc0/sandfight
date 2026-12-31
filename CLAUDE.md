@@ -14,24 +14,24 @@ Jeu d'artillerie 2 à 8 joueurs sur un terrain de sable destructible (Rust + ray
 
 ## Structure
 
-- `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-profile` (points de mesure du profileur), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-bluetooth` (radio BLE de bureau et d'iOS), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-mobile` (points d'entrée Android, bibliothèque, et iOS, exécutable), `sf-app` (application raylib ; `crates/sf-app/js/sf_net.js` est la bibliothèque JS emscripten de la version web).
-- `tools/` : outillage, `tools/xtask` (`cargo xtask ci | test | resident | slot | web | bench-dev | net-stress | perf | profile | sheets | site | package | mobile`), `tools/sf-stress` (scénarios de charge sans fenêtre, lus par `perf check`), `tools/sf-fuzz` (fuzzer par mutation des entrées non fiables).
-- `web/` : site SvelteKit (landing page, jeu plein écran sur `/play`, scripts d'installation `/sh` et `/ps.txt`).
-- `docs/` : ARCHITECTURE (mécanismes et graphes d'état), PERF (rapport et objectifs), ASSETS, research.
-- Les plans, briefs et rapports de travail vont dans `.superpowers/` (non versionné) et ne sont jamais committés.
+| Dossier | Contenu |
+| --- | --- |
+| `crates/` | `sf-core`, `sf-sim`, `sf-game` (simulation et règles), `sf-net`, `sf-session`, `sf-signal`, `sf-bluetooth`, `sf-assets`, `sf-lang`, `sf-profile`, `sf-app`, `sf-mobile` |
+| `tools/` | `xtask` (`cargo xtask`), `sf-stress` (charge), `sf-fuzz` (fuzzer) |
+| `web/` | site SvelteKit, jeu sur `/play` |
+| `docs/` | ARCHITECTURE, PERF, ASSETS, research |
+
+Les plans, briefs et rapports de travail vont dans `.superpowers/` (non versionné) et ne sont jamais committés.
 
 ## Commandes
 
-- Rust : `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo xtask test`, `cargo xtask ci`.
-- Tests : `cargo xtask test` ne relance que les tests qu'une modification peut toucher ; `--quick` saute ceux de plus d'une seconde pendant l'écriture ; `--no-cache` relance tout. Avant un commit : `cargo xtask ci`, qui lance tous les tests concernés, lents compris. Un nouveau test d'intégration est un module de `tests/suite/` de sa crate, jamais un fichier à côté.
-- Résident : après une commande `test` ou `ci`, un processus vérifie chaque enregistrement en arrière-plan et la commande suivante lit son verdict. Modifier, puis lancer la commande à part : elle répond alors tout de suite. `cargo xtask resident status | stop` ; `SANDFIGHT_RESIDENT=non` s'en passe.
-- Espaces de travail : `cargo xtask slot open <branche> [base]` ouvre la branche dans un worktree permanent, qui garde son `target` d'une branche à l'autre (un emplacement neuf reçoit une copie liée du `target` le plus proche), et affiche son chemin ; `slot close <branche>` le libère, `slot refresh` place les emplacements libres sur `origin/main` et les compile, `slot list` les montre.
-- CI GitHub : une pull request ne lance que Linux et le web. Une étiquette `linux`, `windows`, `macos`, `android` ou `ios` y lance un passage de ce système : en poser une quand le changement le touche. Sur main, tous les systèmes passent tant que le dépôt est public.
-- Web : `cargo xtask web --release` (sortie `target/web-dist` : sandfight.js et sandfight.wasm ; échoue si la taille gzip dépasse de plus de 1 % le budget de `docs/perf-budgets.json`), test manuel via `cargo xtask site` puis `bun run preview` dans `web/`.
-- Développement web : `cargo xtask web --watch` sert la page de jeu et reconstruit le wasm à chaque modification de `crates/`.
-- Mesures : `cargo xtask profile record [--web] [--net <réseau>]` enregistre une partie de bots, `profile report | frame | diff | view <fichier>` la lit, `cargo xtask net-stress [--real]` essaie le jeu en ligne sous huit conditions réseau, `cargo xtask bench-dev` mesure les boucles de développement. `cargo xtask perf check` (valgrind requis) compare les instructions de la simulation à `docs/perf-budgets.json` et échoue si l'une dépasse son budget de plus de 2 % ; `--update` réécrit les budgets, à committer avec le changement qui les justifie. Détails dans la compétence `sandfight-perf`.
-- Fuzzing : `cargo run --profile fuzz -p sf-fuzz -- [--target <nom>] [--seconds <n>] [--seed <n>] [--replay <fichier>]` ; les échecs sont écrits dans `target/fuzz/<cible>/`. Détails dans la compétence `sandfight-build`.
-- Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `web/` : `bun install`, `bun run dev`, `bun run check`, `bun run build`, `bun run verify` (contrôle dans l'état de la CI, sans `static/game/` ; inclus dans `cargo xtask ci`). `cargo xtask site --release` construit le wasm, le copie dans `web/static/game/` et construit le site.
+- Avant un commit : `cargo fmt --all` puis `cargo xtask ci`, vert.
+- Pendant l'écriture : `cargo xtask test --quick`, dans une commande à part de la modification (le résident a déjà le verdict).
+- Un nouveau test d'intégration est un module de `tests/suite/` de sa crate, jamais un fichier à côté.
+- Voir le jeu sans fenêtre : `cargo xtask shots` (compétence `sandfight-visuel`) ; ne jamais lancer le jeu natif depuis un agent.
+- CI GitHub : une pull request ne lance que Linux et le web ; poser l'étiquette `linux`, `windows`, `macos`, `android` ou `ios` quand le changement touche ce système.
+- Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `web/`.
+- Détails : compétences `sandfight-build`, `sandfight-web`, `sandfight-perf`.
 
 ## Site web
 
