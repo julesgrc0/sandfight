@@ -168,6 +168,7 @@ impl App {
         };
         let HudOutcome {
             pause_clicked,
+            hint_clicked,
             end_action,
         } = draw_hud_layer(&mut d, &mut hud_ctx);
         part.next(Name::Batches);
@@ -180,6 +181,11 @@ impl App {
         #[cfg(any(debug_assertions, feature = "profile"))]
         report_scene(run, &camera.view_camera, &plan.viewport);
         let mut outcome = camera.outcome;
+        if hint_clicked {
+            self.play_click();
+            run.controls.forget_taps();
+            Self::press_panel_hint(run);
+        }
         if pause_clicked {
             self.play_click();
             run.controls.forget_taps();

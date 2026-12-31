@@ -106,6 +106,7 @@ pub struct Actor {
 pub struct Mission {
     pub subject: Subject,
     pub title: &'static str,
+    pub hint: &'static str,
     pub steps: &'static [Step],
     pub unhurt: bool,
     pub landmark: IRect,

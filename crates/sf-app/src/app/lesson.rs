@@ -1,5 +1,6 @@
 use super::*;
 use crate::brush::BrushSize;
+use crate::hint_bulb::{Hinting, hint_cap, hint_toggled};
 use crate::hints::{Cap, Controls, Device, Hint, HintFade};
 use crate::lesson_layout::{
     LessonScreen, LessonTools, SCENE_CENTER, free_objective, hint_place, hint_zone, lesson_hint,
@@ -8,7 +9,7 @@ use crate::lesson_layout::{
 use crate::mission_framing::{chip_size, wrapped_size};
 use crate::mission_layout::{ChipSize, EndCard, HintChip, hint_chips, mark_rect};
 use crate::tutorial::{Emblem, EndAction, EndContent, lesson_end_content};
-use crate::ui::{BarAction, BarView, MarkView, PanelView};
+use crate::ui::{BarAction, BarView, MarkView, PanelPress, PanelView};
 use crate::widget_style::border;
 use sf_game::WeaponKind;
 use sf_game::tutorial::{LESSON_SIZE, Mark, Workshop};
@@ -39,6 +40,7 @@ pub(super) struct LessonRun {
     ended: u32,
     reported: bool,
     clock: f32,
+    hint_open: bool,
 }
 
 fn equip(brush: &mut Brush, workshop: &Workshop) {
@@ -87,6 +89,7 @@ impl LessonRun {
         self.step = self.workshop.step();
         self.ended = 0;
         self.reported = false;
+        self.hint_open = false;
         self.brush.lift();
         equip(&mut self.brush, &self.workshop);
         self.grid.invalidate();
@@ -106,6 +109,7 @@ struct LessonImage {
     alpha: f32,
     cursor: Option<(ViewRect, bool)>,
     end: Option<(EndCard, EndContent)>,
+    hint_cap: Option<Cap>,
 }
 
 impl App {
@@ -156,6 +160,7 @@ impl App {
             ended: 0,
             reported: false,
             clock: 0.0,
+            hint_open: false,
         }));
     }
 
@@ -215,11 +220,45 @@ impl App {
         };
         let safe = SafeScreen::new(screen, self.insets, scale);
         let tools = shown_tools(&lesson.workshop, lesson.free);
+        if !ending
+            && hint_toggled(
+                &self.settings.bindings,
+                &self.settings.gamepad,
+                &input.pressed,
+                &self.pad_state,
+            )
+        {
+            lesson.hint_open = !lesson.hint_open;
+        }
+        let device = if self.touch.shown() {
+            Device::Touch
+        } else {
+            lesson.device
+        };
+        let cap = hint_cap(&Controls {
+            device,
+            keys: &self.settings.bindings,
+            names: &self.key_names,
+            pad: &self.settings.gamepad,
+        });
+        let hint = shown_task(&lesson.workshop, lesson.free).map_or("", |task| task.hint);
+        let hinting = Hinting {
+            text: if hint.is_empty() { hint } else { tr(hint) },
+            open: lesson.hint_open && !ending,
+        };
         let found = {
             let measure = |line: &str| self.ui.text_width(line, scale);
             let text = self.ui.text_metrics(scale, &measure);
             let described = lesson.workshop.lesson();
-            lesson_screen(&safe, &metrics, described, &tools, lesson.free, &text)
+            lesson_screen(
+                &safe,
+                &metrics,
+                described,
+                &tools,
+                lesson.free,
+                &text,
+                (hinting, cap.as_ref()),
+            )
         };
         let stage = found.bar.stage;
         self.frame_stage(lesson, stage);
@@ -265,7 +304,8 @@ impl App {
             lesson.workshop.world_mut(),
             frame_seconds,
         );
-        let image = self.lesson_image(lesson, (found, tools), &safe, (&input, cell), dt);
+        let mut image = self.lesson_image(lesson, (found, tools), &safe, (&input, cell), dt);
+        image.hint_cap = cap;
         let chosen = self.draw_lesson(lesson, &image, look, scale);
         over.or(chosen)
     }
@@ -391,6 +431,7 @@ impl App {
     fn follow_lesson(&mut self, lesson: &mut LessonRun, ticks: u32) -> Option<ScreenEvent> {
         if open_task(&mut lesson.brush, &lesson.workshop, &mut lesson.step) {
             lesson.flash = STEP_FLASH_SECONDS;
+            lesson.hint_open = false;
             let finished = lesson.workshop.is_finished();
             if finished {
                 self.settings.tutorial.finish_lesson(lesson.element);
@@ -533,6 +574,7 @@ impl App {
             .collect();
         let top = zone.y + inset;
         LessonImage {
+            hint_cap: None,
             marks,
             screen,
             bar,
@@ -553,9 +595,17 @@ impl App {
     ) -> Option<ScreenEvent> {
         let screen = screen_size(&self.rl);
         let ending = image.end.is_some();
-        let LessonScreen { panel, bar } = &image.screen;
+        let LessonScreen { panel, bubble, bar } = &image.screen;
+        let covered = bubble.as_ref().map_or(panel.frame, |bubble| ViewRect {
+            h: bubble.frame.y + bubble.frame.h - panel.frame.y,
+            ..panel.frame
+        });
         let stage = bar.stage;
-        let view = panel_view(lesson, panel.title.is_some());
+        let view = PanelView {
+            hint_open: bubble.is_some(),
+            hint_cap: image.hint_cap.as_ref(),
+            ..panel_view(lesson, panel.title.is_some())
+        };
         let world = world_rect(&lesson.camera, &stage);
         let visible = visible_part((world.x, world.y, world.w, world.h), &stage);
         let lines = self.settings.graphics.show_stats.then(|| {
@@ -603,7 +653,7 @@ impl App {
                     screen: (stage.w, stage.h),
                     origin: (stage.x, stage.y),
                     area: stage,
-                    panel: panel.frame,
+                    panel: covered,
                     pause: None,
                     clock: lesson.clock,
                     animated,
@@ -611,12 +661,15 @@ impl App {
                 },
             );
         }
-        let mut paused = false;
+        let mut asked = None;
         let mut pressed = None;
         if !ending {
-            paused = self
+            asked = self
                 .ui
                 .draw_mission_panel(&mut d, panel, &view, &self.battle, scale);
+            if let Some(bubble) = bubble {
+                self.ui.draw_hint_bubble(&mut d, bubble, scale);
+            }
             pressed = self.ui.draw_lesson_bar(&mut d, bar, &image.bar, scale);
         }
         self.ui
@@ -631,9 +684,16 @@ impl App {
         });
         draw_veil(&mut d, screen, veil);
         drop(d);
-        if paused {
-            self.play_click();
-            return Some(ScreenEvent::Pause);
+        match asked {
+            Some(PanelPress::Pause) => {
+                self.play_click();
+                return Some(ScreenEvent::Pause);
+            }
+            Some(PanelPress::Hint) => {
+                self.play_click();
+                lesson.hint_open = !lesson.hint_open;
+            }
+            None => {}
         }
         if let Some(action) = pressed {
             self.play_click();
@@ -683,6 +743,8 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
             step: 0,
             steps: 0,
             flash,
+            hint_open: false,
+            hint_cap: None,
         };
     }
     let described = lesson.workshop.lesson();
@@ -698,6 +760,8 @@ fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
         step: lesson.workshop.step(),
         steps: described.tasks.len(),
         flash,
+        hint_open: false,
+        hint_cap: None,
     }
 }
 

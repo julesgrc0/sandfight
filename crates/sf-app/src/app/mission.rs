@@ -1,7 +1,9 @@
 use super::*;
 use crate::follow::{followed_projectile, is_loaded_attacker};
-use crate::hints::{Controls, Device, Hint, HintFade, touch_parts};
+use crate::hint_bulb::{HintBubble, Hinting, hint_cap, hint_toggled};
+use crate::hints::{Cap, Controls, Device, Hint, HintFade, touch_parts};
 use crate::hud::HudLayout;
+use crate::input::Key;
 use crate::mission_framing::{
     chip_size, current_step, mission_framing, mission_parts, wrapped_size,
 };
@@ -12,7 +14,7 @@ use crate::tutorial::{
     Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon, limit_text, lit_stars,
     mission_status,
 };
-use crate::ui::PanelView;
+use crate::ui::{PanelPress, PanelView};
 use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, Mark, Outcome, PUPIL, Subject};
 use sf_game::{BotLevel, WeaponKind};
 use sf_lang::tr;
@@ -35,6 +37,7 @@ pub(super) struct MissionRun {
     limit_left: f32,
     ending: f32,
     lit: u8,
+    hint_open: bool,
 }
 
 impl MissionRun {
@@ -55,6 +58,7 @@ impl MissionRun {
             limit_left: LIMIT_SECONDS,
             ending: 0.0,
             lit: 0,
+            hint_open: false,
         }
     }
 }
@@ -67,6 +71,8 @@ pub(super) struct MissionScene {
     hints: Vec<Hint>,
     zone: ViewRect,
     wrap: bool,
+    bubble: Option<HintBubble>,
+    hint_cap: Option<Cap>,
 }
 
 pub(super) struct CameraSigns {
@@ -87,6 +93,9 @@ pub(super) struct MissionFrame {
     steps: usize,
     flash: bool,
     panel: MissionPanel,
+    bubble: Option<HintBubble>,
+    hint_cap: Option<Cap>,
+    pub covered: ViewRect,
     pub marks: Vec<Mark>,
     hints: Vec<Hint>,
     chips: Vec<HintChip>,
@@ -172,7 +181,12 @@ impl App {
         };
         let measure = |line: &str| self.ui.text_width(line, scale);
         let text = self.ui.text_metrics(scale, &measure);
-        let framing = mission_framing(base, course, touch, &controls, &text);
+        let hint = course.mission().hint;
+        let hinting = Hinting {
+            text: if hint.is_empty() { hint } else { tr(hint) },
+            open: mission.hint_open && course.outcome().is_none(),
+        };
+        let framing = mission_framing(base, course, touch, &controls, &text, hinting);
         let hints = course
             .tips()
             .into_iter()
@@ -196,6 +210,8 @@ impl App {
             hints,
             zone: framing.zone,
             wrap: framing.wrap,
+            bubble: framing.bubble,
+            hint_cap: hint_cap(&controls),
         })
     }
 
@@ -215,6 +231,28 @@ impl App {
             || stick.0.hypot(stick.1) > STICK_USED
         {
             mission.device = Device::Gamepad;
+        }
+    }
+
+    pub(super) fn toggle_hint(&self, run: &mut MatchRun, pressed: &[Key]) {
+        let listening = matches!(self.screen, Screen::Mission(..)) && !run.chat.is_open();
+        let toggled = hint_toggled(
+            &self.settings.bindings,
+            &self.settings.gamepad,
+            pressed,
+            &self.pad_state,
+        );
+        if let Some(mission) = run.mission.as_mut()
+            && listening
+            && toggled
+        {
+            mission.hint_open = !mission.hint_open;
+        }
+    }
+
+    pub(super) fn press_panel_hint(run: &mut MatchRun) {
+        if let Some(mission) = run.mission.as_mut() {
+            mission.hint_open = !mission.hint_open;
         }
     }
 
@@ -369,6 +407,15 @@ impl App {
             steps: steps.len(),
             flash: mission.flash > 0.0,
             panel: scene.panel.clone(),
+            bubble: scene.bubble.clone(),
+            hint_cap: scene.hint_cap.clone(),
+            covered: scene
+                .bubble
+                .as_ref()
+                .map_or(scene.panel.frame, |bubble| ViewRect {
+                    h: bubble.frame.y + bubble.frame.h - scene.panel.frame.y,
+                    ..scene.panel.frame
+                }),
             marks: if ending { Vec::new() } else { course.marks() },
             chips: hint_chips(&scene.zone, scale, &sizes),
             hints,
@@ -411,9 +458,9 @@ impl MissionFrame {
         ui: &UiResources,
         battle: &BattleView,
         scale: i32,
-    ) -> bool {
+    ) -> Option<PanelPress> {
         if self.end.is_some() {
-            return false;
+            return None;
         }
         let view = PanelView {
             title: self.title,
@@ -427,10 +474,15 @@ impl MissionFrame {
             step: self.step,
             steps: self.steps,
             flash: self.flash,
+            hint_open: self.bubble.is_some(),
+            hint_cap: self.hint_cap.as_ref(),
         };
-        let paused = ui.draw_mission_panel(d, &self.panel, &view, battle, scale);
+        let pressed = ui.draw_mission_panel(d, &self.panel, &view, battle, scale);
         ui.draw_hints(d, &self.hints, &self.chips, self.alpha, scale);
-        paused
+        if let Some(bubble) = &self.bubble {
+            ui.draw_hint_bubble(d, bubble, scale);
+        }
+        pressed
     }
 
     pub(super) fn draw_end(

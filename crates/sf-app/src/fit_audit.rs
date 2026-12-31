@@ -9,7 +9,8 @@ use crate::fit::fit_text;
 use crate::gamepad::PadBindings;
 use crate::general_settings::{GENERAL_OPTIONS, fitted_language_value, value_room};
 use crate::graphics::{PRESETS, options};
-use crate::hints::{Controls, Device, Hatch};
+use crate::hint_bulb::{HINT_TITLE, Hinting, hint_bubble, hint_cap_width, most_hint_lines};
+use crate::hints::{Cap, Controls, Device, Hatch};
 use crate::hud::{hud_layout, weapon_card_line, weapon_card_text};
 use crate::key_names::KeyNames;
 use crate::language::LanguageChoice;
@@ -18,18 +19,19 @@ use crate::layout::{
     Insets, PAD, PanelView, Rect, SCROLLBAR_HIT, SWATCH_INSET, SWATCH_MARGIN,
     fitted_material_label, layout, material_label_rect, skyline_layout, ui_scale,
 };
-use crate::lesson_layout::{LessonTools, SAMPLE, lesson_screen, tool_text};
+use crate::lesson_layout::{LessonTools, SAMPLE, lesson_content, lesson_screen, tool_text};
 use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::mission_framing::{TextMetrics, chip_size, panel_content};
 use crate::mission_layout::{
-    counter_text, end_card, hatch_chip, iconed_room, mission_panel, title_scale,
+    MissionPanel, PanelContent, counter_text, end_card, hatch_chip, iconed_room, mission_panel,
+    title_scale,
 };
 use crate::online::{
     BAD_KEY_TEXT, CONNECT_HINT_TEXT, DISPUTED_HOST_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION,
     SEARCHING, UNTRUSTED_HOST_TEXT, VISIBLE_NEARBY,
 };
-use crate::safe_layout::{NOTCHES, SafeScreen, layout_cases};
+use crate::safe_layout::{NOTCHES, SafeScreen, layout_cases, within};
 use crate::screens::{DEV_ITEMS, menu_items, online_items, play_items};
 use crate::settings::Settings;
 use crate::settings_screen::{OPTION_LABEL_WIDTH, SETTINGS_TABS, SettingsTab, settings_layout};
@@ -673,7 +675,15 @@ fn every_lesson_text_fits_its_panel_and_its_bar() {
                                 line,
                                 measure: &measure,
                             };
-                            lesson_screen(&safe, &metrics, lesson, &tools, free, &text)
+                            lesson_screen(
+                                &safe,
+                                &metrics,
+                                lesson,
+                                &tools,
+                                free,
+                                &text,
+                                (Hinting::default(), None),
+                            )
                         };
                         let what = format!("{screen:?} {:?} {free}", lesson.element);
                         let texts: Vec<(&str, &str)> = if free {
@@ -706,6 +716,144 @@ fn every_lesson_text_fits_its_panel_and_its_bar() {
                             }
                         }
                     }
+                }
+            }
+        }
+    });
+    audit.assert_clean();
+}
+
+const DRAFT_HINT: &str = "Montez le canon à mi-hauteur puis maintenez Tirer : le vent pousse la roquette vers la droite, visez à gauche.";
+
+#[test]
+fn the_draft_hint_fits_its_bubble_on_every_screen() {
+    assert_eq!(DRAFT_HINT.chars().count(), 110);
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let safe = SafeScreen::new(screen, Insets::default(), scale);
+            let line = audit.font.height() as i32 * scale;
+            let subjects = WeaponKind::ALL
+                .map(Subject::Weapon)
+                .into_iter()
+                .chain(VEHICLES.map(Subject::Vehicle));
+            for (subject, level) in
+                subjects.flat_map(|subject| Level::ALL.map(|level| (subject, level)))
+            {
+                let mission = Mission::of(subject, level);
+                let (plain, panel, bubble) = {
+                    let measure = |text: &str| audit.width(text);
+                    let text = TextMetrics {
+                        scale,
+                        line,
+                        measure: &measure,
+                    };
+                    let cap =
+                        (!coarse).then(|| hint_cap_width(Some(&Cap::Text("H".into())), &text));
+                    let content = panel_content(mission, level, !coarse, &text);
+                    let hint = Some(cap.unwrap_or(0));
+                    let panel = mission_panel(&safe, PanelContent { hint, ..content });
+                    let bubble = hint_bubble(&safe.area, &panel.frame, DRAFT_HINT, &text);
+                    (mission_panel(&safe, content), panel, bubble)
+                };
+                let what = format!("{screen:?} {subject:?} {level:?}");
+                if !within(&panel.frame, &safe.area) || !within(&bubble.frame, &safe.area) {
+                    audit.fail(format!("{what}: leaves the screen {:?}", bubble.frame));
+                }
+                if bubble.frame.intersects(&panel.frame)
+                    || bubble.lines.len() > most_hint_lines(&safe.area)
+                {
+                    audit.fail(format!("{what}: misplaced bubble {:?}", bubble.frame));
+                }
+                if bubble.lines.join(" ") != DRAFT_HINT {
+                    audit.fail(format!("{what}: {:?} ({})", bubble.lines, bubble.text.w));
+                }
+                audit.check_lines(&what, tr(HINT_TITLE), bubble.title.w, 1);
+                let rows = |panel: &MissionPanel| (panel.objective.h / line).clamp(1, 2) as usize;
+                for step in mission.steps {
+                    let text = tr(step.text);
+                    if audit.fits(text, plain.objective.w, rows(&plain)) {
+                        audit.check_lines(&what, text, panel.objective.w, rows(&panel));
+                    }
+                }
+                let limits = [2, MAX_STARS]
+                    .into_iter()
+                    .filter_map(|stars| limit_text(mission.par, stars));
+                for (text, before, after) in limits
+                    .map(|limit| (limit, plain.status, panel.status))
+                    .chain([(tr(mission.title).to_string(), plain.title, panel.title)])
+                {
+                    if let (Some(before), Some(after)) = (before, after)
+                        && audit.fits(&text, before.w, 1)
+                    {
+                        audit.check_lines(&what, &text, after.w, 1);
+                    }
+                }
+            }
+        }
+    });
+    audit.assert_clean();
+}
+
+#[test]
+fn the_bulb_never_shortens_a_lesson_text() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let safe = SafeScreen::new(screen, Insets::default(), scale);
+            let line = audit.font.height() as i32 * scale;
+            for lesson in &LESSONS {
+                let (plain, panel, bubble) = {
+                    let measure = |text: &str| audit.width(text);
+                    let text = TextMetrics {
+                        scale,
+                        line,
+                        measure: &measure,
+                    };
+                    let cap =
+                        (!coarse).then(|| hint_cap_width(Some(&Cap::Text("H".into())), &text));
+                    let content = lesson_content(lesson, false, &text);
+                    let hint = Some(cap.unwrap_or(0));
+                    let panel = mission_panel(&safe, PanelContent { hint, ..content });
+                    let bubble = hint_bubble(&safe.area, &panel.frame, DRAFT_HINT, &text);
+                    (mission_panel(&safe, content), panel, bubble)
+                };
+                let what = format!("{screen:?} {:?}", lesson.element);
+                if !within(&bubble.frame, &safe.area) || bubble.lines.join(" ") != DRAFT_HINT {
+                    audit.fail(format!("{what}: {:?}", bubble.lines));
+                }
+                let rows = |panel: &MissionPanel| (panel.objective.h / line).clamp(1, 2) as usize;
+                for task in lesson.tasks {
+                    let text = tr(task.text);
+                    if audit.fits(text, plain.objective.w, rows(&plain)) {
+                        audit.check_lines(&what, text, panel.objective.w, rows(&panel));
+                    }
+                    if !task.hint.is_empty() {
+                        let hint = tr(task.hint);
+                        let lines = {
+                            let measure = |text: &str| audit.width(text);
+                            let text = TextMetrics {
+                                scale,
+                                line,
+                                measure: &measure,
+                            };
+                            hint_bubble(&safe.area, &panel.frame, hint, &text).lines
+                        };
+                        if lines.join(" ") != hint {
+                            audit.fail(format!("{what}: {lines:?}"));
+                        }
+                    }
+                }
+                if let (Some(before), Some(after)) = (plain.title, panel.title)
+                    && audit.fits(tr(lesson.title), before.w, 1)
+                {
+                    audit.check_lines(&what, tr(lesson.title), after.w, 1);
                 }
             }
         }

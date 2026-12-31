@@ -21,6 +21,7 @@ const fn task(
 ) -> Task {
     Task {
         text,
+        hint: "",
         goal,
         brush,
         palette,
@@ -35,16 +36,23 @@ const fn blasting(task: Task) -> Task {
     }
 }
 
+const fn hinted(hint: &'static str, task: Task) -> Task {
+    Task { hint, ..task }
+}
+
 pub static LESSONS: [Lesson; 10] = [
     Lesson {
         element: Rock,
         title: "Au-dessus de la lave",
         fact: "Solide, elle ne brûle pas",
-        tasks: &[task(
-            "Relier les deux rives",
-            Effect::Span(area(60, 78, 119, 90), Rock),
-            area(48, 60, 131, 90),
-            &[Rock],
+        tasks: &[hinted(
+            "Peindre un pont d'une rive à l'autre, au-dessus de la lave",
+            task(
+                "Relier les deux rives",
+                Effect::Span(area(60, 78, 119, 90), Rock),
+                area(48, 60, 131, 90),
+                &[Rock],
+            ),
         )],
         scene: &[
             block(60, 84, 119, 103, Empty),
