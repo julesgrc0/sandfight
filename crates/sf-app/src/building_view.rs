@@ -15,7 +15,7 @@ use sf_core::{IRect, IVec2, hash32};
 use sf_game::{Building, BuildingKind, Facing};
 
 const BARREL_CELLS: f32 = 6.0;
-const BARREL_PIVOT_CELL: (f32, f32) = (2.0, 2.0);
+const BARREL_PIVOT: (f32, f32) = (2.5, 3.0);
 pub(crate) const PIVOT_ROW: f32 = 3.5;
 const BAR_HEIGHT_CELLS: f32 = 1.0;
 const STOCK_GAP_CELLS: f32 = 0.6;
@@ -75,11 +75,10 @@ fn barrel_pose(
 ) -> BarrelPose {
     let ((x, y), _) = barrel_line(building, angle);
     let mirrored = angle.cos() < 0.0;
-    let pivot_column = BARREL_PIVOT_CELL.0 + 0.5;
     let across = if mirrored {
-        width - pivot_column
+        width - BARREL_PIVOT.0
     } else {
-        pivot_column
+        BARREL_PIVOT.0
     };
     let degrees = if mirrored {
         angle.to_degrees() - 180.0
@@ -93,7 +92,7 @@ fn barrel_pose(
             width * zoom,
             height * zoom,
         ),
-        origin: Vector2::new(across * zoom, (BARREL_PIVOT_CELL.1 + 0.5) * zoom),
+        origin: Vector2::new(across * zoom, BARREL_PIVOT.1 * zoom),
         degrees,
         mirrored,
     }
@@ -323,8 +322,9 @@ mod tests {
     fn the_barrel_sprite_ends_at_the_muzzle() {
         let catalog = sf_assets::Catalog::load();
         let sprite = catalog.sprite(SpriteId::BuildingTurretBarrel);
-        assert_eq!(sprite.width as f32 - BARREL_PIVOT_CELL.0, BARREL_CELLS);
-        assert_eq!(2.0 * BARREL_PIVOT_CELL.1, sprite.height as f32 - 1.0);
+        assert_eq!(BARREL_PIVOT, (2.5, 3.0));
+        assert_eq!(sprite.width as f32 - (BARREL_PIVOT.0 - 0.5), BARREL_CELLS);
+        assert_eq!(2.0 * BARREL_PIVOT.1, sprite.height as f32);
     }
 
     #[test]
@@ -335,7 +335,7 @@ mod tests {
             for step in 0..72 {
                 let angle = step as f32 * std::f32::consts::TAU / 72.0;
                 let (pivot, tip) = barrel_line(&turret, angle);
-                let pose = barrel_pose(&turret, angle, origin, zoom, (8.0, 5.0));
+                let pose = barrel_pose(&turret, angle, origin, zoom, (8.0, 6.0));
                 let held = |(x, y): (f32, f32)| {
                     (
                         origin.0 + (x - turret.pos.x as f32) * zoom,
@@ -356,7 +356,7 @@ mod tests {
     fn the_barrel_keeps_its_light_on_top() {
         let turret = turret(Facing::Right);
         let pose =
-            |degrees: f32| barrel_pose(&turret, degrees.to_radians(), (0.0, 0.0), 1.0, (8.0, 5.0));
+            |degrees: f32| barrel_pose(&turret, degrees.to_radians(), (0.0, 0.0), 1.0, (8.0, 6.0));
         for degrees in [-80.0, 0.0, 45.0, 80.0] {
             assert!(!pose(degrees).mirrored, "{degrees}");
         }
