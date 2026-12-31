@@ -292,20 +292,23 @@ struct Skin {
 
 const IDLE_ALPHA: f32 = 0.45;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Presence {
     Live,
     Idle,
+    Veiled(f32),
 }
 
 impl Presence {
     fn apply(self, tint: Rgba) -> Rgba {
-        match self {
-            Presence::Live => tint,
-            Presence::Idle => Rgba {
-                a: (f32::from(tint.a) * IDLE_ALPHA).round() as u8,
-                ..tint
-            },
+        let share = match self {
+            Presence::Live => return tint,
+            Presence::Idle => IDLE_ALPHA,
+            Presence::Veiled(touched) => lerp(IDLE_ALPHA, 1.0, clamp01(touched)),
+        };
+        Rgba {
+            a: (f32::from(tint.a) * share).round() as u8,
+            ..tint
         }
     }
 }
@@ -940,35 +943,48 @@ pub struct PadView<'a> {
     pub fuse_seconds: u8,
     pub hatch: Option<Hatch>,
     pub scale: i32,
+    pub veiled: PadParts,
 }
 
 impl PadView<'_> {
     fn presence(&self, part: PadPart) -> Presence {
         if self.layout.idle.contains(part) {
             Presence::Idle
+        } else if self.veiled.contains(part) {
+            Presence::Veiled(clamp01(self.touched(part)))
         } else {
             Presence::Live
         }
     }
 
+    fn touched(&self, part: PadPart) -> f32 {
+        match part {
+            PadPart::Dpad => ARM_SIDES
+                .into_iter()
+                .map(|side| self.anim.press(arm_slot(side)))
+                .fold(0.0, f32::max),
+            PadPart::Button(control) => self.anim.press(control_slot(control)),
+        }
+    }
+
     fn press(&self, part: PadPart, slot: usize) -> f32 {
         match self.presence(part) {
-            Presence::Live => self.anim.press(slot),
             Presence::Idle => 0.0,
+            Presence::Live | Presence::Veiled(_) => self.anim.press(slot),
         }
     }
 
     fn ripple(&self, part: PadPart, slot: usize) -> Option<f32> {
         match self.presence(part) {
-            Presence::Live => self.anim.ripple(slot),
             Presence::Idle => None,
+            Presence::Live | Presence::Veiled(_) => self.anim.ripple(slot),
         }
     }
 
     fn tilt(&self) -> (i32, i32) {
         match self.presence(PadPart::Dpad) {
-            Presence::Live => self.anim.tilt(self.scale),
             Presence::Idle => (0, 0),
+            Presence::Live | Presence::Veiled(_) => self.anim.tilt(self.scale),
         }
     }
 }
@@ -1054,6 +1070,51 @@ mod tests {
     }
 
     #[test]
+    fn a_veiled_skin_rests_faded_and_fills_up_under_the_finger() {
+        for filled in [false, true] {
+            let live = skin(PadOpacity::Medium, filled, 0.0, Presence::Live);
+            let idle = skin(PadOpacity::Medium, filled, 0.0, Presence::Idle);
+            let resting = skin(PadOpacity::Medium, filled, 0.0, Presence::Veiled(0.0));
+            assert_eq!((resting.body, resting.edge), (idle.body, idle.edge));
+            assert_eq!((resting.glyph, resting.shadow), (idle.glyph, idle.shadow));
+            assert!(resting.body.a < live.body.a);
+            let held = skin(PadOpacity::Medium, filled, 1.0, Presence::Veiled(1.0));
+            let full = skin(PadOpacity::Medium, filled, 1.0, Presence::Live);
+            assert_eq!((held.body, held.edge), (full.body, full.edge));
+        }
+    }
+
+    #[test]
+    fn a_veiled_part_stays_live_to_the_finger() {
+        let part = PadPart::Button(PadControl::L2);
+        let mut layout = pad_layout((844, 390), 22, 0);
+        layout.shown = PadParts::ALL;
+        let mut veiled = PadParts::default();
+        veiled.insert(part);
+        let mut anim = PadAnim::default();
+        let slot = control_slot(PadControl::L2);
+        let seen = |anim: &PadAnim| {
+            let view = PadView {
+                layout: &layout,
+                anim,
+                blocked: None,
+                opacity: PadOpacity::Medium,
+                fuse_seconds: 3,
+                hatch: None,
+                scale: 2,
+                veiled,
+            };
+            (view.presence(part), view.press(part, slot))
+        };
+        assert_eq!(seen(&anim), (Presence::Veiled(0.0), 0.0));
+        let frame = holding(PadControl::L2);
+        for _ in 0..120 {
+            anim.update(&frame, motion_dt(FRAME, false));
+        }
+        assert_eq!(seen(&anim), (Presence::Veiled(1.0), 1.0));
+    }
+
+    #[test]
     fn a_resting_part_neither_sinks_nor_ripples() {
         let part = PadPart::Button(PadControl::Cross);
         let mut anim = PadAnim::default();
@@ -1076,6 +1137,7 @@ mod tests {
                 fuse_seconds: 3,
                 hatch: None,
                 scale: 2,
+                veiled: PadParts::default(),
             };
             (
                 view.presence(part),

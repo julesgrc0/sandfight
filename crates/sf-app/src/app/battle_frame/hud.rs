@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::mission::MissionFrame;
 use crate::hints::Hatch;
+use crate::pad_clearance::veiled_parts;
 use crate::quick_chat::FeedLine;
 use crate::stats::FrameBars;
 use crate::time_shader::TimeLook;
@@ -348,6 +349,9 @@ fn draw_touch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>, hatch: Option<Hatch
     let game = ctx.game;
     let mission = &ctx.mission;
     if ctx.touch.shown() && !ending {
+        let measure = |line: &str| ctx.ui.text_width(line, world_text_scale(scale));
+        let text = ctx.ui.text_metrics(world_text_scale(scale), &measure);
+        let veiled = veiled_parts(pad, ctx.camera, plan.screen, game.units(), &text);
         draw_pad(
             d,
             ctx.ui,
@@ -359,6 +363,7 @@ fn draw_touch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>, hatch: Option<Hatch
                 fuse_seconds: game.fuse_seconds(),
                 hatch,
                 scale,
+                veiled,
             },
         );
         if let Some(mission) = &mission {

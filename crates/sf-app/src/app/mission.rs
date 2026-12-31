@@ -5,9 +5,10 @@ use crate::hints::{Cap, Controls, Device, Hint, HintFade, touch_parts};
 use crate::hud::HudLayout;
 use crate::input::Key;
 use crate::mission_framing::{
-    chip_size, current_step, mission_framing, mission_parts, wrapped_size,
+    chip_size, current_step, mission_framing, mission_layout, wrapped_size,
 };
 use crate::mission_layout::{ChipSize, EndCard, HintChip, MissionPanel, hint_chips};
+use crate::pad_clearance::HeldShift;
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
 use crate::tutorial::{
@@ -38,6 +39,7 @@ pub(super) struct MissionRun {
     ending: f32,
     lit: u8,
     hint_open: bool,
+    held: Option<HeldShift>,
 }
 
 impl MissionRun {
@@ -59,6 +61,7 @@ impl MissionRun {
             ending: 0.0,
             lit: 0,
             hint_open: false,
+            held: None,
         }
     }
 }
@@ -105,8 +108,7 @@ pub(super) struct MissionFrame {
 }
 
 pub(super) fn mission_pad(pad: &mut PadLayout) {
-    pad.shown = mission_parts(pad.shown);
-    pad.idle = mission_parts(pad.idle);
+    mission_layout(pad);
 }
 
 fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {
@@ -150,7 +152,7 @@ impl App {
         run.mission = Some(MissionRun::new(self.pad_state.connected));
         run.enter_battle(screen);
         run.controls.lock_menu(true);
-        if let Some(scene) = self.mission_scene(&run, screen) {
+        if let Some(scene) = self.mission_scene(&mut run, screen) {
             run.camera = Camera::at(scene.view.level as f32, scene.view.center);
             let bounded = run.settings.sea_margin() > 0;
             let grid = scene.view.reach(run.settings.grid_size(), run.camera.zoom);
@@ -160,8 +162,12 @@ impl App {
         self.run = Some(run);
     }
 
-    pub(super) fn mission_scene(&self, run: &MatchRun, screen: (i32, i32)) -> Option<MissionScene> {
-        let mission = run.mission.as_ref()?;
+    pub(super) fn mission_scene(
+        &self,
+        run: &mut MatchRun,
+        screen: (i32, i32),
+    ) -> Option<MissionScene> {
+        let mission = run.mission.as_mut()?;
         let course = run.source.as_ref()?.course()?;
         let scale = ui_scale(screen, self.coarse);
         let base = SafeScreen::new(screen, self.insets, scale);
@@ -187,7 +193,9 @@ impl App {
             text: if hint.is_empty() { hint } else { tr(hint) },
             open: mission.hint_open && course.outcome().is_none(),
         };
-        let framing = mission_framing(base, course, touch, &controls, &text, hinting);
+        let held = mission.held.as_ref();
+        let framing = mission_framing(base, course, touch, &controls, &text, hinting, held);
+        mission.held = framing.held;
         let hints = course
             .tips()
             .into_iter()
