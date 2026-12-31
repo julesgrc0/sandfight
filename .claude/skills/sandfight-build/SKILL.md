@@ -18,6 +18,8 @@ Toutes les commandes se lancent depuis la racine du workspace. Les règles gén�
 
 Pour mesurer, voir la compétence `sandfight-perf` ; pour la version web, `sandfight-web`.
 
+Session cloud : mettre `if [ -f sandfight/tools/xtask/cloud.sh ]; then bash sandfight/tools/xtask/cloud.sh; fi` à l'installation de l'environnement.
+
 ## Fuzzing
 
 `cargo run --profile fuzz -p sf-fuzz -- [--target <nom>] [--seconds <n>] [--seed <n>] [--replay <fichier>]` mute des entrées valides et vérifie que chaque décodeur de données non fiables rend une erreur au lieu de paniquer, de boucler ou d'allouer sans borne.
