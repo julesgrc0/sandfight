@@ -730,6 +730,7 @@ type Pad = {
 	y: number;
 	least?: number;
 	again?: boolean;
+	whole?: boolean;
 };
 
 const BATTLE_PADS: Pad[] = [
@@ -746,9 +747,9 @@ const MISSION_PADS: Pad[] = [
 	{ name: 'Salto', from: 'right', dx: 116, y: 237 },
 	{ name: 'meche', from: 'right', dx: 55, y: 55 },
 	{ name: 'Precis', from: 'left', dx: 52, y: 55 },
-	{ name: 'ampoule', from: 'middle', dx: 142, y: 19, least: 200, again: true },
-	{ name: 'Tir', from: 'right', dx: 81, y: 272 },
-	{ name: 'pause', from: 'middle', dx: 0, y: 53 }
+	{ name: 'ampoule', from: 'middle', dx: 156, y: 25, least: 200, again: true },
+	{ name: 'Tir', from: 'right', dx: 81, y: 272, whole: true },
+	{ name: 'pause', from: 'middle', dx: 190, y: 25, least: 200 }
 ];
 
 async function toolbarSurface(page: Page) {
@@ -797,7 +798,9 @@ async function answers(page: GamePage, context: string, pads: Pad[]) {
 	const [, , rightInset] = await page.safeArea();
 	for (const pad of pads) {
 		const { x, y } = toolbarPoint(pad, rightInset);
-		const area = { x: x - 20, y: Math.max(0, y - 14), width: 40, height: 28 };
+		const area = pad.whole
+			? { x: x - 35, y: y - 35, width: 70, height: 70 }
+			: { x: x - 20, y: Math.max(0, y - 14), width: 40, height: 28 };
 		const before = await page.picture(`${context}-${pad.name}-avant`);
 		await page.hold(x, y, 6);
 		const during = await page.picture(`${context}-${pad.name}`);
