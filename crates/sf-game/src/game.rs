@@ -1403,10 +1403,24 @@ impl Game {
     }
 
     pub(crate) fn in_motion(&self) -> bool {
+        self.holds_a_sheep_or_a_rope() || self.moving_besides_sheep_and_rope()
+    }
+
+    pub(crate) fn holds_a_sheep_or_a_rope(&self) -> bool {
+        self.rope.is_some()
+            || self
+                .walkers
+                .iter()
+                .any(|walker| walker.kind == WalkerKind::Sheep)
+    }
+
+    pub(crate) fn moving_besides_sheep_and_rope(&self) -> bool {
         !self.projectiles.is_empty()
             || self.drill.is_some()
-            || self.rope.is_some()
-            || !self.walkers.is_empty()
+            || self
+                .walkers
+                .iter()
+                .any(|walker| walker.kind != WalkerKind::Sheep)
             || self
                 .flyovers
                 .iter()

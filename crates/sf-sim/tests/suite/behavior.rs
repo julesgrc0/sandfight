@@ -462,3 +462,25 @@ fn paint_line_around_leaves_the_kept_material_alone() {
     );
     assert_eq!(world.count(Material::Wood), wood);
 }
+
+#[test]
+fn only_a_moving_liquid_is_not_at_rest() {
+    let mut world = World::new(128, 128, 5);
+    assert!(world.liquids_at_rest());
+    world.place(10, 10, Material::Sand);
+    world.place(20, 10, Material::Smoke);
+    assert!(world.active_chunks() > 0);
+    assert!(world.liquids_at_rest());
+    for x in 39..=41 {
+        world.place(x, 41, Material::Rock);
+    }
+    world.place(39, 40, Material::Rock);
+    world.place(41, 40, Material::Rock);
+    world.place(40, 40, Material::Water);
+    assert!(!world.liquids_at_rest());
+    for _ in 0..600 {
+        world.step();
+    }
+    assert!(world.is_settled());
+    assert!(world.liquids_at_rest());
+}

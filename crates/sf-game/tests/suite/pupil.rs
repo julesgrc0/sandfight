@@ -4,6 +4,7 @@ use sf_game::{Buttons, Command, GameEvent, Phase, TickInput, WeaponKind};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const PATIENCE: u32 = 3000;
+const REACTION_TICKS: u32 = 30;
 pub(crate) const RETREAT_TICKS: u32 = 180;
 const SIGNS: [i32; 2] = [1, -1];
 
@@ -221,6 +222,7 @@ impl Pupil {
                 && course.game().phase() == Phase::Action
                 && course.game().active_player() == Some(PUPIL)
         });
+        self.wait(REACTION_TICKS);
     }
 
     pub(crate) fn retreat(&mut self, buttons: Buttons) {

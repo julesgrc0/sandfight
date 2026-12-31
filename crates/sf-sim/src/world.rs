@@ -1,7 +1,7 @@
 use crate::chunk::ChunkGrid;
 use crate::particle::Particle;
 use crate::step::STEP_FLAGS;
-use crate::{Cell, Material, SimEvent};
+use crate::{Cell, Material, MaterialKind, SimEvent};
 use sf_core::{IRect, StateHasher};
 use sf_profile::Name;
 use std::collections::VecDeque;
@@ -123,6 +123,16 @@ impl World {
 
     pub fn is_settled(&self) -> bool {
         self.active_chunks() == 0 && self.pending_explosions.is_empty() && self.particles.is_empty()
+    }
+
+    pub fn liquids_at_rest(&self) -> bool {
+        self.pending_explosions.is_empty()
+            && !self.chunks.pending_areas().iter().any(|area| {
+                (area.min_y..=area.max_y).any(|y| {
+                    (area.min_x..=area.max_x)
+                        .any(|x| self.material(x, y).kind() == MaterialKind::Liquid)
+                })
+            })
     }
 
     pub fn count(&self, mat: Material) -> usize {
