@@ -57,6 +57,8 @@ const TRAJECTORY_TICKS: u32 = 600;
 const HOOK_ANGLES: [i32; 8] = [45, 55, 35, 65, 25, 75, 15, 85];
 const HOOK_LENGTH: i32 = 30;
 const GIRDER_HEADROOM: i32 = 30;
+const DIVE_TICKS: u32 = 60;
+const BORE_RUN_TICKS: u32 = 200;
 const TELEPORT_HEIGHT: i32 = 2 * UNIT_HEIGHT;
 const BUILD_OFFSETS: [i32; 8] = [14, 18, 22, 28, 34, 40, -14, -22];
 const REAR_BUILD_OFFSETS: [i32; 8] = [-14, -18, -22, -28, 14, 18, 22, 28];
@@ -64,9 +66,10 @@ const QUAY_BEFORE_MIDDLE: i32 = 80;
 const QUAY_HEIGHT: i32 = 10;
 const HARBOUR_DEPTH: i32 = 50;
 const CRUISE_TICKS: u32 = 300;
-const VEHICLES: [VehicleKind; 3] = [
+const VEHICLES: [VehicleKind; 4] = [
     VehicleKind::Tank,
     VehicleKind::Helicopter,
+    VehicleKind::Borer,
     VehicleKind::Submarine,
 ];
 
@@ -705,6 +708,18 @@ fn vehicle_script(game: &mut Game, kind: VehicleKind) -> Vec<Cue> {
             cues.push(Cue::Hold(Buttons::RIGHT, VEHICLE_TICKS));
             cues.push(Cue::Hold(Buttons::LEFT, VEHICLE_TICKS));
             cues.push(Cue::Hold(Buttons::RIGHT | Buttons::FIRE, GUN_TICKS));
+            press(&mut cues, Buttons::BACKFLIP);
+        }
+        VehicleKind::Borer => {
+            cues.push(Cue::Hold(Buttons::RIGHT, VEHICLE_TICKS));
+            cues.push(Cue::Wait(Until::Parked));
+            press(&mut cues, Buttons::FIRE);
+            let digging = Buttons::FIRE | Buttons::RIGHT;
+            cues.push(Cue::Hold(digging | Buttons::DOWN, DIVE_TICKS));
+            cues.push(Cue::Hold(digging, BORE_RUN_TICKS));
+            cues.push(Cue::Hold(digging | Buttons::UP, DIVE_TICKS));
+            cues.push(Cue::Hold(Buttons::empty(), 1));
+            cues.push(Cue::Wait(Until::Parked));
             press(&mut cues, Buttons::BACKFLIP);
         }
         VehicleKind::Submarine => {

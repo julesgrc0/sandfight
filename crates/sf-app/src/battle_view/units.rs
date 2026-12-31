@@ -56,6 +56,7 @@ fn is_vehicle_sprite(id: SpriteId) -> bool {
         SpriteId::TankBody
             | SpriteId::TankTurret
             | SpriteId::HelicopterBody
+            | SpriteId::BorerBody
             | SpriteId::SubmarineBody
     )
 }

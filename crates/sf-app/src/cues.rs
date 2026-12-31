@@ -49,6 +49,8 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
                 Sfx::ExplosionLarge
             }),
         GameEvent::Drilled { .. } => Some(Sfx::Dig),
+        GameEvent::BoreBit { .. } => Some(Sfx::Electric),
+        GameEvent::BoringStarted { .. } => Some(Sfx::TankEngine),
         GameEvent::RopeHooked { .. } => Some(Sfx::GrappleHook),
         GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
         GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
@@ -103,11 +105,12 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
 
 fn shot_cue(vehicles: &[Vehicle], id: u8) -> Option<Sfx> {
     let vehicle = vehicles.iter().find(|vehicle| vehicle.id == id)?;
-    Some(match vehicle.kind {
-        VehicleKind::Tank => Sfx::Cannon,
-        VehicleKind::Helicopter => Sfx::MachineGun,
-        VehicleKind::Submarine => Sfx::RocketLaunch,
-    })
+    match vehicle.kind {
+        VehicleKind::Tank => Some(Sfx::Cannon),
+        VehicleKind::Helicopter => Some(Sfx::MachineGun),
+        VehicleKind::Borer => None,
+        VehicleKind::Submarine => Some(Sfx::RocketLaunch),
+    }
 }
 
 fn flight_cue(vehicles: &[Vehicle], id: u8) -> Sfx {
@@ -183,7 +186,10 @@ impl VehicleHum {
                 .spots
                 .iter()
                 .any(|&(id, before)| id == vehicle.id && before.x != at.x);
-            if moved && vehicle.kind == VehicleKind::Tank {
+            if moved
+                && matches!(vehicle.kind, VehicleKind::Tank | VehicleKind::Borer)
+                && !vehicle.boring()
+            {
                 self.rolling_until = tick + ROLLING_TICKS;
             }
             let aloft = matches!(

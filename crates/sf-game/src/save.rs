@@ -823,6 +823,7 @@ mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
     use crate::projectile::{GirderLean, Load, Projectile};
+    use crate::tuning::{BORE_BITES, BORE_CLOCK, VERTICAL_DEGREES};
     use crate::tuning::{
         BULLET_TICKS, CLONE_MAX_TICKS, DRILL_IDLE_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS,
         PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS,
@@ -909,6 +910,26 @@ mod tests {
             },
         ];
         let game = parked_game();
+        assert!(Game::load(&game.save()).is_ok());
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_corrupt(&changed);
+        }
+    }
+
+    #[test]
+    fn load_rejects_broken_borers() {
+        let changes: [fn(&mut Game); 6] = [
+            |game| game.vehicles[1].clock = BORE_CLOCK,
+            |game| game.vehicles[1].rounds = BORE_BITES + 1,
+            |game| game.vehicles[1].aim_held = 2,
+            |game| game.vehicles[1].aim_tenths = 10,
+            |game| game.vehicles[1].aim_tenths = VERTICAL_DEGREES * 15,
+            |game| game.vehicles[1].motion = VehicleMotion::Flying,
+        ];
+        let mut game = parked_game();
+        game.vehicles[1].kind = VehicleKind::Borer;
         assert!(Game::load(&game.save()).is_ok());
         for change in changes {
             let mut changed = game.clone();

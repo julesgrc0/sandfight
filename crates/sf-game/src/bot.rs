@@ -936,6 +936,7 @@ impl Bot {
         match vehicle.kind {
             VehicleKind::Tank => self.man_the_tank(game, unit.id),
             VehicleKind::Helicopter => self.man_the_helicopter(game, unit),
+            VehicleKind::Borer => self.step_out(game, unit.id),
             VehicleKind::Submarine => self.man_the_submarine(game, unit),
         }
     }

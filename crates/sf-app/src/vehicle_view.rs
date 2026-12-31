@@ -47,6 +47,16 @@ pub(crate) const HELICOPTER_BODY_AT: (i32, i32) = (-16, -7);
 pub(crate) const HELICOPTER_TAIL_AT: (i32, i32) = (-15, -4);
 pub(crate) const HELICOPTER_ROTOR_AT: (i32, i32) = (-16, -9);
 const TANK_EXHAUST_AT: (i32, i32) = (-13, -8);
+pub(crate) const BORER_HEAD_MOUNT: (i32, i32) = (6, -6);
+const BORER_RIDER: Rider = Rider {
+    left: -9,
+    top: -12,
+    rows: 5,
+};
+const CAB_GLINT: [(i32, i32); 2] = [(-3, -11), (-2, -10)];
+const HEAD_SPIN_TICKS: u64 = 3;
+const BORE_SHAKE_TICKS: u64 = 2;
+const BORE_SHAKE_CELLS: f32 = 0.5;
 const TANK_RIDER: Rider = Rider {
     left: -4,
     top: -21,
@@ -64,8 +74,11 @@ const SMOKE_RISE_CELLS: f32 = 10.0;
 const DAMAGE_RISE_CELLS: i32 = 7;
 
 pub fn resting_target(world: &World, vehicle: &Vehicle) -> Rest {
+    if vehicle.boring() {
+        return Rest::default();
+    }
     match (vehicle.kind, vehicle.motion) {
-        (VehicleKind::Tank, VehicleMotion::Grounded) => {
+        (VehicleKind::Tank | VehicleKind::Borer, VehicleMotion::Grounded) => {
             ground_rest(world, vehicle.rect(), LEAN_MAX_DEGREES)
         }
         (VehicleKind::Helicopter, VehicleMotion::Grounded) => {
@@ -143,7 +156,7 @@ fn placed_rig(
 ) -> Rig {
     let (width, height) = vehicle.kind.size();
     let drop = match vehicle.kind {
-        VehicleKind::Tank => height as f32,
+        VehicleKind::Tank | VehicleKind::Borer => height as f32,
         VehicleKind::Helicopter | VehicleKind::Submarine => height as f32 / 2.0,
     };
     let mirrored = vehicle.facing == Facing::Left;
@@ -288,6 +301,15 @@ struct Pose {
     rider: Option<u8>,
     blink: usize,
     rotor_ticks: u64,
+    head_frame: usize,
+}
+
+pub fn bore_shake(tick: u64, animated: bool) -> f32 {
+    if animated && (tick / BORE_SHAKE_TICKS) % 2 == 1 {
+        BORE_SHAKE_CELLS
+    } else {
+        0.0
+    }
 }
 
 pub fn idle_engine(vehicle: &Vehicle) -> bool {
@@ -305,7 +327,7 @@ fn spinning(vehicle: &Vehicle) -> bool {
 fn rig_of(kind: VehicleKind, origin: (i32, i32), zoom: f32) -> Rig {
     let (width, height) = kind.size();
     let drop = match kind {
-        VehicleKind::Tank => height as f32,
+        VehicleKind::Tank | VehicleKind::Borer => height as f32,
         VehicleKind::Helicopter | VehicleKind::Submarine => height as f32 / 2.0,
     };
     Rig {
@@ -321,10 +343,10 @@ fn rig_of(kind: VehicleKind, origin: (i32, i32), zoom: f32) -> Rig {
 
 fn roof_rows(vehicle: &Vehicle) -> i32 {
     match (vehicle.kind, vehicle.motion, vehicle.driver) {
-        (VehicleKind::Tank, VehicleMotion::Parachute, _) => 15,
+        (VehicleKind::Tank | VehicleKind::Borer, VehicleMotion::Parachute, _) => 15,
         (VehicleKind::Helicopter, VehicleMotion::Parachute, _) => 14,
-        (VehicleKind::Tank, _, Some(_)) => 7,
-        (VehicleKind::Tank, _, None) => 3,
+        (VehicleKind::Tank | VehicleKind::Borer, _, Some(_)) => 7,
+        (VehicleKind::Tank | VehicleKind::Borer, _, None) => 3,
         (VehicleKind::Helicopter, _, _) => 2,
         (VehicleKind::Submarine, VehicleMotion::Parachute, _) => 13,
         (VehicleKind::Submarine, _, _) => 1,
@@ -353,6 +375,7 @@ impl BattleView {
             rider: None,
             blink: 0,
             rotor_ticks: ROTOR_TICKS,
+            head_frame: 0,
         };
         self.draw_hull(d, kind, rig_of(kind, origin, zoom), &pose, &[]);
     }
@@ -366,6 +389,17 @@ impl BattleView {
         players: &[u8],
     ) {
         match kind {
+            VehicleKind::Borer => {
+                let body = self.first_frame(SpriteId::BorerBody, pose.tracks, pose.team);
+                rig.part(d, body, cells(TANK_BODY_AT), body.height());
+                if self.draw_rider(d, rig, pose, BORER_RIDER, players) {
+                    for cell in CAB_GLINT {
+                        rig.glint(d, cell);
+                    }
+                }
+                let head = self.first_frame(SpriteId::BorerHead, pose.head_frame, pose.team);
+                rig.barrel(d, head, cells(BORER_HEAD_MOUNT), pose.aim_degrees);
+            }
             VehicleKind::Tank => {
                 let barrel = self.first_frame(SpriteId::TankBarrel, 0, 0);
                 rig.barrel(d, barrel, cells(TANK_BARREL_MOUNT), pose.aim_degrees);
@@ -479,13 +513,22 @@ impl BattleView {
             );
             let origin = (level.0, level.1 + (rest.sink * zoom).round() as i32);
             let idling = idle_engine(vehicle);
-            let running = idling && vehicle.kind == VehicleKind::Tank;
+            let boring = vehicle.boring();
+            let running =
+                idling && !boring && matches!(vehicle.kind, VehicleKind::Tank | VehicleKind::Borer);
             if running {
                 rig.pivot.y -= idle::engine_shake(frame.seconds, frame.animations) * zoom;
             }
+            if boring {
+                rig.pivot.x += bore_shake(tick, frame.animations) * zoom;
+            }
             let pose = Pose {
                 team: vehicle_team(vehicle, game.units(), self.teams()),
-                aim_degrees: vehicle.aim_tenths as f32 / 10.0,
+                aim_degrees: frame
+                    .effects
+                    .head_of(vehicle.id)
+                    .filter(|_| vehicle.kind == VehicleKind::Borer)
+                    .unwrap_or(vehicle.aim_tenths as f32 / 10.0),
                 tracks: if thrust {
                     (tick / PROPELLER_TICKS % 4) as usize
                 } else if diver {
@@ -501,6 +544,11 @@ impl BattleView {
                     IDLE_ROTOR_TICKS
                 } else {
                     ROTOR_TICKS
+                },
+                head_frame: if boring && frame.animations {
+                    (tick / HEAD_SPIN_TICKS) as usize
+                } else {
+                    0
                 },
             };
             let width = (rect.width() as f32 * zoom).round() as i32;
@@ -566,7 +614,7 @@ impl BattleView {
             if diver && vehicle.motion == VehicleMotion::Flying {
                 let under = origin.1 + (rect.height() as f32 * zoom).round() as i32 + gap;
                 draw_missile_pips(d, vehicle.rounds, (origin.0 + width / 2, under), zoom);
-            } else if vehicle.motion == VehicleMotion::Flying {
+            } else if vehicle.motion == VehicleMotion::Flying || boring {
                 let rounds = vehicle.rounds.to_string();
                 let under = origin.1 + (rect.height() as f32 * zoom).round() as i32 + gap;
                 let left = origin.0 + (width - ui.text_width(&rounds, scale)) / 2;

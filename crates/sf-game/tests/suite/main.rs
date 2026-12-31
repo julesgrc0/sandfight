@@ -1,6 +1,7 @@
 mod arsenal;
 mod attribution;
 mod battle;
+mod borer;
 mod bot;
 mod bot_duels;
 mod bot_endurance;

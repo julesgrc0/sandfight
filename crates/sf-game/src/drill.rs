@@ -8,7 +8,7 @@ use crate::tuning::{
 };
 use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
-use sf_core::{Fx, FxVec2, IRect};
+use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, SPECK_SIZE, World};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,14 +24,14 @@ fn cells(rect: IRect) -> impl Iterator<Item = (i32, i32)> {
 }
 
 #[derive(Copy, Clone)]
-enum Side {
+pub(crate) enum Side {
     Left,
     Right,
     Up,
     Down,
 }
 
-fn strip(rect: IRect, side: Side) -> IRect {
+pub(crate) fn strip(rect: IRect, side: Side, depth: i32) -> IRect {
     let IRect {
         min_x,
         min_y,
@@ -39,40 +39,44 @@ fn strip(rect: IRect, side: Side) -> IRect {
         max_y,
     } = rect;
     match side {
-        Side::Left => IRect::new(min_x - DRILL_GRIP, min_y, min_x - 1, max_y),
-        Side::Right => IRect::new(max_x + 1, min_y, max_x + DRILL_GRIP, max_y),
-        Side::Up => IRect::new(min_x, min_y - DRILL_GRIP, max_x, min_y - 1),
-        Side::Down => IRect::new(min_x, max_y + 1, max_x, max_y + DRILL_GRIP),
+        Side::Left => IRect::new(min_x - depth, min_y, min_x - 1, max_y),
+        Side::Right => IRect::new(max_x + 1, min_y, max_x + depth, max_y),
+        Side::Up => IRect::new(min_x, min_y - depth, max_x, min_y - 1),
+        Side::Down => IRect::new(min_x, max_y + 1, max_x, max_y + depth),
     }
 }
 
 fn touches(world: &World, rect: IRect, side: Side, matter: fn(Material) -> bool) -> bool {
-    cells(strip(rect, side)).any(|(x, y)| {
+    cells(strip(rect, side, DRILL_GRIP)).any(|(x, y)| {
         world.in_bounds(x, y) && world.is_blocking(x, y) && matter(world.material(x, y))
     })
 }
 
-fn holds(world: &World, rect: IRect) -> bool {
+pub(crate) fn holds(world: &World, rect: IRect) -> bool {
     let grips = |side| touches(world, rect, side, |material| material != Material::Body);
     grips(Side::Down)
 }
 
-fn bites(world: &World, rect: IRect, (dx, dy): (i32, i32)) -> bool {
-    let pushed = [
+pub(crate) fn sides((dx, dy): (i32, i32)) -> impl Iterator<Item = Side> {
+    [
         (dx < 0, Side::Left),
         (dx > 0, Side::Right),
         (dy < 0, Side::Up),
         (dy > 0, Side::Down),
-    ];
-    pushed.into_iter().any(|(pushing, side)| {
-        pushing
-            && touches(world, rect, side, |material| {
-                !matches!(material, Material::Body | Material::Bedrock)
-            })
+    ]
+    .into_iter()
+    .filter_map(|(pushing, side)| pushing.then_some(side))
+}
+
+pub(crate) fn bites(world: &World, rect: IRect, heading: (i32, i32)) -> bool {
+    sides(heading).any(|side| {
+        touches(world, rect, side, |material| {
+            !matches!(material, Material::Body | Material::Bedrock)
+        })
     })
 }
 
-fn steering(buttons: Buttons) -> (i32, i32) {
+pub(crate) fn steering(buttons: Buttons) -> (i32, i32) {
     let axis = |positive, negative| {
         i32::from(buttons.contains(positive)) - i32::from(buttons.contains(negative))
     };
@@ -84,6 +88,41 @@ fn steering(buttons: Buttons) -> (i32, i32) {
 
 fn can_drill_into(world: &World, rect: IRect) -> bool {
     cells(rect).all(|(x, y)| world.in_bounds(x, y) && world.material(x, y) != Material::Bedrock)
+}
+
+pub(crate) fn drill_step(
+    world: &World,
+    rect: IRect,
+    (dx, dy): (i32, i32),
+) -> Option<((i32, i32), IRect)> {
+    [(dx, dy), (dx, 0), (0, dy)]
+        .into_iter()
+        .filter(|&step| step != (0, 0))
+        .map(|step| (step, offset(rect, step.0, step.1)))
+        .find(|&(step, target)| {
+            can_drill_into(world, target)
+                && (step.1 >= 0 || bites(world, rect, step) || holds(world, target))
+        })
+}
+
+pub(crate) fn tunnel(target: IRect, (_, dy): (i32, i32)) -> IRect {
+    let mut hollow = target.expand(1);
+    if dy <= 0 {
+        hollow.max_y = target.max_y;
+    }
+    hollow
+}
+
+pub(crate) fn ahead(rect: IRect, (dx, dy): (i32, i32)) -> IVec2 {
+    let edge = |step: i32, low: i32, high: i32| match step.signum() {
+        -1 => low - 1,
+        1 => high + 1,
+        _ => (low + high + 1) / 2,
+    };
+    IVec2 {
+        x: edge(dx, rect.min_x, rect.max_x),
+        y: edge(dy, rect.min_y, rect.max_y),
+    }
 }
 
 impl Game {
@@ -175,22 +214,10 @@ impl Game {
     fn advance_drill(&mut self, index: usize, drill: Drill) {
         let (dx, dy) = (i32::from(drill.dx), i32::from(drill.dy));
         let rect = self.units[index].rect();
-        let target = [(dx, dy), (dx, 0), (0, dy)]
-            .into_iter()
-            .filter(|&step| step != (0, 0))
-            .map(|step| (step, offset(rect, step.0, step.1)))
-            .find(|&(step, target)| {
-                can_drill_into(&self.world, target)
-                    && (step.1 >= 0 || bites(&self.world, rect, step) || holds(&self.world, target))
-            });
-        let Some((step, target)) = target else {
+        let Some((step, target)) = drill_step(&self.world, rect, (dx, dy)) else {
             return;
         };
-        let mut hollow = target.expand(1);
-        if step.1 <= 0 {
-            hollow.max_y = target.max_y;
-        }
-        if self.dig(hollow) {
+        if self.dig(tunnel(target, step)) {
             self.report_drilled(drill.unit, target, step);
         }
         let unit = &mut self.units[index];
@@ -202,16 +229,12 @@ impl Game {
         }
     }
 
-    fn report_drilled(&mut self, unit: u8, target: IRect, (dx, dy): (i32, i32)) {
-        let edge = |step: i32, low: i32, high: i32| match step.signum() {
-            -1 => low - 1,
-            1 => high + 1,
-            _ => (low + high + 1) / 2,
-        };
+    pub(crate) fn report_drilled(&mut self, unit: u8, target: IRect, (dx, dy): (i32, i32)) {
+        let at = ahead(target, (dx, dy));
         self.events.push(GameEvent::Drilled {
             unit,
-            x: edge(dx, target.min_x, target.max_x),
-            y: edge(dy, target.min_y, target.max_y),
+            x: at.x,
+            y: at.y,
             dx: dx as i8,
             dy: dy as i8,
         });
@@ -241,7 +264,7 @@ impl Game {
         };
     }
 
-    fn dig(&mut self, rect: IRect) -> bool {
+    pub(crate) fn dig(&mut self, rect: IRect) -> bool {
         let mut dug = false;
         for (x, y) in cells(rect) {
             if self.world.in_bounds(x, y)

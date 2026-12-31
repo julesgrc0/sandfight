@@ -49,10 +49,14 @@ fn shown(exhibit: Exhibit, events: &[GameEvent]) -> bool {
     let flight = events
         .iter()
         .any(|event| matches!(event, GameEvent::FlightStarted { .. }));
+    let bored = events
+        .iter()
+        .any(|event| matches!(event, GameEvent::Drilled { .. }));
     match exhibit {
         Exhibit::Weapon(weapon) => fired(events, weapon) && reacted(events, weapon),
         Exhibit::Vehicle(VehicleKind::Tank) => shot,
         Exhibit::Vehicle(VehicleKind::Helicopter) => shot && flight,
+        Exhibit::Vehicle(VehicleKind::Borer) => bored,
         Exhibit::Vehicle(VehicleKind::Submarine) => shot && flight,
         Exhibit::Landing => flew(events, FlyoverKind::Transport),
         Exhibit::Supply => flew(events, FlyoverKind::Supply),
