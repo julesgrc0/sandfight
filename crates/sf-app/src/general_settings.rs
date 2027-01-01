@@ -12,16 +12,18 @@ pub enum GeneralOption {
     ZoomSensitivity,
     Touch(TouchOption),
     PlayerBubbles,
+    GameHelp,
     ShowStats,
 }
 
-pub const GENERAL_OPTIONS: [GeneralOption; 7] = [
+pub const GENERAL_OPTIONS: [GeneralOption; 8] = [
     GeneralOption::Language,
     GeneralOption::Volume,
     GeneralOption::ZoomSensitivity,
     GeneralOption::Touch(TouchOption::Controls),
     GeneralOption::Touch(TouchOption::Opacity),
     GeneralOption::PlayerBubbles,
+    GeneralOption::GameHelp,
     GeneralOption::ShowStats,
 ];
 
@@ -33,6 +35,7 @@ impl GeneralOption {
             GeneralOption::ZoomSensitivity => "Sensibilité du zoom",
             GeneralOption::Touch(option) => option.label(),
             GeneralOption::PlayerBubbles => "Bulles des joueurs",
+            GeneralOption::GameHelp => "Aides en jeu",
             GeneralOption::ShowStats => "Afficher les performances",
         }
     }
@@ -45,6 +48,9 @@ impl GeneralOption {
             GeneralOption::Touch(option) => option.help(),
             GeneralOption::PlayerBubbles => {
                 "Répliques au-dessus des joueurs humains. Les bots parlent toujours."
+            }
+            GeneralOption::GameHelp => {
+                "Commandes à utiliser près d'un véhicule et rappel des boutons en bataille."
             }
             GeneralOption::ShowStats => {
                 "Affiche les images par seconde et le coût de la simulation (F3)"
@@ -106,6 +112,7 @@ impl Settings {
             GeneralOption::ZoomSensitivity => self.zoom_sensitivity.label(),
             GeneralOption::Touch(option) => tr(self.touch.value_label(option)).to_string(),
             GeneralOption::PlayerBubbles => yes_no(self.player_bubbles),
+            GeneralOption::GameHelp => yes_no(self.game_help),
             GeneralOption::ShowStats => yes_no(self.graphics.show_stats),
         }
     }
@@ -133,6 +140,7 @@ impl Settings {
             }
             GeneralOption::Touch(option) => self.touch.step(option, direction),
             GeneralOption::PlayerBubbles => self.player_bubbles = !self.player_bubbles,
+            GeneralOption::GameHelp => self.game_help = !self.game_help,
             GeneralOption::ShowStats => self.graphics.show_stats = !self.graphics.show_stats,
         }
     }
@@ -143,6 +151,7 @@ impl Settings {
         self.zoom_sensitivity = Default::default();
         self.touch = Default::default();
         self.player_bubbles = false;
+        self.game_help = true;
         self.graphics.show_stats = false;
     }
 
@@ -175,6 +184,7 @@ mod tests {
                 "Commandes tactiles",
                 "Opacité",
                 "Bulles des joueurs",
+                "Aides en jeu",
                 "Afficher les performances"
             ]
         );
@@ -199,6 +209,21 @@ mod tests {
         );
         settings.reset_general();
         assert!(!settings.player_bubbles);
+    }
+
+    #[test]
+    fn in_game_help_is_on_unless_turned_off() {
+        let mut settings = Settings::default();
+        let option = GeneralOption::GameHelp;
+        assert_eq!(settings.general_value(option), "Oui");
+        assert!(Settings::parse("{}").expect("old settings").game_help);
+        settings.step_general(option, 1);
+        assert!(!settings.game_help);
+        assert_eq!(settings.general_value(option), "Non");
+        let stored = Settings::parse(&settings.to_json()).expect("settings");
+        assert!(!stored.game_help);
+        settings.reset_general();
+        assert!(settings.game_help);
     }
 
     #[test]

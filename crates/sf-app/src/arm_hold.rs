@@ -29,6 +29,7 @@ pub struct ArmOutcome {
     pub hint: bool,
     pub fine: bool,
     pub ring: Option<f32>,
+    pub dark: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -74,6 +75,11 @@ impl ArmHold {
         };
         outcome.fine = self.fine;
         outcome.ring = self.ring(sample.fine);
+        outcome.dark = match self.press {
+            ArmPress::Holding { .. } => true,
+            ArmPress::Spent => !self.fine,
+            ArmPress::Free | ArmPress::Touching => false,
+        };
         outcome
     }
 

@@ -3,6 +3,7 @@ use crate::camera::Camera;
 use crate::hud::wind_size;
 use crate::layout::{Rect, shared_widths};
 use crate::menu_plan::MenuMetrics;
+use crate::mission_framing::TextMetrics;
 use crate::safe_layout::SafeScreen;
 use crate::touch::{PadControl, PadLayout, PadPart};
 use crate::widget_style::{border, card_shadow};
@@ -512,6 +513,111 @@ pub struct ChipSize {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sentence {
+    pub size: (i32, i32),
+    pub lines: i32,
+    pub caps: Vec<Rect>,
+    pub runs: Vec<(String, Rect)>,
+}
+
+impl Sentence {
+    pub fn chip_size(&self) -> ChipSize {
+        ChipSize {
+            caps: Vec::new(),
+            label: self.size,
+        }
+    }
+}
+
+pub fn sentence_room(zone: &Rect, scale: i32) -> i32 {
+    zone.w - (2 * CHIP_PAD + CAP_GAP) * scale
+}
+
+#[derive(Clone, Copy)]
+enum Piece<'a> {
+    Word(&'a str),
+    Symbol,
+}
+
+enum Segment {
+    Words(String),
+    Symbol,
+}
+
+fn segments(pieces: &[Piece]) -> Vec<Segment> {
+    let mut segments: Vec<Segment> = Vec::new();
+    for piece in pieces {
+        match (piece, segments.last_mut()) {
+            (Piece::Word(word), Some(Segment::Words(run))) => {
+                run.push(' ');
+                run.push_str(word);
+            }
+            (Piece::Word(word), _) => segments.push(Segment::Words((*word).to_string())),
+            (Piece::Symbol, _) => segments.push(Segment::Symbol),
+        }
+    }
+    segments
+}
+
+pub fn sentence(text: &str, caps: &[i32], room: i32, metrics: &TextMetrics) -> Sentence {
+    let gap = CAP_GAP * metrics.scale;
+    let symbol = caps.iter().sum::<i32>() + gap * (caps.len() as i32 - 1).max(0);
+    let (before, after) = text.split_once("{}").unwrap_or((text, ""));
+    let mut pieces: Vec<Piece> = before.split_whitespace().map(Piece::Word).collect();
+    pieces.push(Piece::Symbol);
+    pieces.extend(after.split_whitespace().map(Piece::Word));
+    let wide = |segment: &Segment| match segment {
+        Segment::Words(run) => (metrics.measure)(run),
+        Segment::Symbol => symbol,
+    };
+    let width = |pieces: &[Piece]| {
+        let segments = segments(pieces);
+        segments.iter().map(wide).sum::<i32>() + gap * (segments.len() as i32 - 1).max(0)
+    };
+    let mut lines: Vec<Vec<Piece>> = Vec::new();
+    for piece in pieces {
+        match lines.last_mut() {
+            Some(line) if width(&[line.as_slice(), &[piece]].concat()) <= room => line.push(piece),
+            _ => lines.push(vec![piece]),
+        }
+    }
+    let tall = CAP * metrics.scale;
+    let row = tall.max(metrics.line);
+    let across = lines.iter().map(|line| width(line)).max().unwrap_or(0);
+    let count = lines.len() as i32;
+    let mut said = Sentence {
+        size: (across, count * row + (count - 1).max(0) * gap),
+        lines: count,
+        caps: Vec::new(),
+        runs: Vec::new(),
+    };
+    for (index, line) in lines.iter().enumerate() {
+        let y = index as i32 * (row + gap);
+        let mut x = (across - width(line)) / 2;
+        for segment in segments(line) {
+            let w = wide(&segment);
+            match segment {
+                Segment::Words(run) => said.runs.push((run, Rect { x, y, w, h: row })),
+                Segment::Symbol => {
+                    let mut left = x;
+                    for cap in caps {
+                        said.caps.push(Rect {
+                            x: left,
+                            y: y + (row - tall) / 2,
+                            w: *cap,
+                            h: tall,
+                        });
+                        left += cap + gap;
+                    }
+                }
+            }
+            x += w + gap;
+        }
+    }
+    said
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HintChip {
     pub frame: Rect,
     pub caps: Vec<Rect>,
@@ -718,8 +824,13 @@ pub fn hatch_chip(
     buttons: &[Rect],
 ) -> Vec<HintChip> {
     let low = hint_chips(zone, scale, sizes);
-    let hides = |chip: &HintChip| bodies.iter().any(|body| chip.frame.intersects(body));
-    if !low.iter().any(hides) {
+    let touches = |chips: &[HintChip], rects: &[Rect]| {
+        chips
+            .iter()
+            .any(|chip| rects.iter().any(|rect| chip.frame.intersects(rect)))
+    };
+    let clear = |chips: &[HintChip]| !touches(chips, bodies) && !touches(chips, buttons);
+    if clear(&low) {
         return low;
     }
     let tall = low
@@ -734,16 +845,51 @@ pub fn hatch_chip(
         };
         hint_chips(&band, scale, sizes)
     };
-    let mut ordered = buttons.to_vec();
-    sf_core::sort_by_rank(&mut ordered, |button| [i64::from(button.y), 0, 0, 0]);
-    let top = ordered.iter().fold(raised_top, |top, button| {
-        if raised(top).iter().any(|chip| chip.frame.intersects(button)) {
-            button.y + button.h + CHIP_GAP * scale
-        } else {
-            top
-        }
-    });
-    raised(top)
+    let mut tops: Vec<i32> = buttons
+        .iter()
+        .map(|button| button.y + button.h + CHIP_GAP * scale)
+        .filter(|top| *top > raised_top && *top + tall <= zone.y + zone.h)
+        .collect();
+    tops.push(raised_top);
+    sf_core::sort_by_rank(&mut tops, |top| [i64::from(*top), 0, 0, 0]);
+    let places: Vec<Vec<HintChip>> = tops.into_iter().map(raised).collect();
+    places
+        .iter()
+        .find(|chips| clear(chips))
+        .or_else(|| places.iter().find(|chips| !touches(chips, buttons)))
+        .cloned()
+        .unwrap_or(low)
+}
+
+const SENTENCE_ROOMS: [i32; 4] = [8, 6, 5, 4];
+const SENTENCE_LINES: i32 = 2;
+
+pub fn sentence_chips(
+    wrap: impl Fn(i32) -> Sentence,
+    others: &[ChipSize],
+    (zone, scale): (&Rect, i32),
+    bodies: &[Rect],
+    raised_top: i32,
+    buttons: &[Rect],
+) -> (Sentence, Vec<HintChip>) {
+    let place = |eighths: i32| {
+        let said = wrap(sentence_room(zone, scale) * eighths / 8);
+        let mut sizes = vec![said.chip_size()];
+        sizes.extend_from_slice(others);
+        let chips = hatch_chip(zone, scale, &sizes, bodies, raised_top, buttons);
+        (said, chips)
+    };
+    let fits = |(said, chips): &(Sentence, Vec<HintChip>)| {
+        said.lines <= SENTENCE_LINES
+            && !chips
+                .iter()
+                .any(|chip| buttons.iter().any(|button| chip.frame.intersects(button)))
+    };
+    SENTENCE_ROOMS
+        .into_iter()
+        .map(place)
+        .find(fits)
+        .unwrap_or_else(|| place(SENTENCE_ROOMS[0]))
 }
 
 fn chip(size: &ChipSize, (x, y): (i32, i32), inner: i32, scale: i32) -> HintChip {
@@ -941,6 +1087,31 @@ pub fn end_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sentence_wraps_around_its_symbol() {
+        let measure = |text: &str| text.chars().count() as i32 * 10;
+        let metrics = TextMetrics {
+            scale: 2,
+            line: 20,
+            measure: &measure,
+        };
+        let text = "Appuyer sur {} pour entrer";
+        let wide = sentence(text, &[34], 1000, &metrics);
+        assert_eq!(wide.lines, 1);
+        let [(before, first), (after, second)] = &wide.runs[..] else {
+            panic!("{:?}", wide.runs);
+        };
+        assert_eq!(
+            (before.as_str(), after.as_str()),
+            ("Appuyer sur", "pour entrer")
+        );
+        assert!(first.x + first.w < wide.caps[0].x);
+        assert!(wide.caps[0].x + wide.caps[0].w < second.x);
+        let narrow = sentence(text, &[34], 200, &metrics);
+        assert_eq!(narrow.lines, 2);
+        assert!(narrow.size.0 <= 200 && narrow.size.1 > wide.size.1);
+    }
     use crate::layout::{Insets, mission_scale};
     use crate::safe_layout::{NOTCHES, within};
     use crate::setup_layout::TEST_SCREENS;

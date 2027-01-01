@@ -30,9 +30,10 @@ use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::mission_framing::{TextMetrics, chip_size, panel_content};
 use crate::mission_layout::{
-    MissionPanel, PanelContent, SHORT_STAR, counter_text, end_card, hatch_chip, iconed_room,
-    mission_panel, title_scale,
+    MissionPanel, PanelContent, SHORT_STAR, counter_text, end_card, iconed_room, mission_panel,
+    title_scale,
 };
+use crate::mission_layout::{sentence, sentence_chips};
 use crate::online::{
     BAD_KEY_TEXT, CONNECT_HINT_TEXT, DISPUTED_HOST_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION,
     SEARCHING, UNTRUSTED_HOST_TEXT, VISIBLE_NEARBY,
@@ -53,7 +54,7 @@ use crate::setup_layout::{
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
 use crate::time_view::{BUTTON_LABELS, PROMPT, WAITING, choice_buttons, prompt_rect};
 use crate::touch::{FACE_CONTROLS, PadControl};
-use crate::touch_view::face_plan;
+use crate::touch_view::{face_plan, face_words_fit};
 use crate::tutorial::{
     VEHICLES, end_content, lesson_end_content, lessons, level_total, limit_text, mission_status,
     short_limit_text, short_status,
@@ -1567,27 +1568,54 @@ fn every_blast_prompt_fits() {
                 h: safe.notice(0, false).1 - top,
             };
             let line = audit.font.height() as i32 * scale;
-            for device in [Device::Keyboard, Device::Gamepad, Device::Touch] {
+            let pad: Vec<Rect> = safe
+                .pad()
+                .parts()
+                .into_iter()
+                .map(|(_, rect)| rect)
+                .collect();
+            for (device, hatch) in [Device::Keyboard, Device::Gamepad, Device::Touch]
+                .into_iter()
+                .flat_map(|device| {
+                    [Hatch::Board, Hatch::Leave, Hatch::Detonate].map(|hatch| (device, hatch))
+                })
+            {
                 let hint = Controls {
                     device,
                     keys: &Bindings::default(),
                     names: &KeyNames::default(),
                     pad: &PadBindings::default(),
                 }
-                .hatch(Hatch::Detonate);
-                let size = {
+                .hatch_sentence(hatch);
+                let buttons: &[Rect] = if device == Device::Touch { &pad } else { &[] };
+                let (said, chips) = {
                     let measure = |text: &str| audit.width(text);
                     let metrics = TextMetrics {
                         scale,
                         line,
                         measure: &measure,
                     };
-                    chip_size(&hint, None, &metrics)
+                    let caps = chip_size(&hint, None, &metrics).caps;
+                    sentence_chips(
+                        |room| sentence(hint.label, &caps, room, &metrics),
+                        &[],
+                        (&zone, scale),
+                        &[],
+                        top + 2 * scale,
+                        buttons,
+                    )
                 };
-                let chips = hatch_chip(&zone, scale, &[size], &[], top + 2 * scale, &[]);
                 let frame = chips[0].frame;
-                if frame.x < zone.x || frame.x + frame.w > zone.x + zone.w {
-                    audit.fail(format!("{what} {device:?}: {} ({})", hint.label, frame.w));
+                let inside = frame.x >= zone.x
+                    && frame.x + frame.w <= zone.x + zone.w
+                    && frame.y >= zone.y
+                    && frame.y + frame.h <= screen.1;
+                let covers = buttons.iter().any(|button| frame.intersects(button));
+                if said.lines > 2 || !inside || covers {
+                    audit.fail(format!(
+                        "{what} {device:?} {hatch:?}: {} lines {} {frame:?} {covers}",
+                        hint.label, said.lines
+                    ));
                 }
             }
         }
@@ -1635,22 +1663,30 @@ fn every_face_button_keeps_its_symbol_in_place() {
                     );
                     places.push((plan.symbol_drop, plan.baseline));
                     let what = format!("{screen:?} {} {control:?} {hatch:?}", current().code());
+                    let written =
+                        face_words_fit(radius, scale, line, |text, size| audit.width(text) * size);
+                    let worded = control != PadControl::Cross
+                        || matches!(hatch, None | Some(Hatch::Detonate));
                     let Some(legend) = plan.legend else {
-                        let worded = match control {
-                            PadControl::Cross => hatch == Some(Hatch::Detonate),
-                            PadControl::Square => {
-                                hatch.is_some_and(|hatch| hatch != Hatch::Detonate)
-                            }
-                            _ => false,
-                        };
-                        if worded {
+                        if written && worded {
                             audit.failures.push(format!("{what}: no word"));
                         }
                         continue;
                     };
+                    if !written {
+                        audit.failures.push(format!(
+                            "{what}: {} while the others are silent",
+                            legend.text
+                        ));
+                    }
+                    if legend.size != scale {
+                        audit
+                            .failures
+                            .push(format!("{what}: {} at {}", legend.text, legend.size));
+                    }
                     let across = legend.width as f32 / 2.0;
                     let down = plan.baseline as f32;
-                    if across.hypot(down) > plan.radius {
+                    if across.hypot(down) > plan.radius - 2.0 {
                         audit
                             .failures
                             .push(format!("{what}: {} leaves the disc", legend.text));

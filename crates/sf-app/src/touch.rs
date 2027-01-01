@@ -487,6 +487,7 @@ pub struct TouchFrame {
     pub dpad: DpadState,
     pub field: FieldInput,
     pub arm_ring: Option<f32>,
+    pub arm_dark: bool,
     pub sights_hint: bool,
 }
 
@@ -678,6 +679,7 @@ impl TouchTracker {
             down.push(Action::Precise);
         }
         frame.arm_ring = arm.ring;
+        frame.arm_dark = arm.dark;
         frame.sights_hint = arm.hint;
         let mut pressed: Vec<Action> = down
             .iter()
@@ -2103,6 +2105,18 @@ mod tests {
         assert!(again.iter().all(|frame| !weapons(frame)));
         assert!(!precise(again.last().expect("frames")));
         assert_eq!(run(&mut tracker, &layout, &[]).arm_ring, None);
+    }
+
+    #[test]
+    fn the_weapon_disc_stays_dark_while_the_circle_moves() {
+        let layout = armed();
+        let mut tracker = TouchTracker::default();
+        let on = long_press(&mut tracker, &layout);
+        assert!(on[0].arm_dark && on[29].arm_dark);
+        assert!(!on.last().expect("frames").arm_dark);
+        run(&mut tracker, &layout, &[]);
+        let off = long_press(&mut tracker, &layout);
+        assert!(off[..40].iter().all(|frame| frame.arm_dark));
     }
 
     #[test]

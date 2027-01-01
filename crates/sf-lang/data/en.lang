@@ -2018,7 +2018,7 @@ Vise l'ennemi, pas moi !
 Aim at them, not me!
 
 Visée
-Aim
+Aim guide
 
 Visée à revoir...
 My aim needs work...
@@ -3304,3 +3304,17 @@ Enter
 Sortir
 Exit
 
+Appuyer sur {} pour entrer dans le véhicule
+Press {} to get into the vehicle
+
+Appuyer sur {} pour sortir du véhicule
+Press {} to get out of the vehicle
+
+Appuyer sur {} pour faire exploser
+Press {} to detonate
+
+Aides en jeu
+In-game help
+
+Commandes à utiliser près d'un véhicule et rappel des boutons en bataille.
+Controls to use near a vehicle and button reminder in battle.

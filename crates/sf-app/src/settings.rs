@@ -33,6 +33,7 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient_tutorial")]
     pub tutorial: TutorialProgress,
     pub player_bubbles: bool,
+    pub game_help: bool,
     pub language: LanguageChoice,
 }
 
@@ -129,6 +130,7 @@ impl Default for Settings {
             skins: SkinSettings::default(),
             tutorial: TutorialProgress::default(),
             player_bubbles: false,
+            game_help: true,
             language: LanguageChoice::default(),
         }
     }
