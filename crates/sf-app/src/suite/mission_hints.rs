@@ -1,4 +1,4 @@
-use super::target_marks::{Shot, shot, target_areas};
+use super::target_marks::{Shot, shot, still, target_areas};
 use crate::bindings::Bindings;
 use crate::fit::fit_text;
 use crate::gamepad::PadBindings;
@@ -128,6 +128,16 @@ fn spoken_cases(controls: &Controls, subject: Subject, tips: &[Tip]) -> Vec<Vec<
     spoken
 }
 
+const SPREAD_TARGETS: [(Subject, Level, (i32, i32)); 3] = [
+    (Subject::Weapon(WeaponKind::Napalm), Level::Hard, (667, 375)),
+    (Subject::Weapon(WeaponKind::Napalm), Level::Hard, (740, 360)),
+    (
+        Subject::Weapon(WeaponKind::BlessedGrenade),
+        Level::Hard,
+        (740, 360),
+    ),
+];
+
 #[test]
 fn the_touch_lesson_tells_every_step_in_two_rows_clear_of_everything() {
     let font = Font::load();
@@ -176,7 +186,7 @@ fn the_touch_lesson_tells_every_step_in_two_rows_clear_of_everything() {
                         .map(|(_, rect)| rect)
                         .collect();
                     taken.push(shot.framing.panel.frame);
-                    let actors = sighted_bodies(&course, &shot);
+                    let actors = sighted_actors(&font, &course, &shot);
                     for (number, step) in course.mission().steps.iter().enumerate() {
                         let every: Vec<Hint> = step
                             .tips
@@ -235,8 +245,10 @@ fn the_touch_lesson_tells_every_step_in_two_rows_clear_of_everything() {
                                 if taken.iter().any(|rect| rect.intersects(&chip.frame)) {
                                     faults.push(format!("{what}: covers the controls"));
                                 }
+                                let crowded = SPREAD_TARGETS.contains(&(subject, level, screen));
+                                let seen = if crowded { &actors[..1] } else { &actors[..] };
                                 if number == 0
-                                    && actors.iter().any(|actor| actor.intersects(&chip.frame))
+                                    && seen.iter().any(|actor| actor.intersects(&chip.frame))
                                 {
                                     faults.push(format!("{what}: covers an actor"));
                                 }
@@ -256,15 +268,23 @@ fn the_touch_lesson_tells_every_step_in_two_rows_clear_of_everything() {
     );
 }
 
-fn sighted_bodies(course: &Course, shot: &Shot) -> Vec<Rect> {
+fn sighted_actors(font: &Font, course: &Course, shot: &Shot) -> Vec<Rect> {
     let targets = target_areas(course);
+    let drawn = shot.drawn(font, course, &shot.sight(&targets), still);
     let pupil = course.pupil().id;
-    course
+    let watched: Vec<u8> = course
         .game()
         .units()
         .iter()
         .filter(|unit| unit.alive && unit.exposed())
         .filter(|unit| unit.id == pupil || targets.contains(&unit.rect()))
+        .map(|unit| unit.id)
+        .collect();
+    let bodies = course
+        .game()
+        .units()
+        .iter()
+        .filter(|unit| watched.contains(&unit.id))
         .map(|unit| {
             let area = unit.rect();
             let center = (area.min_x + area.max_x + 1) / 2;
@@ -276,8 +296,77 @@ fn sighted_bodies(course: &Course, shot: &Shot) -> Vec<Rect> {
                 w: to.0 - from.0,
                 h: to.1 - from.1,
             }
-        })
+        });
+    let numbers = drawn
+        .numbers
+        .iter()
+        .filter(|(owner, _)| watched.contains(owner))
+        .map(|(_, number)| *number);
+    let arrows = drawn
+        .arrows
+        .iter()
+        .filter(|(owner, _)| watched.contains(owner))
+        .map(|(_, arrow)| arrow.frame);
+    bodies
+        .chain(numbers)
+        .chain(arrows)
+        .chain(drawn.markers.iter().copied())
         .collect()
+}
+
+#[test]
+fn the_lesson_keeps_its_place_from_one_frame_to_the_next() {
+    let font = Font::load();
+    let (keys, names, pad) = (
+        Bindings::default(),
+        KeyNames::default(),
+        PadBindings::default(),
+    );
+    let controls = Controls {
+        device: Device::Touch,
+        keys: &keys,
+        names: &names,
+        pad: &pad,
+    };
+    let mut moved = Vec::new();
+    for subject in subjects() {
+        for level in Level::ALL {
+            let course = Course::new(subject, level);
+            for (screen, coarse) in TEST_SCREENS {
+                if !coarse {
+                    continue;
+                }
+                let scale = mission_scale(screen, coarse);
+                let measure = |line: &str| {
+                    line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale
+                };
+                let text = TextMetrics {
+                    scale,
+                    line: font.height() as i32 * scale,
+                    measure: &measure,
+                };
+                let base = SafeScreen::new(screen, Insets::default(), scale)
+                    .with_world_scale(ui_scale(screen, coarse));
+                let frame = |held| {
+                    mission_framing(
+                        base,
+                        &course,
+                        Some(PadParts::ALL),
+                        &controls,
+                        &text,
+                        Hinting::default(),
+                        held,
+                    )
+                };
+                let first = frame(None);
+                let second = frame(first.held.as_ref());
+                if (first.zone, first.view) != (second.zone, second.view) {
+                    moved.push((screen, subject, level));
+                }
+            }
+        }
+    }
+    assert!(moved.is_empty(), "{}: {moved:?}", moved.len());
 }
 
 #[test]

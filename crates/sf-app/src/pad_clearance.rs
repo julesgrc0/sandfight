@@ -147,9 +147,16 @@ pub struct HeldShift {
     staged: i32,
     level: i32,
     obstacles: Vec<Rect>,
+    chips: Vec<Rect>,
     shift: (i32, i32),
     hidden: bool,
     spill: i32,
+}
+
+impl HeldShift {
+    pub(crate) fn chips(&self) -> &[Rect] {
+        &self.chips
+    }
 }
 
 pub(crate) struct Staging<'a> {
@@ -301,8 +308,9 @@ impl Staging<'_> {
     fn under_chips(&self, seen: &Seen, (dx, dy): (i32, i32)) -> usize {
         std::iter::once(&seen.pupil)
             .chain(&seen.targets)
-            .map(|[body, ..]| body.shifted(dx, dy))
-            .filter(|body| self.chips.iter().any(|chip| chip.intersects(body)))
+            .flatten()
+            .map(|piece| piece.shifted(dx, dy))
+            .filter(|piece| self.chips.iter().any(|chip| chip.intersects(piece)))
             .count()
     }
 
@@ -339,7 +347,7 @@ impl Staging<'_> {
                 down.extend([rect.y - piece.y - piece.h, rect.y + rect.h - piece.y]);
             }
         }
-        for [body, ..] in std::iter::once(&seen.pupil).chain(&seen.targets) {
+        for body in std::iter::once(&seen.pupil).chain(&seen.targets).flatten() {
             for chip in &self.chips {
                 across.extend([chip.x - body.x - body.w, chip.x + chip.w - body.x]);
                 down.extend([chip.y - body.y - body.h, chip.y + chip.h - body.y]);
@@ -424,6 +432,7 @@ impl Staging<'_> {
                 && held.screen == self.screen
                 && held.staged == staged
                 && held.obstacles == self.obstacles
+                && held.chips == self.chips
         });
         let kept = held.and_then(|held| {
             let view = views.iter().find(|view| view.level == held.level)?;
@@ -447,6 +456,7 @@ impl Staging<'_> {
             staged,
             level: view.level,
             obstacles: self.obstacles.clone(),
+            chips: self.chips.clone(),
             shift,
             hidden,
             spill,

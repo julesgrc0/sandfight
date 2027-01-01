@@ -503,19 +503,8 @@ pub fn mission_framing(
             .map(|chip| chip.frame)
             .collect()
     };
-    let staged_under = |zone: LessonZone, hung: bool| {
+    let staged_under = |zone: LessonZone, (under, floor): (i32, i32)| {
         let chips = placed(&zone);
-        let under = chips
-            .iter()
-            .map(|chip| chip.y + chip.h)
-            .max()
-            .filter(|_| hung)
-            .map_or(bottom, |low| low + card_shadow(text.scale));
-        let floor = if hung {
-            safe.area.y + safe.area.h
-        } else {
-            zone.rows.y + zone.rows.h
-        };
         let band = chips
             .iter()
             .filter(|_| !one_row)
@@ -570,19 +559,51 @@ pub fn mission_framing(
         }
     };
     let zone = lesson_zone(&told, &safe, pad.as_ref(), text);
-    let mut chosen = staged_under(zone, false);
-    if chosen.veiled > 0 {
-        let top = placed(&zone).iter().map(|chip| chip.y).min();
-        let hung = Rect {
-            y: bottom + CHIP_GAP * text.scale,
-            h: top.map_or(0, |top| zone.rows.y + zone.rows.h - top),
-            ..zone.rows
-        };
-        let raised = staged_under(hung.into(), true);
-        if raised.veiled < chosen.veiled {
-            chosen = raised;
+    let floor = zone.rows.y + zone.rows.h;
+    let others = || {
+        let buttons: Vec<Rect> = pad
+            .iter()
+            .flat_map(PadLayout::parts)
+            .map(|(_, rect)| rect)
+            .collect();
+        other_zones(zone.rows, bottom, &safe, pad.as_ref(), &placed, text)
+            .into_iter()
+            .filter_map(|(other, hung)| {
+                let chips = placed(&other);
+                let covers = chips
+                    .iter()
+                    .any(|chip| buttons.iter().any(|button| chip.intersects(button)));
+                let lowest = chips.iter().map(|chip| chip.y + chip.h).max();
+                let room = match lowest.filter(|_| hung) {
+                    Some(low) => (low + card_shadow(text.scale), safe.area.y + safe.area.h),
+                    None => (bottom, floor),
+                };
+                (!covers).then_some((other, room))
+            })
+            .collect::<Vec<_>>()
+    };
+    let lowest = (zone, (bottom, floor));
+    let kept = held
+        .filter(|held| !held.chips().is_empty())
+        .and_then(|held| {
+            std::iter::once(lowest)
+                .chain(others())
+                .find(|(zone, _)| placed(zone) == held.chips())
+        });
+    let chosen = if let Some((zone, room)) = kept {
+        staged_under(zone, room)
+    } else {
+        let mut chosen = staged_under(lowest.0, lowest.1);
+        if chosen.veiled > 0 {
+            for (other, room) in others() {
+                let raised = staged_under(other, room);
+                if raised.veiled < chosen.veiled {
+                    chosen = raised;
+                }
+            }
         }
-    }
+        chosen
+    };
     let Framed {
         zone,
         clear,
@@ -603,6 +624,34 @@ pub fn mission_framing(
         view,
         held,
     }
+}
+
+fn other_zones(
+    rows: Rect,
+    bottom: i32,
+    safe: &SafeScreen,
+    pad: Option<&PadLayout>,
+    placed: &impl Fn(&LessonZone) -> Vec<Rect>,
+    text: &TextMetrics,
+) -> [(LessonZone, bool); 3] {
+    let below = |zone: Rect| {
+        let tall = placed(&zone.into())
+            .iter()
+            .map(|chip| zone.y + zone.h - chip.y)
+            .max()
+            .unwrap_or(0);
+        Rect {
+            y: bottom + CHIP_GAP * text.scale,
+            h: tall,
+            ..zone
+        }
+    };
+    let above = hint_zone(safe, pad, i32::MAX);
+    [
+        (above.into(), false),
+        (below(rows).into(), true),
+        (below(above).into(), true),
+    ]
 }
 
 struct Framed {
