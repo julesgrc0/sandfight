@@ -128,9 +128,11 @@ stateDiagram-v2
 
 ## Commandes tactiles
 La manette à l'écran garde ses boutons ; ceux sans effet sont grisés (`touch_view.rs`).
+Les mots des boutons ronds sont à l'échelle de l'interface ; si un seul des mots possibles ne tient pas dans la langue et sur l'écran, aucun bouton n'en porte et les symboles sont centrés et agrandis (`face_words_fit`).
+Aides en jeu (réglage général, activé par défaut) : phrase avec la commande près d'un véhicule ou d'une charge, toujours dans le tutoriel, jamais au doigt quand le bouton porte le mot ; en bataille, si les boutons sont sans mot, rappel au premier tour jusqu'à la première action ou 6 s.
 - Un appui plus court qu'une image ou qu'un tick est retenu puis rejoué (`controls.rs`).
 - En mission : ni `+` ni `-` (pincement), la vue dégage l'élève, un bouton sur un soldat devient translucide ; le pavé est opaque.
-- Visée fine : interrupteur 4 fois plus lent (au doigt, Triangle tenu 0,5 s, cercle de progression ; Maj ou L2/R2 sinon) ; message 2 s une fois par partie, angle et graduation tant qu'elle est allumée. Appui court sur Triangle au relâchement ; s'il ne sert qu'à viser (mot "Visée"), il rappelle "Rester appuyé : visée fine".
+- Visée fine : interrupteur 4 fois plus lent (au doigt, Triangle tenu 0,5 s, cercle de progression ; Maj ou L2/R2 sinon) ; message 2 s au plus une fois par partie, effacé dès qu'elle s'éteint et posé hors de la manette, angle et graduation tant qu'elle est allumée. Appui court sur Triangle au relâchement ; s'il ne sert qu'à viser (mot "Viser"), il rappelle "Rester appuyé : visée fine".
 - Les essais de la page lisent le pavé publié (`window.sandfightPads`, `pad_report.rs`) plutôt que ses pixels.
 
 ## États d'une unité
