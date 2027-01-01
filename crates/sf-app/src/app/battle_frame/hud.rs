@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::mission::MissionFrame;
-use crate::hints::Hatch;
+use crate::hints::{Hatch, hatch_bubble_shown, reminder_hints};
+use crate::mission_layout::{sentence, sentence_chips};
 use crate::pad_clearance::veiled_parts;
 use crate::quick_chat::FeedLine;
 use crate::stats::FrameBars;
@@ -278,60 +279,97 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
     let game = ctx.game;
     let view_camera = ctx.camera;
     let local_turn = ctx.local_turn;
-    let hatch = hatch_action(game)
-        .filter(|_| local_turn && !ending && !run.controls.menu_open() && !run.chat.is_open());
-    if let Some(hatch) = hatch {
-        let device = if ctx.touch.shown() {
-            Device::Touch
-        } else if ctx.gamepad_connected {
-            Device::Gamepad
-        } else {
-            Device::Keyboard
-        };
-        let controls = Controls {
-            device,
-            keys: &ctx.settings.bindings,
-            names: ctx.key_names,
-            pad: &ctx.settings.gamepad,
-        };
-        let hints: Vec<_> = [Some(controls.hatch(hatch)), controls.missile(game)]
-            .into_iter()
-            .flatten()
-            .collect();
-        let top = hud.top_bar.y + hud.top_bar.h;
-        let zone = ViewRect {
-            x: safe.area.x,
-            y: top,
-            w: safe.area.w,
-            h: safe.notice(0, false).1 - top,
-        };
-        let measure = |line: &str| ctx.ui.text_width(line, scale);
-        let metrics = ctx.ui.text_metrics(scale, &measure);
-        let sizes: Vec<_> = hints
-            .iter()
-            .map(|hint| chip_size(hint, None, &metrics))
-            .collect();
-        let numbers = match ctx.mission {
-            Some(_) => plan.safe.scale,
-            None => world_text_scale(plan.scale),
-        };
-        let label_height = 2 * ctx.ui.text_size(numbers);
-        let bodies = ctx
-            .battle
-            .hatch_bodies(game, view_camera, &viewport, label_height);
-        let buttons: Vec<ViewRect> = ctx
-            .touch
-            .shown()
-            .then(|| pad.parts())
-            .into_iter()
-            .flatten()
-            .filter(|(part, _)| matches!(part, PadPart::Button(_)))
-            .map(|(_, rect)| rect)
-            .collect();
-        let raised_top = top + 2 * scale;
-        let chips = hatch_chip(&zone, scale, &sizes, &bodies, raised_top, &buttons);
-        ctx.ui.draw_hints(d, &hints, &chips, 1.0, scale);
+    let tutorial = ctx.mission.is_some();
+    let help = ctx.settings.game_help;
+    let idle = !local_turn || ending || run.controls.menu_open() || run.chat.is_open();
+    let hatch = hatch_action(game).filter(|_| !idle);
+    let device = if ctx.touch.shown() {
+        Device::Touch
+    } else if ctx.gamepad_connected {
+        Device::Gamepad
+    } else {
+        Device::Keyboard
+    };
+    let controls = Controls {
+        device,
+        keys: &ctx.settings.bindings,
+        names: ctx.key_names,
+        pad: &ctx.settings.gamepad,
+    };
+    let sentence_hint = hatch
+        .filter(|_| hatch_bubble_shown(plan.pad_worded, tutorial, help))
+        .map(|hatch| controls.hatch_sentence(hatch));
+    let missile = hatch
+        .filter(|_| tutorial || help)
+        .and_then(|_| controls.missile(game));
+    let reminder = if !idle && run.button_reminder.shown() {
+        reminder_hints(pad)
+    } else {
+        Vec::new()
+    };
+    let hints: Vec<_> = sentence_hint
+        .iter()
+        .cloned()
+        .chain(missile)
+        .chain(reminder)
+        .collect();
+    if hints.is_empty() {
+        return hatch;
     }
+    let top = hud.top_bar.y + hud.top_bar.h;
+    let zone = ViewRect {
+        x: safe.area.x,
+        y: top,
+        w: safe.area.w,
+        h: safe.notice(0, false).1 - top,
+    };
+    let measure = |line: &str| ctx.ui.text_width(line, scale);
+    let metrics = ctx.ui.text_metrics(scale, &measure);
+    let sizes: Vec<_> = hints
+        .iter()
+        .map(|hint| chip_size(hint, None, &metrics))
+        .collect();
+    let numbers = match ctx.mission {
+        Some(_) => plan.safe.scale,
+        None => world_text_scale(plan.scale),
+    };
+    let label_height = 2 * ctx.ui.text_size(numbers);
+    let bodies = ctx
+        .battle
+        .hatch_bodies(game, view_camera, &viewport, label_height);
+    let buttons: Vec<ViewRect> = ctx
+        .touch
+        .shown()
+        .then(|| pad.parts())
+        .into_iter()
+        .flatten()
+        .map(|(_, rect)| rect)
+        .collect();
+    let raised_top = top + 2 * scale;
+    let (said, chips) = match sentence_hint {
+        Some(hint) => {
+            let (said, chips) = sentence_chips(
+                |room| sentence(hint.label, &sizes[0].caps, room, &metrics),
+                &sizes[1..],
+                (&zone, scale),
+                &bodies,
+                raised_top,
+                &buttons,
+            );
+            (Some(said), chips)
+        }
+        None => {
+            let chips = hatch_chip(&zone, scale, &sizes, &bodies, raised_top, &buttons);
+            (None, chips)
+        }
+    };
+    let mut plain = 0;
+    if let (Some(said), Some(hint), Some(chip)) = (&said, hints.first(), chips.first()) {
+        ctx.ui.draw_sentence(d, hint, said, chip, scale);
+        plain = 1;
+    }
+    ctx.ui
+        .draw_hints(d, &hints[plain..], &chips[plain..], 1.0, scale);
     hatch
 }
 

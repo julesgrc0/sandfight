@@ -384,7 +384,8 @@ fn every_menu_table_is_in_the_catalogue() {
             Hatch::Quit,
             Hatch::Detonate,
         ]
-        .map(|hatch| hatch.label().to_string()),
+        .into_iter()
+        .flat_map(|hatch| [hatch.label(), hatch.sentence()].map(str::to_string)),
     );
     assert_translated(texts.iter().map(String::as_str).filter(|text| worded(text)));
 }

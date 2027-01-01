@@ -6,8 +6,8 @@ use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
 use crate::mission_framing::{TextMetrics, WIND_LABEL};
 use crate::mission_layout::{
-    BOB, EndCard, HintChip, MARK_ICON, MissionPanel, SHORT_STAR, WindBox, counter_text, edge_arrow,
-    end_card, iconed_room, mark_rect, mark_spot, title_scale,
+    BOB, EndCard, HintChip, MARK_ICON, MissionPanel, SHORT_STAR, Sentence, WindBox, counter_text,
+    edge_arrow, end_card, iconed_room, mark_rect, mark_spot, title_scale,
 };
 use crate::page_scroll::PageFrame;
 use crate::target_arrow::TargetArrow;
@@ -328,6 +328,27 @@ impl UiResources {
             }
         }
         self.alpha.set(1.0);
+    }
+
+    pub fn draw_sentence(
+        &self,
+        d: &mut impl RaylibDraw,
+        hint: &Hint,
+        said: &Sentence,
+        chip: &HintChip,
+        scale: i32,
+    ) {
+        let size = self.text_size(scale);
+        let x = chip.frame.x + (chip.frame.w - said.size.0) / 2;
+        let y = chip.label.y + (chip.label.h - said.size.1) / 2;
+        self.draw_card(d, &chip.frame);
+        for (cap, rect) in hint.caps.iter().zip(&said.caps) {
+            self.draw_cap(d, cap, &rect.shifted(x, y), scale);
+        }
+        for (text, rect) in &said.runs {
+            let at = (x + rect.x, y + rect.y + (rect.h - size) / 2);
+            self.draw_text(d, text, at, scale, theme().text);
+        }
     }
 
     fn draw_cap(&self, d: &mut impl RaylibDraw, cap: &Cap, rect: &ViewRect, scale: i32) {

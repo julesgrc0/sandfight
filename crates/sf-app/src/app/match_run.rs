@@ -1,5 +1,6 @@
 use super::*;
 use crate::ambience::Ambience;
+use crate::button_reminder::ButtonReminder;
 use crate::cloud::Wake;
 use crate::fine_aim::FineAim;
 use crate::foliage::Foliage;
@@ -35,6 +36,7 @@ pub(super) struct MatchRun {
     pub(super) vehicle_hum: VehicleHum,
     pub(super) gun_rattle: GunRattle,
     pub(super) fine_aim: FineAim,
+    pub(super) button_reminder: ButtonReminder,
     pub(super) particles: Particles,
     pub(super) ripples: Ripples,
     pub(super) season_banner: Option<(Season, f32)>,
@@ -328,6 +330,7 @@ impl App {
             vehicle_hum: VehicleHum::default(),
             gun_rattle: GunRattle::default(),
             fine_aim: FineAim::default(),
+            button_reminder: ButtonReminder::default(),
             particles: Particles::default(),
             ripples: Ripples::new(),
             season_banner: None,

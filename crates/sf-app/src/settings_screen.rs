@@ -799,7 +799,7 @@ mod tests {
         let general = settings_layout(SettingsTab::General, (1280, 720), 2, false, false);
         let keyboard = settings_layout(SettingsTab::Keyboard, (1280, 720), 2, false, false);
         assert_eq!(general.content(), keyboard.content());
-        assert!(general.list.h + 3 * general.row_pitch <= keyboard.list.h);
+        assert!(general.list.h + 2 * general.row_pitch <= keyboard.list.h);
     }
 
     #[test]
@@ -829,7 +829,7 @@ mod tests {
     fn every_tab_has_a_label_and_rows() {
         let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
         assert_eq!(labels, ["Général", "Graphismes", "Clavier", "Manette"]);
-        assert_eq!(SettingsTab::General.row_count(false), 7);
+        assert_eq!(SettingsTab::General.row_count(false), 8);
         assert_eq!(SettingsTab::Graphics.row_count(false), 9);
         assert_eq!(SettingsTab::Graphics.row_count(true), 8);
         assert_eq!(SettingsTab::Keyboard.row_count(false), ALL_ACTIONS.len());

@@ -2,7 +2,7 @@ use crate::bindings::{Action, Bindings, Slot};
 use crate::gamepad::{Button, PadBindings};
 use crate::input::Key;
 use crate::key_names::KeyNames;
-use crate::touch::{DpadState, PadControl, PadPart, PadParts};
+use crate::touch::{DpadState, PadControl, PadLayout, PadPart, PadParts};
 use sf_assets::Icon;
 use sf_game::tutorial::Tip;
 use sf_game::{Game, Phase, VehicleKind, VehicleMotion, WeaponKind};
@@ -49,6 +49,36 @@ impl Hatch {
             Hatch::Detonate => "Faire exploser",
         }
     }
+
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Hatch::Board => "Appuyer sur {} pour entrer dans le véhicule",
+            Hatch::Leave | Hatch::Waiting | Hatch::Quit | Hatch::Land => {
+                "Appuyer sur {} pour sortir du véhicule"
+            }
+            Hatch::Detonate => "Appuyer sur {} pour faire exploser",
+        }
+    }
+}
+
+pub fn hatch_bubble_shown(worded: bool, tutorial: bool, help: bool) -> bool {
+    !worded && (tutorial || help)
+}
+
+pub fn reminder_hints(pad: &PadLayout) -> Vec<Hint> {
+    let sights = if pad.sights_only { "Viser" } else { "Arme" };
+    [
+        (PadControl::Circle, "Saut"),
+        (PadControl::Square, "Salto"),
+        (PadControl::Triangle, sights),
+    ]
+    .into_iter()
+    .filter(|(control, _)| pad.shown.contains(PadPart::Button(*control)))
+    .map(|(control, label)| Hint {
+        caps: vec![Cap::Button(control)],
+        label: tr(label),
+    })
+    .collect()
 }
 
 fn flight_hatch(kind: VehicleKind) -> Hatch {
@@ -289,6 +319,13 @@ impl Controls<'_> {
         })
     }
 
+    pub fn hatch_sentence(&self, action: Hatch) -> Hint {
+        Hint {
+            label: tr(action.sentence()),
+            ..self.hatch(action)
+        }
+    }
+
     pub fn hatch(&self, action: Hatch) -> Hint {
         let control = match action {
             Hatch::Detonate => Action::Fire,
@@ -398,6 +435,54 @@ pub fn touch_parts(tips: &[Tip]) -> PadParts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hatch_bubble_speaks_in_a_sentence() {
+        assert_eq!(
+            Hatch::Board.sentence(),
+            "Appuyer sur {} pour entrer dans le véhicule"
+        );
+        for hatch in [Hatch::Leave, Hatch::Quit, Hatch::Land, Hatch::Waiting] {
+            assert_eq!(hatch.sentence(), "Appuyer sur {} pour sortir du véhicule");
+        }
+        assert_eq!(
+            Hatch::Detonate.sentence(),
+            "Appuyer sur {} pour faire exploser"
+        );
+    }
+
+    #[test]
+    fn the_reminder_names_the_shown_face_buttons() {
+        let mut pad = crate::touch::pad_layout((844, 390), 60, 0);
+        for control in [PadControl::Circle, PadControl::Square, PadControl::Triangle] {
+            pad.shown.insert(PadPart::Button(control));
+        }
+        let told = |pad: &PadLayout| -> Vec<&str> {
+            reminder_hints(pad).iter().map(|hint| hint.label).collect()
+        };
+        assert_eq!(told(&pad), ["Saut", "Salto", "Arme"]);
+        pad.sights_only = true;
+        pad.shown = pad.shown.without(PadPart::Button(PadControl::Square));
+        assert_eq!(told(&pad), ["Saut", "Viser"]);
+    }
+
+    #[test]
+    fn the_bubble_never_repeats_the_word_on_the_button() {
+        for (worded, tutorial, help, shown) in [
+            (false, true, false, true),
+            (false, true, true, true),
+            (false, false, true, true),
+            (false, false, false, false),
+            (true, true, true, false),
+            (true, false, true, false),
+        ] {
+            assert_eq!(
+                hatch_bubble_shown(worded, tutorial, help),
+                shown,
+                "{worded} {tutorial} {help}"
+            );
+        }
+    }
     use crate::test_game::{game_in_action, park_beside_active, press};
     use sf_game::Buttons;
 

@@ -1,6 +1,7 @@
 use super::*;
 use crate::hint_bulb::keep_press_off_the_field;
 use crate::layout::Rect;
+use crate::touch_view::face_words_fit;
 use sf_game::tutorial::Course;
 
 pub(super) struct FrameInputs {
@@ -229,6 +230,12 @@ impl App {
         } else {
             Vec::new()
         };
+        let pad_worded = self.touch.shown() && {
+            let line = self.ui.text_size(1);
+            face_words_fit(pad.face.radius, scale, line, |text, size| {
+                self.ui.text_width(text, size)
+            })
+        };
         FrameLayout {
             plan: FramePlan {
                 screen,
@@ -239,6 +246,7 @@ impl App {
                 bar,
                 pad,
                 pad_covers,
+                pad_worded,
                 blocked,
                 chat_layout,
                 playground_layout,
@@ -291,6 +299,19 @@ impl App {
         if self.touch.frame().sights_hint {
             run.fine_aim.hint(run.clock);
         }
+        let reminded = run.mission.is_none()
+            && self.settings.game_help
+            && self.touch.shown()
+            && !plan.pad_worded
+            && !ending
+            && run.source.as_ref().is_some_and(|source| {
+                source.game().is_some_and(|game| {
+                    game.phase() == Phase::Action && local_human_turn(&run.seats, source, game)
+                })
+            });
+        let frame = self.touch.frame();
+        let acted = !frame.actions_down.is_empty() || !frame.actions_pressed.is_empty();
+        run.button_reminder.step(reminded, acted, run.clock);
         #[cfg(target_os = "emscripten")]
         crate::web::publish_pads(|| {
             let panel = plan.scene.as_ref().map(|scene| &scene.panel);

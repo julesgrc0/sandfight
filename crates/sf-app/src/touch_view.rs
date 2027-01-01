@@ -874,7 +874,6 @@ fn words_top(
     (lifted - reach >= WORD_MARGIN as f32 - inner).then_some(shared)
 }
 
-#[cfg(test)]
 pub(crate) fn face_words_fit(
     radius: f32,
     scale: i32,

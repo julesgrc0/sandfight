@@ -19,6 +19,7 @@ pub mod brief_tap;
 pub mod brush;
 mod building_fx;
 pub mod building_view;
+pub mod button_reminder;
 pub mod calendar;
 pub mod camera;
 pub mod camera_mode;

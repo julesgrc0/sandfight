@@ -26,9 +26,10 @@ use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::mission_framing::{TextMetrics, chip_size, panel_content};
 use crate::mission_layout::{
-    MissionPanel, PanelContent, SHORT_STAR, counter_text, end_card, hatch_chip, iconed_room,
-    mission_panel, title_scale,
+    MissionPanel, PanelContent, SHORT_STAR, counter_text, end_card, iconed_room, mission_panel,
+    title_scale,
 };
+use crate::mission_layout::{sentence, sentence_chips};
 use crate::online::{
     BAD_KEY_TEXT, CONNECT_HINT_TEXT, DISPUTED_HOST_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION,
     SEARCHING, UNTRUSTED_HOST_TEXT, VISIBLE_NEARBY,
@@ -1397,27 +1398,54 @@ fn every_blast_prompt_fits() {
                 h: safe.notice(0, false).1 - top,
             };
             let line = audit.font.height() as i32 * scale;
-            for device in [Device::Keyboard, Device::Gamepad, Device::Touch] {
+            let pad: Vec<Rect> = safe
+                .pad()
+                .parts()
+                .into_iter()
+                .map(|(_, rect)| rect)
+                .collect();
+            for (device, hatch) in [Device::Keyboard, Device::Gamepad, Device::Touch]
+                .into_iter()
+                .flat_map(|device| {
+                    [Hatch::Board, Hatch::Leave, Hatch::Detonate].map(|hatch| (device, hatch))
+                })
+            {
                 let hint = Controls {
                     device,
                     keys: &Bindings::default(),
                     names: &KeyNames::default(),
                     pad: &PadBindings::default(),
                 }
-                .hatch(Hatch::Detonate);
-                let size = {
+                .hatch_sentence(hatch);
+                let buttons: &[Rect] = if device == Device::Touch { &pad } else { &[] };
+                let (said, chips) = {
                     let measure = |text: &str| audit.width(text);
                     let metrics = TextMetrics {
                         scale,
                         line,
                         measure: &measure,
                     };
-                    chip_size(&hint, None, &metrics)
+                    let caps = chip_size(&hint, None, &metrics).caps;
+                    sentence_chips(
+                        |room| sentence(hint.label, &caps, room, &metrics),
+                        &[],
+                        (&zone, scale),
+                        &[],
+                        top + 2 * scale,
+                        buttons,
+                    )
                 };
-                let chips = hatch_chip(&zone, scale, &[size], &[], top + 2 * scale, &[]);
                 let frame = chips[0].frame;
-                if frame.x < zone.x || frame.x + frame.w > zone.x + zone.w {
-                    audit.fail(format!("{what} {device:?}: {} ({})", hint.label, frame.w));
+                let inside = frame.x >= zone.x
+                    && frame.x + frame.w <= zone.x + zone.w
+                    && frame.y >= zone.y
+                    && frame.y + frame.h <= screen.1;
+                let covers = buttons.iter().any(|button| frame.intersects(button));
+                if said.lines > 2 || !inside || covers {
+                    audit.fail(format!(
+                        "{what} {device:?} {hatch:?}: {} lines {} {frame:?} {covers}",
+                        hint.label, said.lines
+                    ));
                 }
             }
         }
