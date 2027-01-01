@@ -56,14 +56,13 @@ const SHOWN_PIXELS = 20;
 const FIELD_PIXELS = 40;
 const SPILL = 0.5;
 const OWN_EFFECTS: Record<string, string> = {
-	meche: 'le chiffre de la mèche change',
-	'visee-fine': 'le bouton reste allumé'
+	meche: 'le chiffre de la mèche change'
 };
 const FIELD_EFFECTS: Record<string, string> = {
 	saut: 'le soldat saute',
 	salto: 'le soldat fait un salto',
 	tir: 'le tir part',
-	arme: 'le menu des armes s ouvre',
+	arme: 'le menu des armes s ouvre ou l appui long est rappelé',
 	chat: 'le menu des messages s ouvre',
 	pause: 'la partie se met en pause',
 	'pause-panneau': 'la partie se met en pause',

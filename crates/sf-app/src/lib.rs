@@ -4,6 +4,7 @@ pub mod aim_readout;
 pub mod ambience;
 pub mod anim;
 pub mod app;
+pub mod arm_hold;
 pub mod atlas;
 pub mod audio;
 pub mod backdrop;

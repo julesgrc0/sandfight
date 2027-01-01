@@ -176,8 +176,8 @@ const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
 const DPAD_UP = { x: 94, y: 188 };
 const JUMP = { x: 787, y: 296 };
 const JUMP_AREA = { x: 763, y: 272, width: 48, height: 48 };
-const PRECISE = { x: 65, y: 112 };
-const PRECISE_AREA = { x: 27, y: 95, width: 78, height: 36 };
+const ARM = { x: 743, y: 252 };
+const ARM_AREA = { x: 709, y: 218, width: 68, height: 68 };
 const BARS_PATH_TO_JOIN = [
 	[496, 260],
 	[496, 292],
@@ -731,13 +731,14 @@ type Pad = {
 	least?: number;
 	again?: boolean;
 	whole?: boolean;
+	frames?: number;
 };
 
 const BATTLE_PADS: Pad[] = [
 	{ name: 'Saut', from: 'right', dx: 48, y: 237 },
 	{ name: 'Salto', from: 'right', dx: 116, y: 237 },
 	{ name: 'meche', from: 'right', dx: 55, y: 76 },
-	{ name: 'Precis', from: 'left', dx: 52, y: 77 },
+	{ name: 'arme', from: 'right', dx: 81, y: 201, whole: true, frames: 40 },
 	{ name: 'Tir', from: 'right', dx: 81, y: 272 },
 	{ name: 'pause', from: 'middle', dx: 0, y: 39 }
 ];
@@ -746,7 +747,7 @@ const MISSION_PADS: Pad[] = [
 	{ name: 'Saut', from: 'right', dx: 48, y: 237 },
 	{ name: 'Salto', from: 'right', dx: 116, y: 237 },
 	{ name: 'meche', from: 'right', dx: 55, y: 55 },
-	{ name: 'Precis', from: 'left', dx: 52, y: 55 },
+	{ name: 'arme', from: 'right', dx: 81, y: 201, whole: true, frames: 40 },
 	{ name: 'ampoule', from: 'middle', dx: 156, y: 25, least: 200, again: true },
 	{ name: 'Tir', from: 'right', dx: 81, y: 272, whole: true },
 	{ name: 'pause', from: 'middle', dx: 190, y: 25, least: 200 }
@@ -802,7 +803,7 @@ async function answers(page: GamePage, context: string, pads: Pad[]) {
 			? { x: x - 35, y: y - 35, width: 70, height: 70 }
 			: { x: x - 20, y: Math.max(0, y - 14), width: 40, height: 28 };
 		const before = await page.picture(`${context}-${pad.name}-avant`);
-		await page.hold(x, y, 6);
+		await page.hold(x, y, pad.frames ?? 6);
 		const during = await page.picture(`${context}-${pad.name}`);
 		if (shots) await Bun.write(`${shots}/${context}-${pad.name}.png`, during.png);
 		await page.release();
@@ -1264,25 +1265,30 @@ async function padUpright() {
 	await loaded(page);
 	await startMatch(page, session, 'debout croix');
 	const dpad = uprightArea(DPAD_AREA);
-	const preciseArea = uprightArea(PRECISE_AREA);
+	const armArea = uprightArea(ARM_AREA);
 	const yellows = async () => [
 		await colored(page, dpad, 'yellow'),
-		await colored(page, preciseArea, 'yellow')
+		await colored(page, armArea, 'yellow')
 	];
 
 	await capture(page, 'portrait-partie');
 	const rest = await yellows();
-	const precise = await live(page, 'visee-fine');
-	expect('debout: Precis affiche', precise);
-	await hold(page, session, [uprightPoint(DPAD_UP), uprightPoint(PRECISE)]);
+	const aimable = await live(page, 'arme');
+	expect('debout: Triangle actif', aimable);
+	await hold(page, session, [uprightPoint(DPAD_UP), uprightPoint(ARM)]);
 	const both = await yellows();
 	expect('debout deux doigts: tenus', both[0] > 200 && both[1] > 200, both);
 	await lift(page, session, 'touchCancel');
 	const after = await yellows();
-	expect('debout deux doigts: relaches', after[0] - rest[0] < LIT && after[1] - rest[1] < LIT, [
-		rest,
-		after
-	]);
+	expect(
+		'debout deux doigts: croix relachee, visee fine gardee',
+		after[0] - rest[0] < LIT && after[1] - rest[1] > LIT,
+		[rest, after]
+	);
+	await hold(page, session, [uprightPoint(ARM)]);
+	await lift(page, session, 'touchEnd');
+	const off = await yellows();
+	expect('debout appui long: visee fine eteinte', off[1] - rest[1] < LIT, [rest, off]);
 
 	const flush = await offered(page, 'croix');
 	await notch(page, UPRIGHT_NOTCH);
@@ -1437,7 +1443,7 @@ async function matchStarted(page: Page): Promise<boolean> {
 	const until = Date.now() + 60000;
 	while (Date.now() < until) {
 		await settled(page, 1000);
-		if ((await live(page, 'croix')) && (await live(page, 'visee-fine'))) return true;
+		if ((await live(page, 'croix')) && (await live(page, 'arme'))) return true;
 	}
 	return false;
 }
@@ -1519,7 +1525,7 @@ async function phoneLifts() {
 	await startMatch(page, session, 'croix');
 	const rest = [
 		await colored(page, DPAD_AREA, 'yellow'),
-		await colored(page, PRECISE_AREA, 'yellow')
+		await colored(page, ARM_AREA, 'yellow')
 	];
 	await hold(page, session, [DPAD_UP]);
 	const held = await colored(page, DPAD_AREA, 'yellow');
@@ -1528,12 +1534,12 @@ async function phoneLifts() {
 	const cancelled = await colored(page, DPAD_AREA, 'yellow');
 	expect('croix: relachee apres touchcancel', cancelled - rest[0] < LIT, [rest[0], cancelled]);
 
-	const precise = await live(page, 'visee-fine');
-	expect('deux doigts: Precis affiche', precise);
-	await hold(page, session, [DPAD_UP, PRECISE]);
+	const aimable = await live(page, 'arme');
+	expect('deux doigts: Triangle actif', aimable);
+	await hold(page, session, [DPAD_UP, ARM]);
 	const both = [
 		await colored(page, DPAD_AREA, 'yellow'),
-		await colored(page, PRECISE_AREA, 'yellow')
+		await colored(page, ARM_AREA, 'yellow')
 	];
 	expect('deux doigts: tenus', both[0] > 200 && both[1] > 200, both);
 	await page.evaluate(() => ((window as Probe).__lifted = []));
@@ -1542,12 +1548,17 @@ async function phoneLifts() {
 	expect('deux doigts: leves ensemble', lifted?.join() === 'touchcancel 2', lifted);
 	const after = [
 		await colored(page, DPAD_AREA, 'yellow'),
-		await colored(page, PRECISE_AREA, 'yellow')
+		await colored(page, ARM_AREA, 'yellow')
 	];
-	expect('deux doigts: relaches', after[0] - rest[0] < LIT && after[1] - rest[1] < LIT, [
-		rest,
-		after
-	]);
+	expect(
+		'deux doigts: croix relachee, visee fine gardee',
+		after[0] - rest[0] < LIT && after[1] - rest[1] > LIT,
+		[rest, after]
+	);
+	await hold(page, session, [ARM]);
+	await lift(page, session, 'touchEnd');
+	const off = await colored(page, ARM_AREA, 'yellow');
+	expect('appui long: visee fine eteinte', off - rest[1] < LIT, [rest[1], off]);
 	const flush = await offered(page, 'croix');
 	await notch(page, NOTCH);
 	await movedIn(page, 'encoche', flush);
@@ -1977,8 +1988,9 @@ async function aimedAfter(precise: boolean): Promise<Buffer> {
 	const page = await openButtons(browser, origin, 'mission', NOTCHED_SCREEN);
 	const all = await targets(page);
 	const at = (wanted: string) => all.find(({ name }) => name === wanted)!.point;
-	if (precise) await page.touch(at('visee-fine').x, at('visee-fine').y);
-	else await page.step(33);
+	if (precise) await page.fingers('touchStart', [at('arme')]);
+	await page.step(33);
+	if (precise) await page.lift();
 	await page.fingers('touchStart', [at('croix-haut')]);
 	await page.step(AIM_FRAMES);
 	await page.lift();

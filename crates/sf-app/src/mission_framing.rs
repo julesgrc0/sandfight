@@ -13,8 +13,8 @@ use crate::stage_camera::{StageView, chosen_room, core_of, stage_view, stage_vie
 use crate::touch::{PadControl, PadLayout, PadPart, PadParts};
 use crate::tutorial::{limit_text, mission_status, short_limit_text, short_status};
 use sf_core::IRect;
-use sf_game::Unit;
-use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, MarkKind, Mission, Par};
+use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, MarkKind, Mission, Par, Subject};
+use sf_game::{Aiming, Unit, VehicleKind};
 use sf_lang::tr;
 
 pub const WIND_LABEL: &str = "Vent";
@@ -39,12 +39,38 @@ pub struct MissionFraming {
     pub held: Option<HeldShift>,
 }
 
-pub fn mission_parts(allowed: PadParts, swaps: bool) -> PadParts {
+pub fn mission_aims(mission: &Mission) -> bool {
+    let weapon_aims = matches!(
+        mission.weapon().spec().aiming,
+        Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
+    );
+    match mission.subject {
+        Subject::Vehicle(kind) => kind == VehicleKind::Tank,
+        Subject::Weapon(_) => weapon_aims || mission.swaps_weapons(),
+    }
+}
+
+pub fn mission_offers_weapons(mission: &Mission) -> bool {
+    mission.swaps_weapons() || mission_aims(mission)
+}
+
+pub fn keep_weapon_button_for_sights(pad: &mut PadLayout, swaps: bool) {
+    if swaps {
+        return;
+    }
+    pad.sights_only = true;
     let weapons = PadPart::Button(PadControl::Triangle);
-    let allowed = if swaps {
+    if !pad.fine && pad.shown.contains(weapons) {
+        pad.idle.insert(weapons);
+    }
+}
+
+pub fn mission_parts(allowed: PadParts, weapons: bool) -> PadParts {
+    let button = PadPart::Button(PadControl::Triangle);
+    let allowed = if weapons {
         allowed
     } else {
-        allowed.without(weapons)
+        allowed.without(button)
     };
     allowed
         .without(PadPart::Button(PadControl::Chat))
@@ -53,21 +79,19 @@ pub fn mission_parts(allowed: PadParts, swaps: bool) -> PadParts {
         .without(PadPart::Button(PadControl::Options))
 }
 
-pub fn mission_layout(pad: &mut PadLayout, swaps: bool) {
-    pad.shown = mission_parts(pad.shown, swaps);
-    pad.idle = mission_parts(pad.idle, swaps);
-    for (freed, raised) in [
-        (PadControl::L1, PadControl::L2),
-        (PadControl::R1, PadControl::Fuse),
-    ] {
-        let spot = pad.buttons.iter().find(|(control, _)| *control == freed);
-        let Some(spot) = spot.map(|(_, rect)| *rect) else {
-            continue;
-        };
-        for (control, rect) in &mut pad.buttons {
-            if *control == raised {
-                *rect = spot;
-            }
+pub fn mission_layout(pad: &mut PadLayout, weapons: bool) {
+    pad.shown = mission_parts(pad.shown, weapons);
+    pad.idle = mission_parts(pad.idle, weapons);
+    let spot = pad
+        .buttons
+        .iter()
+        .find(|(control, _)| *control == PadControl::R1);
+    let Some(spot) = spot.map(|(_, rect)| *rect) else {
+        return;
+    };
+    for (control, rect) in &mut pad.buttons {
+        if *control == PadControl::Fuse {
+            *rect = spot;
         }
     }
 }
@@ -225,7 +249,8 @@ pub fn mission_framing(
     let pad: Option<PadLayout> = touch.map(|parts| {
         let mut pad = safe.pad();
         pad.shown = parts;
-        mission_layout(&mut pad, course.mission().swaps_weapons());
+        mission_layout(&mut pad, mission_offers_weapons(course.mission()));
+        pad.sights_only = !course.mission().swaps_weapons();
         pad
     });
     let weapon = course.game().selected_weapon();
@@ -377,7 +402,7 @@ fn clear_of_pad(
         .flat_map(PadLayout::parts)
         .filter(|(part, _)| fused || *part != PadPart::Button(PadControl::Fuse))
         .map(|(_, rect)| rect)
-        .chain(scene.covered)
+        .chain(scene.covered.iter().copied())
         .collect();
     let numbers = scene.safe.scale;
     let measure = |line: &str| (text.measure)(line) / text.scale * numbers;
@@ -392,6 +417,7 @@ fn clear_of_pad(
         grid: settings.grid_size(),
         bounded: settings.sea_margin() > 0,
         obstacles,
+        covered: scene.covered,
         pupil: course.pupil(),
         targets: aimed_targets(course),
         marked: marked_things(course),
@@ -515,7 +541,7 @@ mod tests {
         let mut pad = framing.safe.pad();
         pad.shown = show.shown;
         pad.idle = show.idle;
-        mission_layout(&mut pad, course.mission().swaps_weapons());
+        mission_layout(&mut pad, mission_offers_weapons(course.mission()));
         pad
     }
 
@@ -640,7 +666,7 @@ mod tests {
         let pad = played_pad(framing, course);
         let covered = covered_by(framing.panel.frame, framing.bubble.as_ref());
         let pupil = [(course.pupil(), Crown::Marker)];
-        crowned_rects(camera, screen, &pupil, (text, framing.safe.scale))
+        crowned_rects(camera, screen, &pupil, (text, framing.safe.scale), &[])
             .into_iter()
             .flatten()
             .map(|piece| piece.shifted(shift.0, shift.1))
@@ -749,7 +775,7 @@ mod tests {
         keep_in_view(&mut camera, reach, screen, settings.sea_margin() > 0);
         let pad = played_pad(framing, course);
         let pupil = [(course.pupil(), Crown::Marker)];
-        crowned_rects(&camera, screen, &pupil, (text, framing.safe.scale))
+        crowned_rects(&camera, screen, &pupil, (text, framing.safe.scale), &[])
             .into_iter()
             .flatten()
             .any(|piece| {
@@ -807,7 +833,7 @@ mod tests {
                 assert!(framing.clear.iter().all(|room| !room.intersects(&bubble)));
                 if let Some(parts) = touch {
                     let mut pad = framing.safe.pad();
-                    pad.shown = mission_parts(parts, course.mission().swaps_weapons());
+                    pad.shown = mission_parts(parts, mission_offers_weapons(course.mission()));
                     for (part, rect) in pad.parts() {
                         assert!(!rect.intersects(&bubble), "{screen:?} {part:?}");
                     }
@@ -1066,18 +1092,19 @@ mod tests {
     }
 
     #[test]
-    fn the_weapon_button_is_kept_only_where_two_weapons_are_swapped() {
+    fn the_weapon_button_is_kept_only_where_it_swaps_or_aims() {
         let cases = [
             (WeaponKind::Turret, Level::Hard, true),
             (WeaponKind::Fort, Level::Hard, true),
             (WeaponKind::Fan, Level::Easy, true),
-            (WeaponKind::Rocket, Level::Easy, false),
+            (WeaponKind::Rocket, Level::Easy, true),
+            (WeaponKind::Fist, Level::Easy, false),
         ];
         for (weapon, level, offered) in cases {
             let course = Course::new(Subject::Weapon(weapon), level);
             let mut pad = SafeScreen::new((1280, 720), Insets::default(), 1).pad();
             pad.shown = PadParts::ALL;
-            mission_layout(&mut pad, course.mission().swaps_weapons());
+            mission_layout(&mut pad, mission_offers_weapons(course.mission()));
             let button = PadPart::Button(PadControl::Triangle);
             assert_eq!(pad.shown.contains(button), offered, "{weapon:?}");
         }
@@ -1148,5 +1175,46 @@ mod tests {
         });
         assert!(checked > 300, "{checked}");
         assert!(joined.is_empty(), "{}: {joined:?}", joined.len());
+    }
+
+    #[test]
+    fn a_mission_keeps_triangle_when_it_swaps_or_aims() {
+        let of = |subject| Mission::of(subject, Level::Easy);
+        for weapon in [WeaponKind::Fist, WeaponKind::TimePill, WeaponKind::Turret] {
+            assert!(!mission_aims(of(Subject::Weapon(weapon))), "{weapon:?}");
+        }
+        assert!(mission_offers_weapons(of(Subject::Weapon(
+            WeaponKind::Rocket
+        ))));
+        assert!(!mission_offers_weapons(of(Subject::Weapon(
+            WeaponKind::Fist
+        ))));
+        assert!(mission_offers_weapons(of(Subject::Vehicle(
+            VehicleKind::Tank
+        ))));
+        for kind in [
+            VehicleKind::Helicopter,
+            VehicleKind::Borer,
+            VehicleKind::Submarine,
+        ] {
+            assert!(
+                !mission_offers_weapons(of(Subject::Vehicle(kind))),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mission_without_a_swap_rests_triangle_unless_it_can_aim() {
+        let weapons = PadPart::Button(PadControl::Triangle);
+        let dressed = |swaps, fine| {
+            let mut pad = crate::touch::pad_layout((844, 390), 0, 0);
+            pad.fine = fine;
+            keep_weapon_button_for_sights(&mut pad, swaps);
+            (pad.sights_only, pad.idle.contains(weapons))
+        };
+        assert_eq!(dressed(false, true), (true, false));
+        assert_eq!(dressed(false, false), (true, true));
+        assert_eq!(dressed(true, false), (false, false));
     }
 }

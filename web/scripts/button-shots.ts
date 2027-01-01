@@ -29,8 +29,43 @@ export async function buttonShots(
 		writeFileSync(path, encode(sheet(line, line.length)));
 		console.log(path);
 	}
+	console.log(await fineAimShot(browser, origin, folder, screen));
 	const path = join(folder, 'rapport.json');
 	writeFileSync(path, `${JSON.stringify(report, null, '\t')}\n`);
 	console.log(path);
 	return report.filter(({ muet }) => muet).map(({ bouton }) => `bouton muet : ${bouton}`);
+}
+
+const RING_HALF_FRAMES = 16;
+const HOLD_FRAMES = 40;
+const SETTLE_FRAMES = 20;
+
+async function fineAimShot(
+	browser: Browser,
+	origin: string,
+	folder: string,
+	screen: Screen
+): Promise<string> {
+	const page = await openButtons(browser, origin, 'mission', screen);
+	const arm = (await targets(page)).find(({ name }) => name === 'arme')!.point;
+	const press = async (frames: number) => {
+		await page.fingers('touchStart', [arm]);
+		await page.step(frames);
+	};
+	const release = async () => {
+		await page.lift();
+		await page.step(SETTLE_FRAMES);
+		return (await page.picture('visee-fine')).png;
+	};
+	await press(RING_HALF_FRAMES);
+	const half = (await page.picture('a-mi-cercle')).png;
+	await page.step(HOLD_FRAMES);
+	const lit = await release();
+	await press(HOLD_FRAMES);
+	const off = await release();
+	await page.close();
+	const line = [half, lit, off].map((png) => decode(png));
+	const path = join(folder, 'visee-fine.png');
+	writeFileSync(path, encode(sheet(line, line.length)));
+	return path;
 }

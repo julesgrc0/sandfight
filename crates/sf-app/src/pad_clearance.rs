@@ -6,6 +6,7 @@ use crate::mission_framing::TextMetrics;
 use crate::stage_camera::StageView;
 use crate::target_arrow::{Sight, bobbed};
 use crate::touch::{PadLayout, PadParts};
+use crate::widget_style::card_shadow;
 use sf_core::IRect;
 use sf_game::{Motion, Unit, WeaponKind};
 
@@ -52,6 +53,7 @@ pub(crate) fn crowned_rects(
     screen: (i32, i32),
     crowned: &[(&Unit, Crown)],
     (text, scale): (&TextMetrics, i32),
+    taken: &[Rect],
 ) -> Vec<[Rect; 3]> {
     let actors: Vec<[Rect; 2]> = crowned
         .iter()
@@ -86,7 +88,7 @@ pub(crate) fn crowned_rects(
             w: screen.0,
             h: screen.1,
         },
-        taken: Vec::new(),
+        taken: taken.to_vec(),
         scale,
     };
     let active = crowned
@@ -156,6 +158,7 @@ pub(crate) struct Staging<'a> {
     pub grid: (i32, i32),
     pub bounded: bool,
     pub obstacles: Vec<Rect>,
+    pub covered: Vec<Rect>,
     pub pupil: &'a Unit,
     pub targets: Vec<&'a Unit>,
     pub marked: Vec<(IRect, i32)>,
@@ -204,7 +207,22 @@ impl Staging<'_> {
         let crowned: Vec<(&Unit, Crown)> = std::iter::once((self.pupil, Crown::Marker))
             .chain(self.targets.iter().map(|&unit| (unit, Crown::Arrow)))
             .collect();
-        crowned_rects(camera, self.screen, &crowned, (self.text, self.scale))
+        let taken: Vec<Rect> = self
+            .covered
+            .iter()
+            .map(|rect| Rect {
+                w: rect.w + card_shadow(self.scale),
+                h: rect.h + card_shadow(self.scale),
+                ..*rect
+            })
+            .collect();
+        crowned_rects(
+            camera,
+            self.screen,
+            &crowned,
+            (self.text, self.scale),
+            &taken,
+        )
     }
 
     fn marked_pieces(&self, camera: &Camera) -> impl Iterator<Item = [Rect; 3]> {
