@@ -89,6 +89,14 @@ pub struct PadAnim {
 }
 
 impl PadAnim {
+    pub fn beacons(&self, parts: PadParts) -> PadParts {
+        if self.arm_dark {
+            parts.without(PadPart::Button(PadControl::Triangle))
+        } else {
+            parts
+        }
+    }
+
     fn update(&mut self, frame: &TouchFrame, dt: f32) {
         let mut held = [false; SLOTS];
         for control in &frame.held_controls {
@@ -1690,6 +1698,24 @@ mod tests {
         };
         anim.update(&frame, motion_dt(FRAME, false));
         assert_eq!(anim.arm_ring, Some(0.5));
+    }
+
+    #[test]
+    fn the_beacon_leaves_the_weapon_button_while_the_circle_moves() {
+        let mut parts = PadParts::default();
+        parts.insert(PadPart::Button(PadControl::Triangle));
+        parts.insert(PadPart::Dpad);
+        let mut anim = PadAnim::default();
+        assert_eq!(anim.beacons(parts), parts);
+        let holding = TouchFrame {
+            arm_dark: true,
+            ..TouchFrame::default()
+        };
+        anim.update(&holding, motion_dt(FRAME, true));
+        assert_eq!(
+            anim.beacons(parts),
+            parts.without(PadPart::Button(PadControl::Triangle))
+        );
     }
 
     #[test]
