@@ -4,7 +4,7 @@ use crate::hud::wind_size;
 use crate::layout::{Rect, shared_widths};
 use crate::menu_plan::MenuMetrics;
 use crate::safe_layout::SafeScreen;
-use crate::touch::{PadLayout, PadPart};
+use crate::touch::{PadControl, PadLayout, PadPart};
 use crate::widget_style::{border, card_shadow};
 use sf_assets::Icon;
 use sf_core::IRect;
@@ -596,6 +596,15 @@ pub fn hint_zone(safe: &SafeScreen, pad: Option<&PadLayout>, widest: i32) -> Rec
     }
 }
 
+fn face_floor(safe: &SafeScreen, pad: Option<&PadLayout>) -> i32 {
+    let weapons = PadPart::Button(PadControl::Triangle);
+    let resting = pad.map(|pad| PadLayout {
+        shown: pad.shown.without(weapons),
+        ..pad.clone()
+    });
+    resting.map_or(safe.area.y + safe.area.h, |pad| pad_gap(safe, &pad).top)
+}
+
 pub fn clear_rects(safe: &SafeScreen, pad: Option<&PadLayout>, top: i32, band: i32) -> Vec<Rect> {
     let room = |x: i32, w: i32, bottom: i32| Rect {
         x,
@@ -608,7 +617,7 @@ pub fn clear_rects(safe: &SafeScreen, pad: Option<&PadLayout>, top: i32, band: i
         None => vec![full(band)],
         Some(gap) => vec![
             room(gap.left, gap.right - gap.left, band),
-            full(gap.top.min(band)),
+            full(face_floor(safe, pad).min(band)),
         ],
     };
     rooms

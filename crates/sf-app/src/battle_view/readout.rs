@@ -1,9 +1,10 @@
 use super::*;
 use crate::aim_readout::{Readout, ReadoutView, angle_text, percent_text, readout_scale};
-use crate::fine_aim::{FinePlaces, NoteSize, fine_places, ruler_bounds};
+use crate::fine_aim::{FineNote, FinePlaces, NoteSize, fine_places, ruler_bounds};
 use sf_lang::tr;
 
 const FINE_NOTE: &str = "Visée fine : 4 fois plus lente";
+const HOLD_NOTE: &str = "Rester appuyé : visée fine";
 
 const DEGREE_PIXELS: i32 = 3;
 
@@ -61,9 +62,12 @@ impl BattleView {
             },
             to_screen,
         };
-        let note = fine.filter(|marks| marks.note).map(|_| {
+        let spoken = fine.and_then(|marks| marks.note).map(|note| match note {
+            FineNote::Slower => tr(FINE_NOTE),
+            FineNote::Hold => tr(HOLD_NOTE),
+        });
+        let note = spoken.map(|text| {
             let scale = world_text_scale(shown);
-            let text = tr(FINE_NOTE);
             NoteSize {
                 size: (ui.text_width(text, scale), ui.text_size(scale)),
                 scale,
@@ -104,14 +108,14 @@ impl BattleView {
             draw_degree_mark(d, (at.x + number + scale, at.y), scale);
             placed.push(outlined(at, scale));
         }
-        if let Some((note, at)) = note.zip(note_at) {
+        if let Some(((note, at), text)) = note.zip(note_at).zip(spoken) {
             let style = OutlineStyle {
                 scale: note.scale,
                 gap: note.scale,
                 tint: theme().text,
                 outline: theme().background,
             };
-            draw_outlined(d, ui, tr(FINE_NOTE), (at.x, at.y), style);
+            draw_outlined(d, ui, text, (at.x, at.y), style);
             placed.push(outlined(at, note.scale));
         }
     }

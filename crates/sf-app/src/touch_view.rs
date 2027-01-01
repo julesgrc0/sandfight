@@ -8,8 +8,8 @@ use crate::layout::Rect as ViewRect;
 use crate::spectator::BarHit;
 use crate::theme::theme;
 use crate::touch::{
-    DpadState, FACE_CONTROLS, MouseButtonState, MouseFinger, PadContext, PadControl, PadLayout,
-    PadMemory, PadPart, PadParts, PadVisibility, TouchFrame, TouchPoint, TouchTracker,
+    DpadState, FACE_CONTROLS, Face, MouseButtonState, MouseFinger, PadContext, PadControl,
+    PadLayout, PadMemory, PadPart, PadParts, PadVisibility, TouchFrame, TouchPoint, TouchTracker,
     real_input_used, with_missed_taps,
 };
 use crate::touch_settings::{PadOpacity, TouchControls};
@@ -81,6 +81,7 @@ impl PadSlot {
 #[derive(Clone, Copy, Default)]
 pub struct PadAnim {
     slots: [PadSlot; SLOTS],
+    arm_ring: Option<f32>,
 }
 
 impl PadAnim {
@@ -95,6 +96,7 @@ impl PadAnim {
         for (slot, held) in self.slots.iter_mut().zip(held) {
             slot.update(held, dt);
         }
+        self.arm_ring = frame.arm_ring;
     }
 
     fn press(&self, slot: usize) -> f32 {
@@ -245,6 +247,7 @@ impl TouchRuntime {
             blocked: spec.blocked,
             fuse_seconds: spec.fuse_seconds,
             digging: spec.digging,
+            seconds: rl.get_frame_time(),
         });
         self.frame = self.tracker.update(&points, context.as_ref());
         self.frame.apply(input);
@@ -511,6 +514,73 @@ impl Disc {
     }
 }
 
+const RING_TRACK_ALPHA: f32 = 0.85;
+const RING_LEAD: i32 = 1;
+const RING_CLEARANCE: i32 = 1;
+const RING_LEAST: i32 = 2;
+
+fn arm_ring_span(face: &Face, scale: i32) -> (f32, i32) {
+    let body = body_radius(face.radius);
+    let gap = (face.offset * std::f32::consts::SQRT_2 - 2.0 * body).floor() as i32;
+    let thickness = border(scale)
+        .min(gap - RING_LEAD - RING_CLEARANCE)
+        .max(RING_LEAST);
+    (body + (RING_LEAD + thickness) as f32, thickness)
+}
+
+fn ring_cells(
+    disc: &Disc,
+    thickness: i32,
+    progress: f32,
+) -> impl Iterator<Item = (ViewRect, bool)> {
+    let (cx, cy) = disc.center;
+    let pixel = disc.pixel;
+    disc.columns(thickness)
+        .flat_map(move |(x, outer, inner)| {
+            let spans = if inner > 0 {
+                [(-outer, -inner), (inner, outer)]
+            } else {
+                [(-outer, 0), (0, outer)]
+            };
+            spans.into_iter().flat_map(move |(from, to)| {
+                (from..to).step_by(pixel as usize).map(move |y| (x, y, to))
+            })
+        })
+        .map(move |(x, y, to)| {
+            let h = pixel.min(to - y);
+            let dx = (x - cx) as f32 + pixel as f32 / 2.0;
+            let dy = y as f32 + h as f32 / 2.0;
+            let turn = dx.atan2(-dy).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+            let cell = ViewRect {
+                x,
+                y: cy + y,
+                w: pixel,
+                h,
+            };
+            (cell, turn < progress)
+        })
+}
+
+fn draw_arm_ring(
+    d: &mut impl RaylibDraw,
+    face: &Face,
+    center: (i32, i32),
+    scale: i32,
+    progress: f32,
+) {
+    let (radius, thickness) = arm_ring_span(face, scale);
+    let disc = Disc {
+        center,
+        radius,
+        pixel: PIXEL_UNIT,
+    };
+    let track = faded(theme().background, RING_TRACK_ALPHA);
+    for (cell, lit) in ring_cells(&disc, thickness, progress) {
+        let tint = if lit { theme().accent } else { track };
+        fill(d, cell.x, cell.y, cell.w, cell.h, tint);
+    }
+}
+
 fn dpad_arms(center: (f32, f32), size: f32) -> [(ViewRect, DpadSide); 4] {
     let thickness = (size / 3.0).round() as i32;
     let reach = ((size - thickness as f32) / 2.0).round() as i32;
@@ -735,23 +805,38 @@ fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str
     }
 }
 
+fn worn_legend(
+    control: PadControl,
+    hatch: Option<Hatch>,
+    sights_only: bool,
+) -> Option<&'static str> {
+    if control == PadControl::Triangle && sights_only {
+        return Some(tr("Visée"));
+    }
+    face_legend(control, hatch)
+}
+
 fn face_labels() -> impl Iterator<Item = &'static str> {
-    FACE_CONTROLS.into_iter().flat_map(|control| {
-        [
-            None,
-            Some(Hatch::Board),
-            Some(Hatch::Leave),
-            Some(Hatch::Detonate),
-        ]
+    FACE_CONTROLS
         .into_iter()
-        .filter_map(move |hatch| face_legend(control, hatch))
-    })
+        .flat_map(|control| {
+            [
+                None,
+                Some(Hatch::Board),
+                Some(Hatch::Leave),
+                Some(Hatch::Detonate),
+            ]
+            .into_iter()
+            .filter_map(move |hatch| face_legend(control, hatch))
+        })
+        .chain(worn_legend(PadControl::Triangle, None, true))
 }
 
 fn resting_labels() -> impl Iterator<Item = &'static str> {
     FACE_CONTROLS
         .into_iter()
         .filter_map(|control| face_legend(control, None))
+        .chain(worn_legend(PadControl::Triangle, None, true))
 }
 
 fn hatch_word(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
@@ -799,7 +884,7 @@ pub(crate) fn face_plan(
     radius: f32,
     scale: i32,
     control: PadControl,
-    hatch: Option<Hatch>,
+    (hatch, sights_only): (Option<Hatch>, bool),
     line: i32,
     width_of: impl Fn(&str, i32) -> i32,
 ) -> FacePlan {
@@ -821,17 +906,19 @@ pub(crate) fn face_plan(
         .unwrap_or(0);
     let baseline = top + line * size;
     let spoken = hatch_word(control, hatch).is_some() || shared.is_some();
-    let legend = face_legend(control, hatch).filter(|_| spoken).map(|text| {
-        let own = (1..=size)
-            .rev()
-            .find(|&own| legend_fits(radius, own, text, &width_of))
-            .unwrap_or(1);
-        Legend {
-            text,
-            size: own,
-            width: ink_width(text, own, &width_of),
-        }
-    });
+    let legend = worn_legend(control, hatch, sights_only)
+        .filter(|_| spoken)
+        .map(|text| {
+            let own = (1..=size)
+                .rev()
+                .find(|&own| legend_fits(radius, own, text, &width_of))
+                .unwrap_or(1);
+            Legend {
+                text,
+                size: own,
+                width: ink_width(text, own, &width_of),
+            }
+        });
     let reach = radius * 0.32;
     FacePlan {
         radius,
@@ -861,7 +948,7 @@ fn draw_face_button(
         view.layout.face.radius,
         view.scale,
         control,
-        view.hatch,
+        (view.hatch, view.layout.sights_only),
         ui.text_size(1),
         |text, size| ui.text_width(text, size),
     );
@@ -887,6 +974,12 @@ fn draw_face_button(
     disc.shadow(d, shadow - offset, look.shadow);
     disc.ring(d, border(view.scale), look.edge);
     disc.body(d, border(view.scale), look.body);
+    if control == PadControl::Triangle
+        && let Some(progress) = view.anim.arm_ring
+    {
+        let rest = (cx, center.1.round() as i32);
+        draw_arm_ring(d, &view.layout.face, rest, view.scale, progress);
+    }
     draw_symbol(
         d,
         control,
@@ -933,14 +1026,6 @@ fn draw_content(
         PadControl::R1 => icon(d, body, Icon::Plus),
         PadControl::Options => icon(d, body, Icon::Pause),
         PadControl::Chat => icon(d, body, Icon::MessageCircle),
-        PadControl::L2 => {
-            let text = if ui.text_width(tr("Visée fine"), view.scale) < body.w {
-                tr("Visée fine")
-            } else {
-                tr("Fine")
-            };
-            ui.draw_centered(d, text, body, view.scale, tint);
-        }
         PadControl::Fuse => {
             let digit = fuse_digit(view.fuse_seconds);
             let side = ICON_SIZE * icon_scale;
@@ -1284,13 +1369,13 @@ mod tests {
 
     #[test]
     fn a_veiled_part_stays_live_to_the_finger() {
-        let part = PadPart::Button(PadControl::L2);
+        let part = PadPart::Button(PadControl::R1);
         let mut layout = pad_layout((844, 390), 22, 0);
         layout.shown = PadParts::ALL;
         let mut veiled = PadParts::default();
         veiled.insert(part);
         let mut anim = PadAnim::default();
-        let slot = control_slot(PadControl::L2);
+        let slot = control_slot(PadControl::R1);
         let seen = |anim: &PadAnim| {
             let view = PadView {
                 layout: &layout,
@@ -1306,7 +1391,7 @@ mod tests {
             (view.presence(part), view.press(part, slot))
         };
         assert_eq!(seen(&anim), (Presence::Veiled(0.0), 0.0));
-        let frame = holding(PadControl::L2);
+        let frame = holding(PadControl::R1);
         for _ in 0..120 {
             anim.update(&frame, motion_dt(FRAME, false));
         }
@@ -1502,6 +1587,83 @@ mod tests {
             &faint[..faint.len().min(5)]
         );
         assert_eq!(edges.len(), 1, "{edges:?}");
+    }
+
+    #[test]
+    fn the_hold_ring_clears_every_neighbour_and_edge() {
+        for (screen, coarse) in crate::setup_layout::TEST_SCREENS {
+            if !coarse {
+                continue;
+            }
+            let scale = crate::layout::mission_scale(screen, coarse);
+            let layout = pad_layout(screen, 60, 0);
+            let face = layout.face;
+            let triangle = face.button_center(PadControl::Triangle).expect("face");
+            let center = (triangle.0.round() as i32, triangle.1.round() as i32);
+            let (radius, thickness) = arm_ring_span(&face, scale);
+            assert!(thickness >= 2, "{screen:?}");
+            let disc = Disc {
+                center,
+                radius,
+                pixel: PIXEL_UNIT,
+            };
+            let ring = Outline::Round { center, radius };
+            for (part, rect) in layout.parts() {
+                if part == PadPart::Button(PadControl::Triangle) {
+                    continue;
+                }
+                let apart = ring.distance(&outline_of(&layout, part, rect));
+                assert!(apart >= 0.0, "{screen:?} {part:?} {apart}");
+            }
+            let body = body_radius(face.radius);
+            for (cell, _) in ring_cells(&disc, thickness, 1.0) {
+                assert!(cell.x >= 0 && cell.x + cell.w <= screen.0, "{screen:?}");
+                assert!(cell.y >= 0 && cell.y + cell.h <= screen.1, "{screen:?}");
+                let x = (cell.x - center.0) as f32 + cell.w as f32 / 2.0;
+                let y = (cell.y - center.1) as f32 + cell.h as f32 / 2.0;
+                assert!(x.hypot(y) > body - PIXEL_UNIT as f32, "{screen:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_hold_ring_fills_clockwise_from_the_top() {
+        let disc = Disc {
+            center: (100, 100),
+            radius: 30.0,
+            pixel: PIXEL_UNIT,
+        };
+        let lit = |progress| -> Vec<ViewRect> {
+            ring_cells(&disc, 4, progress)
+                .filter(|(_, lit)| *lit)
+                .map(|(cell, _)| cell)
+                .collect()
+        };
+        assert!(lit(0.0).is_empty());
+        let quarter = lit(0.25);
+        assert!(!quarter.is_empty());
+        assert!(quarter.iter().all(|cell| cell.x >= 100 && cell.y < 100));
+        assert!(lit(0.5).iter().all(|cell| cell.x >= 100));
+        assert_eq!(lit(1.0).len(), ring_cells(&disc, 4, 1.0).count());
+    }
+
+    #[test]
+    fn the_weapon_button_says_what_is_left_of_it() {
+        let arm = PadControl::Triangle;
+        assert_eq!(worn_legend(arm, None, false), Some("Arme"));
+        assert_eq!(worn_legend(arm, None, true), Some("Visée"));
+        assert_eq!(worn_legend(PadControl::Circle, None, true), Some("Saut"));
+    }
+
+    #[test]
+    fn the_hold_ring_stays_without_animations() {
+        let mut anim = PadAnim::default();
+        let frame = TouchFrame {
+            arm_ring: Some(0.5),
+            ..TouchFrame::default()
+        };
+        anim.update(&frame, motion_dt(FRAME, false));
+        assert_eq!(anim.arm_ring, Some(0.5));
     }
 
     #[test]

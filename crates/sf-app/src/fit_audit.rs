@@ -1446,10 +1446,23 @@ fn every_face_button_keeps_its_symbol_in_place() {
             let radius = safe.pad().face.radius;
             let mut places = Vec::new();
             for control in FACE_CONTROLS {
-                for hatch in states {
-                    let plan = face_plan(radius, scale, control, hatch, line, |text, size| {
-                        audit.width(text) * size
-                    });
+                let sights: &[bool] = if control == PadControl::Triangle {
+                    &[false, true]
+                } else {
+                    &[false]
+                };
+                for (hatch, &sights_only) in states
+                    .into_iter()
+                    .flat_map(|hatch| sights.iter().map(move |only| (hatch, only)))
+                {
+                    let plan = face_plan(
+                        radius,
+                        scale,
+                        control,
+                        (hatch, sights_only),
+                        line,
+                        |text, size| audit.width(text) * size,
+                    );
                     places.push((plan.symbol_drop, plan.baseline));
                     let what = format!("{screen:?} {} {control:?} {hatch:?}", current().code());
                     let Some(legend) = plan.legend else {

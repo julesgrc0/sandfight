@@ -34,7 +34,6 @@ fn part_name(part: PadPart) -> &'static str {
         PadControl::Triangle => "arme",
         PadControl::L1 => "zoom-moins",
         PadControl::R1 => "zoom-plus",
-        PadControl::L2 => "visee-fine",
         PadControl::Options => "pause",
         PadControl::Chat => "chat",
         PadControl::Fuse => "meche",

@@ -26,6 +26,7 @@ impl Thumb {
             blocked: None,
             fuse_seconds: 3,
             digging: false,
+            seconds: 1.0 / 60.0,
         };
         let center = layout
             .face

@@ -1,6 +1,6 @@
 use super::target_marks::{Shot, shot, still, target_areas};
 use crate::layout::Rect;
-use crate::mission_framing::{mission_layout, mission_parts};
+use crate::mission_framing::{mission_layout, mission_offers_weapons, mission_parts};
 use crate::safe_layout::within;
 use crate::setup_layout::TEST_SCREENS;
 use crate::stage_camera::{chosen_room, core_of};
@@ -86,7 +86,7 @@ fn the_pause_stays_in_the_panel() {
         let kept = *places.entry((screen, coarse)).or_insert((pause.x, pause.w));
         assert_eq!(kept, (pause.x, pause.w), "{what}");
         let mut shown = shot.framing.safe.pad();
-        shown.shown = mission_parts(PadParts::ALL, course.mission().swaps_weapons());
+        shown.shown = mission_parts(PadParts::ALL, mission_offers_weapons(course.mission()));
         let options = PadPart::Button(PadControl::Options);
         assert!(!shown.shown.contains(options), "{what}");
     });
@@ -148,7 +148,7 @@ fn obstacles(coarse: bool, course: &Course, shot: &Shot) -> Vec<Rect> {
     if coarse {
         let mut pad = framing.safe.pad();
         pad.shown = PadParts::ALL;
-        mission_layout(&mut pad, course.mission().swaps_weapons());
+        mission_layout(&mut pad, mission_offers_weapons(course.mission()));
         let fused = course.game().selected_weapon().spec().uses_fuse;
         let fuse = PadPart::Button(PadControl::Fuse);
         taken.extend(

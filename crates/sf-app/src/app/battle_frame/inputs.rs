@@ -205,8 +205,7 @@ impl App {
                     choosing: choosing.is_some(),
                 },
             ));
-            pad.shown = show.shown;
-            pad.idle = show.idle;
+            show.dress(&mut pad);
         }
         let allowed = pad_parts(self.settings.touch.controls);
         pad.shown = pad.shown.intersection(allowed);
@@ -283,6 +282,9 @@ impl App {
                 }),
             )
             .pause_requested();
+        if self.touch.frame().sights_hint {
+            run.fine_aim.hint(run.clock);
+        }
         #[cfg(target_os = "emscripten")]
         crate::web::publish_pads(|| {
             let panel = plan.scene.as_ref().map(|scene| &scene.panel);

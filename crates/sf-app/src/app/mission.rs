@@ -1,13 +1,13 @@
 use super::*;
 use crate::aim_readout::{AimReadout, Readout};
-use crate::fine_aim::hide_unaimed_fine_aim;
 use crate::follow::{followed_projectile, is_loaded_attacker};
 use crate::hint_bulb::{HintBubble, Hinting, hint_cap, hint_toggled};
 use crate::hints::{Cap, Controls, Device, Hint, HintFade, hints_in_view, told_hints, touch_parts};
 use crate::hud::HudLayout;
 use crate::input::Key;
 use crate::mission_framing::{
-    current_step, hint_sizes, mission_framing, mission_layout, mission_parts,
+    current_step, hint_sizes, keep_weapon_button_for_sights, mission_framing, mission_layout,
+    mission_offers_weapons, mission_parts,
 };
 use crate::mission_layout::{
     EndCard, HintChip, MissionPanel, WindBox, hint_chips, shadowed, union,
@@ -124,13 +124,9 @@ pub(super) struct MissionFrame {
 }
 
 pub(super) fn mission_pad(pad: &mut PadLayout, source: Option<&MatchSource>) {
-    let swaps = source
-        .and_then(MatchSource::course)
-        .is_some_and(|course| course.mission().swaps_weapons());
-    mission_layout(pad, swaps);
-    if let Some(course) = source.and_then(MatchSource::course) {
-        hide_unaimed_fine_aim(pad, course.mission());
-    }
+    let mission = source.and_then(MatchSource::course).map(Course::mission);
+    mission_layout(pad, mission.is_some_and(mission_offers_weapons));
+    keep_weapon_button_for_sights(pad, mission.is_some_and(|mission| mission.swaps_weapons()));
 }
 
 fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {
@@ -224,7 +220,8 @@ impl App {
             .into_iter()
             .map(|tip| controls.mission_hint(tip, course.game()))
             .collect();
-        let shown = touch.map(|parts| mission_parts(parts, course.mission().swaps_weapons()));
+        let shown =
+            touch.map(|parts| mission_parts(parts, mission_offers_weapons(course.mission())));
         let hints = told_hints(tips, shown);
         let empty = ViewRect {
             x: 0,

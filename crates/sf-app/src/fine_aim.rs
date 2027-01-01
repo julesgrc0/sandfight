@@ -4,9 +4,7 @@ use crate::aim_readout::{
 };
 use crate::battle_view::{outlined, place_near};
 use crate::layout::Rect as ViewRect;
-use crate::touch::{PadControl, PadLayout, PadPart};
-use sf_game::tutorial::{Mission, Subject};
-use sf_game::{Aiming, Facing, Game, VehicleKind};
+use sf_game::{Facing, Game};
 
 pub const NOTE_SECONDS: f32 = 2.0;
 pub const RULER_BARS: usize = 11;
@@ -17,13 +15,20 @@ const NOTE_MARGIN: i32 = 4;
 pub struct FineMarks {
     pub sight: Sight,
     pub ruler: bool,
-    pub note: bool,
+    pub note: Option<FineNote>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FineNote {
+    Slower,
+    Hold,
 }
 
 #[derive(Default)]
 pub struct FineAim {
     held: bool,
     noted: Option<f32>,
+    hinted: Option<f32>,
 }
 
 impl FineAim {
@@ -34,9 +39,23 @@ impl FineAim {
         }
     }
 
+    pub fn hint(&mut self, clock: f32) {
+        self.hinted = Some(clock);
+    }
+
+    fn note(&self, clock: f32) -> Option<FineNote> {
+        let fresh = |at: Option<f32>| at.filter(|at| clock - at < NOTE_SECONDS);
+        match (fresh(self.noted), fresh(self.hinted)) {
+            (Some(noted), Some(hinted)) if noted >= hinted => Some(FineNote::Slower),
+            (_, Some(_)) => Some(FineNote::Hold),
+            (Some(_), None) => Some(FineNote::Slower),
+            (None, None) => None,
+        }
+    }
+
     pub fn marks(&self, game: &Game, local_turn: bool, clock: f32) -> Option<FineMarks> {
-        let note = self.noted.is_some_and(|at| clock - at < NOTE_SECONDS);
-        if !local_turn || !(self.held || note) {
+        let note = self.note(clock);
+        if !local_turn || !(self.held || note.is_some()) {
             return None;
         }
         Some(FineMarks {
@@ -129,19 +148,22 @@ pub fn fine_places(
     for at in [numbers.power, numbers.angle].into_iter().flatten() {
         placed.push(outlined(at, view.scale + NOTE_MARGIN));
     }
-    let note = marks.zip(note).map(|(marks, note)| {
-        let (w, h) = note.size;
-        let (x, y) = ring_centre(&marks.sight, view);
-        let lift = ((RING_HALF_CELLS * view.zoom) as i32) + 2 * h;
-        let wanted = ViewRect {
-            x: x as i32 - w / 2,
-            y: y as i32 - lift,
-            w,
-            h,
-        };
-        let ring = [ring_sky(&marks.sight, view)];
-        place_near(placed, &ring, wanted, note.scale, &view.screen)
-    });
+    let note = marks
+        .filter(|marks| marks.note.is_some())
+        .zip(note)
+        .map(|(marks, note)| {
+            let (w, h) = note.size;
+            let (x, y) = ring_centre(&marks.sight, view);
+            let lift = ((RING_HALF_CELLS * view.zoom) as i32) + 2 * h;
+            let wanted = ViewRect {
+                x: x as i32 - w / 2,
+                y: y as i32 - lift,
+                w,
+                h,
+            };
+            let ring = [ring_sky(&marks.sight, view)];
+            place_near(placed, &ring, wanted, note.scale, &view.screen)
+        });
     FinePlaces {
         bars,
         numbers,
@@ -149,35 +171,15 @@ pub fn fine_places(
     }
 }
 
-pub fn hide_unaimed_fine_aim(pad: &mut PadLayout, mission: &Mission) {
-    let weapon_aims = matches!(
-        mission.weapon().spec().aiming,
-        Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
-    );
-    let aims = match mission.subject {
-        Subject::Vehicle(kind) => kind == VehicleKind::Tank,
-        Subject::Weapon(_) => weapon_aims || mission.swaps_weapons(),
-    };
-    if !aims {
-        let precise = PadPart::Button(PadControl::L2);
-        pad.shown = pad.shown.without(precise);
-        pad.idle = pad.idle.without(precise);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_game::game_in_action;
-    use crate::touch::{PadParts, pad_layout};
-    use sf_game::tutorial::{Level, Subject};
-    use sf_game::{UNIT_HEIGHT, VehicleKind, WeaponKind};
-
-    const PRECISE: PadPart = PadPart::Button(PadControl::L2);
+    use sf_game::UNIT_HEIGHT;
 
     fn noted(fine: &FineAim, game: &Game, clock: f32) -> bool {
         fine.marks(game, true, clock)
-            .is_some_and(|marks| marks.note)
+            .is_some_and(|marks| marks.note == Some(FineNote::Slower))
     }
 
     #[test]
@@ -193,6 +195,20 @@ mod tests {
         assert!(!noted(&fine, &game, 10.0 + NOTE_SECONDS));
         fine.observe(true, true, 20.0);
         assert!(!noted(&fine, &game, 20.0));
+    }
+
+    #[test]
+    fn a_short_tap_asks_to_hold_for_a_moment() {
+        let game = game_in_action();
+        let mut fine = FineAim::default();
+        fine.hint(5.0);
+        let marks = fine.marks(&game, true, 6.0).expect("marks");
+        assert_eq!((marks.note, marks.ruler), (Some(FineNote::Hold), false));
+        assert_eq!(fine.marks(&game, true, 5.0 + NOTE_SECONDS), None);
+        fine.observe(true, true, 5.5);
+        assert!(noted(&fine, &game, 5.6));
+        fine.hint(6.0);
+        assert!(!noted(&fine, &game, 6.1));
     }
 
     #[test]
@@ -301,7 +317,7 @@ mod tests {
         let marks = FineMarks {
             sight,
             ruler: true,
-            note: true,
+            note: Some(FineNote::Slower),
         };
         let note = NoteSize {
             size: (170, 11),
@@ -333,26 +349,5 @@ mod tests {
         let room = outlined(note, 4);
         assert!(!room.intersects(&angle), "{case:?} {note:?} {angle:?}");
         assert!(!room.intersects(&bars), "{case:?} {note:?} {bars:?}");
-    }
-
-    #[test]
-    fn fine_aim_is_hidden_when_nothing_is_aimed() {
-        let shown = |subject| {
-            let mut pad = pad_layout((844, 390), 0, 0);
-            pad.shown.insert(PRECISE);
-            pad.idle = PadParts::default();
-            pad.idle.insert(PRECISE);
-            hide_unaimed_fine_aim(&mut pad, Mission::of(subject, Level::Easy));
-            (pad.shown.contains(PRECISE), pad.idle.contains(PRECISE))
-        };
-        for weapon in [WeaponKind::Fist, WeaponKind::TimePill, WeaponKind::Turret] {
-            assert_eq!(shown(Subject::Weapon(weapon)), (false, false), "{weapon:?}");
-        }
-        for subject in [
-            Subject::Weapon(WeaponKind::Rocket),
-            Subject::Vehicle(VehicleKind::Tank),
-        ] {
-            assert_eq!(shown(subject), (true, true), "{subject:?}");
-        }
     }
 }

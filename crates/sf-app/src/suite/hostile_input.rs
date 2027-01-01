@@ -43,7 +43,7 @@ proptest! {
         digging in any::<bool>(),
     ) {
         let layout = pad_layout((width, height), 0, 0);
-        let context = PadContext { layout: &layout, blocked: None, fuse_seconds: fuse, digging };
+        let context = PadContext { layout: &layout, blocked: None, fuse_seconds: fuse, digging, seconds: 1.0 / 60.0 };
         let mut tracker = TouchTracker::default();
         for points in &frames {
             let pad = with_pad.then_some(&context);

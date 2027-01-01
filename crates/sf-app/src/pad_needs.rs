@@ -1,5 +1,5 @@
-use crate::touch::{PadControl, PadPart, PadParts};
-use sf_game::{Aiming, Game, Motion, Phase, WeaponKind};
+use crate::touch::{PadControl, PadLayout, PadPart, PadParts};
+use sf_game::{Aiming, Game, Motion, Phase, VehicleKind, WeaponKind};
 
 #[derive(Clone, Copy, Debug)]
 pub struct PadMoment {
@@ -16,6 +16,7 @@ pub struct PadNeeds {
     pub phase: Phase,
     pub weapon: WeaponKind,
     pub motion: Option<Motion>,
+    pub vehicle: Option<VehicleKind>,
     pub salvo_started: bool,
     pub has_ammo: bool,
     pub target_set: bool,
@@ -35,6 +36,9 @@ impl PadNeeds {
             phase: game.phase(),
             weapon,
             motion: unit.filter(|unit| unit.alive).map(|unit| unit.motion),
+            vehicle: unit
+                .and_then(|unit| game.vehicle_of(unit.id))
+                .map(|vehicle| vehicle.kind),
             salvo_started: game.shots_left() < weapon.spec().shots,
             has_ammo: unit.is_some_and(|unit| game.ammo(unit.id, weapon) != 0),
             target_set: game.target().is_some(),
@@ -48,13 +52,12 @@ impl PadNeeds {
     }
 }
 
-const TURN_PARTS: [PadPart; 6] = [
+const TURN_PARTS: [PadPart; 5] = [
     PadPart::Dpad,
     PadPart::Button(PadControl::Cross),
     PadPart::Button(PadControl::Circle),
     PadPart::Button(PadControl::Square),
     PadPart::Button(PadControl::Triangle),
-    PadPart::Button(PadControl::L2),
 ];
 
 const ZOOM_PARTS: [PadPart; 2] = [
@@ -66,13 +69,52 @@ const ZOOM_PARTS: [PadPart; 2] = [
 pub struct PadShow {
     pub shown: PadParts,
     pub idle: PadParts,
+    pub fine: bool,
+    pub sights_only: bool,
+}
+
+impl PadShow {
+    pub fn dress(self, pad: &mut PadLayout) {
+        pad.shown = self.shown;
+        pad.idle = self.idle;
+        pad.fine = self.fine;
+        pad.sights_only = self.sights_only;
+    }
+}
+
+fn can_aim_finely(needs: &PadNeeds) -> bool {
+    let acting = needs.moment.local_turn && !needs.moment.choosing && needs.phase == Phase::Action;
+    let aimed = matches!(
+        needs.weapon.spec().aiming,
+        Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
+    );
+    acting
+        && match needs.vehicle {
+            Some(kind) => kind == VehicleKind::Tank,
+            None => aimed,
+        }
+}
+
+fn can_switch_weapons(needs: &PadNeeds) -> bool {
+    let turn = needs.moment.local_turn && !needs.moment.choosing;
+    let driving = needs.motion == Some(Motion::Driving);
+    turn && !driving
+        && ((needs.phase == Phase::Action && !needs.salvo_started)
+            || needs.phase == Phase::TurnIntro)
+}
+
+fn menu_in_hand(needs: &PadNeeds) -> bool {
+    needs.moment.local_turn && !needs.moment.choosing && needs.moment.menu_open
 }
 
 pub fn pad_show(needs: &PadNeeds) -> PadShow {
     let useful = useful_parts(needs);
+    let fine = can_aim_finely(needs);
     let mut show = PadShow {
         shown: useful,
         idle: PadParts::default(),
+        fine,
+        sights_only: fine && !can_switch_weapons(needs) && !menu_in_hand(needs),
     };
     for part in standing_parts(needs) {
         if !useful.contains(part) {
@@ -110,15 +152,10 @@ fn useful_parts(needs: &PadNeeds) -> PadParts {
     let drilling = needs.motion == Some(Motion::Drilling);
     let roped = needs.motion == Some(Motion::Roped);
     let driving = needs.motion == Some(Motion::Driving);
-    let aimed = matches!(
-        spec.aiming,
-        Aiming::Angle | Aiming::AngleAndPower | Aiming::TargetAndPower
-    );
     let loaded = needs.salvo_started || needs.has_ammo;
     let can_fire =
         action && (driving || (loaded && (!spec.aiming.needs_target() || needs.target_set)));
     let confirms = moment.menu_open && (action || intro);
-    let can_switch = !driving && ((action && !needs.salvo_started) || intro);
     let (lowest, highest) = moment.zoom_range;
     let rules = [
         (PadPart::Dpad, acting && mobile),
@@ -134,11 +171,7 @@ fn useful_parts(needs: &PadNeeds) -> PadParts {
         ),
         (
             PadPart::Button(PadControl::Triangle),
-            can_switch || (turn && moment.menu_open),
-        ),
-        (
-            PadPart::Button(PadControl::L2),
-            action && (aimed || driving),
+            can_switch_weapons(needs) || menu_in_hand(needs) || can_aim_finely(needs),
         ),
         (
             PadPart::Button(PadControl::Fuse),
@@ -169,16 +202,15 @@ mod tests {
     const JUMP: PadPart = PadPart::Button(PadControl::Circle);
     const FLIP: PadPart = PadPart::Button(PadControl::Square);
     const WEAPON: PadPart = PadPart::Button(PadControl::Triangle);
-    const PRECISE: PadPart = PadPart::Button(PadControl::L2);
     const FUSE: PadPart = PadPart::Button(PadControl::Fuse);
     const PAUSE: PadPart = PadPart::Button(PadControl::Options);
     const CHAT: PadPart = PadPart::Button(PadControl::Chat);
     const ZOOM_OUT: PadPart = PadPart::Button(PadControl::L1);
     const ZOOM_IN: PadPart = PadPart::Button(PadControl::R1);
-    const PLAY: [PadPart; 8] = [DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE, FUSE, CHAT];
-    const STANDING: [PadPart; 6] = [DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE];
-    const EVERY: [PadPart; 11] = [
-        DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE, FUSE, PAUSE, CHAT, ZOOM_OUT, ZOOM_IN,
+    const PLAY: [PadPart; 7] = [DPAD, FIRE, JUMP, FLIP, WEAPON, FUSE, CHAT];
+    const STANDING: [PadPart; 5] = [DPAD, FIRE, JUMP, FLIP, WEAPON];
+    const EVERY: [PadPart; 10] = [
+        DPAD, FIRE, JUMP, FLIP, WEAPON, FUSE, PAUSE, CHAT, ZOOM_OUT, ZOOM_IN,
     ];
 
     fn needs(phase: Phase, weapon: WeaponKind, motion: Motion) -> PadNeeds {
@@ -186,6 +218,7 @@ mod tests {
             phase,
             weapon,
             motion: Some(motion),
+            vehicle: None,
             salvo_started: false,
             has_ammo: true,
             target_set: false,
@@ -234,28 +267,22 @@ mod tests {
         use Phase::{Action, Drop, MatchOver, Resolve, Retreat, RoundOver, TurnIntro};
         use WeaponKind::{Airstrike, Clone, Drill, Dynamite, Grenade, Rifle, Rocket};
         let walk = [DPAD, FIRE, JUMP, FLIP, WEAPON];
-        let aimed = [DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE, CHAT];
         let plain = [walk.as_slice(), &[CHAT]].concat();
-        let fused = [DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE, FUSE, CHAT];
+        let fused = [DPAD, FIRE, JUMP, FLIP, WEAPON, FUSE, CHAT];
         let untargeted = [DPAD, JUMP, FLIP, WEAPON, CHAT];
         let retreat = [DPAD, JUMP, FLIP, CHAT];
         let roped = [DPAD, JUMP, CHAT];
         let drilling = [DPAD, FIRE, JUMP, CHAT];
         let cases: Vec<(Phase, WeaponKind, Motion, &[PadPart])> = vec![
-            (Action, Rocket, Grounded, &aimed),
-            (Action, Rocket, Airborne, &aimed),
+            (Action, Rocket, Grounded, &plain),
+            (Action, Rocket, Airborne, &plain),
             (Action, Grenade, Grounded, &fused),
-            (Action, Rifle, Grounded, &aimed),
+            (Action, Rifle, Grounded, &plain),
             (Action, Dynamite, Grounded, &plain),
             (Action, Drill, Grounded, &plain),
             (Action, Clone, Grounded, &plain),
             (Action, Airstrike, Grounded, &untargeted),
-            (
-                Action,
-                Rocket,
-                Roped,
-                &[DPAD, FIRE, JUMP, WEAPON, PRECISE, CHAT],
-            ),
+            (Action, Rocket, Roped, &[DPAD, FIRE, JUMP, WEAPON, CHAT]),
             (Action, Dynamite, Roped, &[DPAD, FIRE, JUMP, WEAPON, CHAT]),
             (Retreat, Rocket, Grounded, &retreat),
             (Retreat, Grenade, Airborne, &retreat),
@@ -318,7 +345,7 @@ mod tests {
         salvo.salvo_started = true;
         salvo.has_ammo = false;
         assert!(live(&salvo).contains(&FIRE));
-        assert!(!live(&salvo).contains(&WEAPON));
+        assert!(live(&salvo).contains(&WEAPON) && pad_show(&salvo).sights_only);
         salvo.moment.menu_open = true;
         assert!(live(&salvo).contains(&WEAPON));
         let mut aimed = needs(Phase::Action, WeaponKind::Teleporter, Motion::Grounded);
@@ -350,10 +377,7 @@ mod tests {
         let mut gone = needs(Phase::Retreat, WeaponKind::Rocket, Motion::Grounded);
         gone.motion = None;
         assert_eq!(live(&gone), [CHAT]);
-        assert_eq!(
-            shown(&gone),
-            [DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE, CHAT]
-        );
+        assert_eq!(shown(&gone), [DPAD, FIRE, JUMP, FLIP, WEAPON, CHAT]);
     }
 
     #[test]
@@ -435,19 +459,50 @@ mod tests {
     }
 
     #[test]
-    fn aboard_the_pad_drives_and_fires_but_keeps_the_weapon_button_idle() {
+    fn triangle_serves_the_weapons_the_sights_or_both() {
+        use Phase::{Action, Retreat, TurnIntro};
+        use WeaponKind::{Dynamite, Rifle, Rocket};
+        let read = |needs: &PadNeeds| {
+            let show = pad_show(needs);
+            let live = show.shown.contains(WEAPON) && !show.idle.contains(WEAPON);
+            (live, show.fine, show.sights_only)
+        };
+        let on_foot = |phase, weapon| needs(phase, weapon, Motion::Grounded);
+        assert_eq!(read(&on_foot(Action, Rocket)), (true, true, false));
+        assert_eq!(read(&on_foot(Action, Dynamite)), (true, false, false));
+        assert_eq!(read(&on_foot(TurnIntro, Rocket)), (true, false, false));
+        assert_eq!(read(&on_foot(Retreat, Rocket)), (false, false, false));
+        let mut salvo = on_foot(Action, Rifle);
+        salvo.salvo_started = true;
+        assert_eq!(read(&salvo), (true, true, true));
+        salvo.moment.menu_open = true;
+        assert_eq!(read(&salvo), (true, true, false));
+        for (kind, aims) in [
+            (VehicleKind::Tank, true),
+            (VehicleKind::Helicopter, false),
+            (VehicleKind::Borer, false),
+            (VehicleKind::Submarine, false),
+        ] {
+            let mut aboard = needs(Action, Rocket, Motion::Driving);
+            aboard.vehicle = Some(kind);
+            assert_eq!(read(&aboard), (aims, aims, aims), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn aboard_a_tank_the_pad_drives_and_keeps_triangle_for_the_sights() {
         let driving = PadNeeds {
             target_set: false,
             sheep_out: false,
             has_ammo: false,
+            vehicle: Some(VehicleKind::Tank),
             ..needs(Phase::Action, WeaponKind::Airstrike, Motion::Driving)
         };
         let useful = useful_parts(&driving);
-        for part in [DPAD, FIRE, JUMP, FLIP, PRECISE] {
+        assert!(pad_show(&driving).fine && pad_show(&driving).sights_only);
+        for part in [DPAD, FIRE, JUMP, FLIP, WEAPON] {
             assert!(useful.contains(part), "{part:?}");
         }
-        for part in [WEAPON, FUSE] {
-            assert!(!useful.contains(part), "{part:?}");
-        }
+        assert!(!useful.contains(FUSE));
     }
 }
