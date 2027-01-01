@@ -63,6 +63,7 @@ pub struct TutorialView<'a> {
     pub battle: &'a BattleView,
     pub notice: Option<&'a str>,
     pub notice_row: i32,
+    pub area: (i32, i32),
     pub offset: i32,
     pub pinned: Option<usize>,
 }
@@ -703,8 +704,9 @@ impl UiResources {
         if self.menu_button(d, &layout.back, &back) {
             drawn.action = Some(TutorialAction::Back);
         }
-        if self.text_width(tr("Tutoriel"), scale) <= layout.title.w {
-            self.draw_title_plate(d, tr("Tutoriel"), &layout.title, scale, theme().accent);
+        let size = self.title_size(view.area, scale);
+        if self.text_width(tr("Tutoriel"), size) <= layout.title.w {
+            self.draw_title_plate(d, tr("Tutoriel"), &layout.title, size, theme().accent);
         }
         self.draw_count(d, &layout.count, view.progress.star_count(), scale);
         let limit = layout.frame().limit();

@@ -3,7 +3,7 @@ use crate::bindings::ALL_ACTIONS;
 use crate::bindings::Bindings;
 use crate::brush::Tool;
 use crate::chat_table::table;
-use crate::compact_plan::compact_plan;
+use crate::compact_plan::{compact_plan, screen_title_scale, screen_titles};
 use crate::dialog::{LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, link_question_layout};
 use crate::fit::fit_text;
 use crate::gamepad::PadBindings;
@@ -1372,6 +1372,60 @@ fn the_three_lines_of_the_weapon_card_keep_its_margin() {
             "{screen:?}"
         );
     }
+}
+
+#[test]
+fn every_screen_title_fits_at_the_shared_size() {
+    let mut audit = Audit::new();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let metrics = MenuMetrics { scale, coarse };
+            let titles = screen_titles();
+            let widest = |texts: &[String]| {
+                let widths = texts.iter().map(|title| audit.width(title) / scale);
+                widths.max().unwrap_or(0)
+            };
+            let (bar, menu) = (widest(&titles.bar), widest(&titles.menu));
+            let size = screen_title_scale(screen, metrics, bar, menu);
+            let what = format!("{screen:?}");
+            if size == scale {
+                assert!(screen.0 < screen.1, "{} {what}", current().code());
+                continue;
+            }
+            assert_eq!(size, 2 * scale, "{what}");
+            let wide = |text: &str| audit.width(text) * 2;
+            let settings = settings_layout(SettingsTab::General, screen, scale, coarse, false);
+            let page = tutorial_page(&audit, screen, coarse);
+            let rooms = [
+                (
+                    "skin",
+                    tr("Apparence"),
+                    skin_layout(screen, metrics).title.w,
+                ),
+                ("settings", tr("Réglages"), settings.title.w),
+                ("tutorial", tr("Tutoriel"), page.title.w),
+            ];
+            let overflow: Vec<String> = rooms
+                .into_iter()
+                .filter(|(_, title, room)| wide(title) > *room)
+                .map(|(slot, title, room)| format!("{what} {slot}: {title} ({room})"))
+                .chain(
+                    titles
+                        .menu
+                        .iter()
+                        .filter(|title| wide(title) > MENU_WIDTH * scale)
+                        .map(|title| format!("{what} menu: {title}")),
+                )
+                .collect();
+            for failure in overflow {
+                audit.fail(failure);
+            }
+        }
+    });
+    audit.assert_clean();
 }
 
 #[test]

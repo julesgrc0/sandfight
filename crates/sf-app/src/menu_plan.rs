@@ -265,7 +265,7 @@ pub fn card_within(content: Rect, metrics: &MenuMetrics, bounds: Rect) -> Rect {
 
 pub fn join_items() -> Vec<Item> {
     vec![
-        Item::Label,
+        Item::Big,
         Item::Label,
         Item::Button,
         Item::Label,
@@ -293,7 +293,7 @@ pub fn result_items(lines: usize) -> Vec<Item> {
 }
 
 pub fn client_items(players: usize, connecting: bool) -> Vec<Item> {
-    let mut items = vec![Item::Label];
+    let mut items = vec![Item::Big];
     if connecting {
         items.extend([Item::Label, Item::Label]);
     } else {
@@ -307,7 +307,7 @@ pub fn client_items(players: usize, connecting: bool) -> Vec<Item> {
 }
 
 pub fn nearby_items(places: usize) -> Vec<Item> {
-    let mut items = vec![Item::Label];
+    let mut items = vec![Item::Big];
     items.extend(std::iter::repeat_n(
         Item::Button,
         places.clamp(1, SHOWN_NAMES),

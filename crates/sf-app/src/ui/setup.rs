@@ -102,8 +102,9 @@ impl UiResources {
         } else {
             tr("Partie locale")
         };
-        if self.text_width(title, scale) <= layout.title.w {
-            self.draw_title_plate(d, title, &layout.title, scale, theme().accent);
+        let size = self.title_size((layout.area.w, layout.area.h), scale);
+        if self.text_width(title, size) <= layout.title.w {
+            self.draw_title_plate(d, title, &layout.title, size, theme().accent);
         }
         if view.lobby.as_ref().is_some_and(|lobby| !lobby.can_start) {
             self.draw_hint(d, tr(WAITING_PLAYER_HINT), &layout.action, scale);

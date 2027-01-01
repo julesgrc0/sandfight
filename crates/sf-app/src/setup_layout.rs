@@ -386,11 +386,18 @@ impl Sizes {
             w: ACTION * self.scale,
             h: self.row,
         };
-        let start = back.x + back.w + self.gap;
+        let middle = (left + right) / 2;
+        let before = middle - (back.x + back.w + self.gap);
+        let half = before.min(action.x - self.gap - middle).max(0);
+        let start = if half > 0 {
+            middle - half
+        } else {
+            back.x + back.w + self.gap
+        };
         let title = Rect {
             x: start,
             y: top,
-            w: (action.x - self.gap - start).max(0),
+            w: 2 * half,
             h: self.row,
         };
         (back, title, action)
@@ -1105,6 +1112,18 @@ mod tests {
         assert_eq!(shared_widths(336, [96, 122, 106]), [100, 126, 110]);
         assert_eq!(shared_widths(336, [96, 100, 106]), [112, 112, 112]);
         assert_eq!(shared_widths(300, [96, 122, 106]), [100, 100, 100]);
+    }
+
+    #[test]
+    fn the_title_sits_in_the_middle_of_the_screen() {
+        for case in cases() {
+            let title = case.layout.title;
+            if title.w == 0 {
+                continue;
+            }
+            let off = 2 * title.x + title.w - case.screen.0;
+            assert!(off.abs() <= case.layout.scale, "{} {title:?}", case.name());
+        }
     }
 
     #[test]
