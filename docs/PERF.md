@@ -32,8 +32,9 @@ Gzip de `sandfight.js` et `sandfight.wasm` sur M4.
 | `sf-game` pour la taille, puis bots en binaire et passes binaryen | 812 769 |
 | tout le lot et son contenu (2 engins, forme de carte, 120 niveaux), raylib `-Oz`, sha2 compact, `wasm_order.rs` | 830 751 |
 | tutoriel fluide, armes dessinées et panneau de mission (+19 509), visée fine et boutons tactiles (+3 962), poids des engins (+4 638) | 858 860 |
+| appui long de la visée fine et son cercle, textes à une seule taille, mots de la manette, aides en jeu en phrases et réglage, dans les 5 langues (+6 105) | 864 965 |
 
-- Budget : 858 860 ; ranger les fonctions retire 27 Ko à lui seul, sans changer une instruction.
+- Budget : 864 965 ; ranger les fonctions retire 27 Ko à lui seul, sans changer une instruction.
 - Écartés : `sf-game` en `s` (Immense 634 -> 902 ms), inlining (+9 à +17 %), serde en `s`, emmalloc.
 - À remesurer au repos : la carte Immense, x1,10 à x1,22 plus lente qu'avec la std complète.
 
