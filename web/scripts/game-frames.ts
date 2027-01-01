@@ -62,6 +62,7 @@ const CLOCK_DATE = Date.UTC(2026, 4, 15, 12);
 const RESIZE_MILLISECONDS = 100;
 const RESIZE_FRAMES = 10;
 const RESIZE_ATTEMPTS = 30;
+const GAME_START_MILLISECONDS = 120000;
 
 export function serve(root: string): { origin: string; stop(): void } {
 	const folder = resolve(root);
@@ -169,10 +170,11 @@ function stayWindowed() {
 async function started(page: Page) {
 	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
 		polling: 50,
-		timeout: 120000
+		timeout: GAME_START_MILLISECONDS
 	});
 	await page.waitForFunction(() => window.__clock.waiting() > 0, null, {
-		polling: 20
+		polling: 20,
+		timeout: GAME_START_MILLISECONDS
 	});
 }
 
@@ -217,7 +219,7 @@ export class GamePage {
 			);
 		}
 		await options.prepare?.(page);
-		await page.goto(address);
+		await page.goto(address, { timeout: GAME_START_MILLISECONDS });
 		await started(page);
 		const session = options.touch ? await page.context().newCDPSession(page) : undefined;
 		return new GamePage(page, session, options.capture, logs);
