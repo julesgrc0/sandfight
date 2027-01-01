@@ -338,8 +338,9 @@ impl UiResources {
         hint: &Hint,
         said: &Sentence,
         chip: &HintChip,
-        scale: i32,
+        (alpha, scale): (f32, i32),
     ) {
+        self.alpha.set(alpha);
         let size = self.text_size(scale);
         let x = chip.frame.x + (chip.frame.w - said.size.0) / 2;
         let y = chip.label.y + (chip.label.h - said.size.1) / 2;
@@ -351,6 +352,7 @@ impl UiResources {
             let at = (x + rect.x, y + rect.y + (rect.h - size) / 2);
             self.draw_text(d, text, at, scale, theme().text);
         }
+        self.alpha.set(1.0);
     }
 
     fn draw_cap(&self, d: &mut impl RaylibDraw, cap: &Cap, rect: &ViewRect, scale: i32) {

@@ -18,7 +18,6 @@ use crate::widget_style::{SHADOW, border, button_shadow};
 use crate::zoom_sensitivity::ZoomSensitivity;
 use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
-use sf_lang::tr;
 
 const PRESS_STIFFNESS: f32 = 900.0;
 const PRESS_DAMPING: f32 = 28.0;
@@ -30,10 +29,7 @@ const RIPPLE_ALPHA: f32 = 0.6;
 const PIXEL_UNIT: i32 = 2;
 const TILT_UNIT: i32 = 2;
 const ICON_SIZE: i32 = 16;
-const SYMBOL_REACH: f32 = 0.32;
-const LONE_SYMBOL_REACH: f32 = 0.45;
-const SYMBOL_LIFT: f32 = 0.25;
-const WORD_MARGIN: i32 = 2;
+const SYMBOL_REACH: f32 = 0.45;
 const FACE_BODY: f32 = 0.9;
 const BODY_LIFT: f32 = 0.15;
 const FILLED_REST_LIFT: f32 = 0.4;
@@ -805,165 +801,16 @@ pub(crate) fn draw_symbol(
     }
 }
 
-fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
-    match control {
-        PadControl::Square if hatch.is_some_and(|hatch| hatch != Hatch::Detonate) => {
-            hatch.map(|found| tr(found.label()))
-        }
-        PadControl::Cross if hatch == Some(Hatch::Detonate) => Some(tr("Boum")),
-        PadControl::Cross => Some(tr("Tir")),
-        PadControl::Circle => Some(tr("Saut")),
-        PadControl::Square => Some(tr("Salto")),
-        PadControl::Triangle => Some(tr("Arme")),
-        _ => None,
-    }
-}
-
-fn worn_legend(
-    control: PadControl,
-    hatch: Option<Hatch>,
-    sights_only: bool,
-) -> Option<&'static str> {
-    if control == PadControl::Triangle && sights_only {
-        return Some(tr("Viser"));
-    }
-    face_legend(control, hatch)
-}
-
-fn face_words() -> [&'static str; 8] {
-    [
-        tr("Saut"),
-        tr("Salto"),
-        tr("Tir"),
-        tr("Arme"),
-        tr("Viser"),
-        tr("Entrer"),
-        tr("Sortir"),
-        tr("Boum"),
-    ]
-}
-
 fn body_radius(radius: f32) -> f32 {
     radius * FACE_BODY
 }
 
-fn ink_width(text: &str, size: i32, width_of: &impl Fn(&str, i32) -> i32) -> i32 {
-    width_of(text, size) - size
+pub(crate) fn symbol_reach(radius: f32) -> f32 {
+    body_radius(radius) * SYMBOL_REACH
 }
 
-fn words_top(
-    radius: f32,
-    scale: i32,
-    line: i32,
-    width_of: &impl Fn(&str, i32) -> i32,
-) -> Option<i32> {
-    let disc = Disc {
-        center: (0, 0),
-        radius,
-        pixel: PIXEL_UNIT * scale,
-    };
-    let inner = radius - border(scale) as f32;
-    let reach = radius * SYMBOL_REACH;
-    let height = line * scale;
-    let mut shared = i32::MAX;
-    for word in face_words() {
-        let width = ink_width(word, scale, width_of);
-        if (width + 1) as f32 / 2.0 + WORD_MARGIN as f32 > inner {
-            return None;
-        }
-        shared = shared.min(legend_top(
-            &disc,
-            border(scale),
-            WORD_MARGIN,
-            (width, height),
-        ));
-    }
-    let lifted = (-radius * SYMBOL_LIFT).min(shared as f32 - reach - scale as f32);
-    (lifted - reach >= WORD_MARGIN as f32 - inner).then_some(shared)
-}
-
-pub(crate) fn face_words_fit(
-    radius: f32,
-    scale: i32,
-    line: i32,
-    width_of: impl Fn(&str, i32) -> i32,
-) -> bool {
-    words_top(body_radius(radius), scale, line, &width_of).is_some()
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Legend {
-    pub text: &'static str,
-    pub size: i32,
-    pub width: i32,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct FacePlan {
-    pub radius: f32,
-    pub symbol_drop: f32,
-    pub reach: f32,
-    pub baseline: i32,
-    pub legend: Option<Legend>,
-}
-
-pub(crate) fn face_plan(
-    radius: f32,
-    scale: i32,
-    control: PadControl,
-    (hatch, sights_only): (Option<Hatch>, bool),
-    line: i32,
-    width_of: impl Fn(&str, i32) -> i32,
-) -> FacePlan {
-    let radius = body_radius(radius);
-    let Some(top) = words_top(radius, scale, line, &width_of) else {
-        return FacePlan {
-            radius,
-            symbol_drop: 0.0,
-            reach: radius * LONE_SYMBOL_REACH,
-            baseline: 0,
-            legend: None,
-        };
-    };
-    let reach = radius * SYMBOL_REACH;
-    let legend = worn_legend(control, hatch, sights_only).map(|text| Legend {
-        text,
-        size: scale,
-        width: ink_width(text, scale, &width_of),
-    });
-    FacePlan {
-        radius,
-        symbol_drop: (-radius * SYMBOL_LIFT).min(top as f32 - reach - scale as f32),
-        reach,
-        baseline: top + line * scale,
-        legend,
-    }
-}
-
-fn legend_top(disc: &Disc, thickness: i32, margin: i32, text: (i32, i32)) -> i32 {
-    let (width, height) = text;
-    let half = (width + 1) / 2;
-    let column = (half - 1).max(0) / disc.pixel * disc.pixel;
-    let edge = inner_half(disc.radius, column, disc.pixel, thickness);
-    let preferred = (disc.radius * 0.2).round() as i32;
-    preferred.min(edge - margin - height)
-}
-
-fn draw_face_button(
-    d: &mut impl RaylibDraw,
-    ui: &UiResources,
-    view: &PadView,
-    control: PadControl,
-) {
-    let plan = face_plan(
-        view.layout.face.radius,
-        view.scale,
-        control,
-        (view.hatch, view.layout.sights_only),
-        ui.text_size(1),
-        |text, size| ui.text_width(text, size),
-    );
-    let rest_radius = plan.radius;
+fn draw_face_button(d: &mut impl RaylibDraw, view: &PadView, control: PadControl) {
+    let rest_radius = body_radius(view.layout.face.radius);
     let Some(center) = view.layout.face.button_center(control) else {
         return;
     };
@@ -996,16 +843,11 @@ fn draw_face_button(
     draw_symbol(
         d,
         control,
-        Vector2::new(cx as f32, cy as f32 + plan.symbol_drop),
-        plan.reach,
+        Vector2::new(cx as f32, cy as f32),
+        symbol_reach(view.layout.face.radius),
         glyph_stroke(radius),
         look.glyph,
     );
-    if let Some(legend) = plan.legend {
-        let top = plan.baseline - ui.text_size(legend.size);
-        let at = (cx - legend.width / 2, cy + top);
-        ui.draw_text(d, legend.text, at, legend.size, look.glyph);
-    }
     if let Some(progress) = view.ripple(part, slot) {
         let ring = Disc {
             radius: rest_radius * (1.0 + RIPPLE_GROWTH * progress),
@@ -1321,7 +1163,7 @@ pub fn draw_pad(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
         match part {
             PadPart::Dpad => draw_dpad(d, view),
             PadPart::Button(control) if FACE_CONTROLS.contains(&control) => {
-                draw_face_button(d, ui, view, control)
+                draw_face_button(d, view, control)
             }
             PadPart::Button(control) => draw_button(d, ui, view, control, rect),
         }
@@ -1468,64 +1310,13 @@ mod tests {
         }
     }
 
-    fn legend_width(text: &str, size: i32) -> i32 {
-        let width = match text {
-            "Tir" => 12,
-            "Salto" => 25,
-            _ => 22,
-        };
-        width * size
-    }
-
     #[test]
-    fn the_backflip_button_says_what_the_hatch_does() {
-        assert_eq!(face_legend(PadControl::Square, None), Some("Salto"));
-        assert_eq!(
-            face_legend(PadControl::Square, Some(Hatch::Land)),
-            Some("Sortir")
-        );
-        assert_eq!(
-            face_legend(PadControl::Circle, Some(Hatch::Land)),
-            Some("Saut")
-        );
-    }
-
-    #[test]
-    fn the_cross_says_it_blows_the_sheep_up() {
-        let hatch = Some(Hatch::Detonate);
-        assert_eq!(face_legend(PadControl::Cross, hatch), Some("Boum"));
-        assert_eq!(face_legend(PadControl::Square, hatch), Some("Salto"));
-    }
-
-    #[test]
-    fn face_buttons_write_every_word_at_the_interface_size_or_none() {
-        for (radius, scale, written) in [(27.4, 2, false), (82.0, 2, true), (10.0, 2, false)] {
-            assert_eq!(
-                face_words_fit(radius, scale, 10, legend_width),
-                written,
-                "{radius} {scale}"
-            );
-            for control in FACE_CONTROLS {
-                let plan = face_plan(radius, scale, control, (None, false), 10, legend_width);
-                assert_eq!(
-                    plan.legend.map(|legend| legend.size),
-                    written.then_some(scale)
-                );
-            }
+    fn a_face_button_wears_its_symbol_alone_and_large() {
+        for radius in [10.0, 27.4, 82.0] {
+            let body = body_radius(radius);
+            assert_eq!(symbol_reach(radius), body * SYMBOL_REACH, "{radius}");
+            assert!(symbol_reach(radius) > body * 0.4, "{radius}");
         }
-    }
-
-    #[test]
-    fn one_wide_word_silences_every_face_button() {
-        let wide = |text: &str, size: i32| {
-            let width = if text == "Entrer" { 200 } else { 10 };
-            width * size
-        };
-        assert!(!face_words_fit(82.0, 2, 10, wide));
-        let plan = face_plan(82.0, 2, PadControl::Circle, (None, false), 10, wide);
-        assert!(plan.legend.is_none());
-        assert_eq!(plan.symbol_drop, 0.0);
-        assert!(plan.reach > plan.radius * SYMBOL_REACH);
     }
 
     #[test]
@@ -1541,30 +1332,14 @@ mod tests {
     }
 
     #[test]
-    fn face_words_stay_off_the_bottom_edge() {
+    fn face_symbols_stay_inside_their_button() {
         for height in [360, 375, 390, 430, 600, 768, 1024, 1440] {
             for scale in [1, 2] {
-                let radius = body_radius(pad_layout((height * 2, height), 22, 36).face.radius);
-                let Some(top) = words_top(radius, scale, 10, &legend_width) else {
-                    continue;
-                };
-                let disc = Disc {
-                    center: (0, 0),
-                    radius,
-                    pixel: PIXEL_UNIT * scale,
-                };
-                for text in face_words() {
-                    let width = legend_width(text, scale) - scale;
-                    let text_height = 10 * scale;
-                    for (x, _, inner) in disc.columns(border(scale)) {
-                        if x < (width + 1) / 2 && x + disc.pixel > -(width / 2) {
-                            assert!(
-                                top + text_height + WORD_MARGIN <= inner,
-                                "{height} {scale} {text} {top} {inner}"
-                            );
-                        }
-                    }
-                }
+                let face = pad_layout((height * 2, height), 22, 36).face;
+                let body = body_radius(face.radius);
+                let inner = body - border(scale) as f32;
+                let reach = symbol_reach(face.radius) + glyph_stroke(body) / 2.0;
+                assert!(reach < inner, "{height} {scale} {reach} {inner}");
             }
         }
     }
@@ -1679,14 +1454,6 @@ mod tests {
         assert!(quarter.iter().all(|cell| cell.x >= 100 && cell.y < 100));
         assert!(lit(0.5).iter().all(|cell| cell.x >= 100));
         assert_eq!(lit(1.0).len(), ring_cells(&disc, 4, 1.0).count());
-    }
-
-    #[test]
-    fn the_weapon_button_says_what_is_left_of_it() {
-        let arm = PadControl::Triangle;
-        assert_eq!(worn_legend(arm, None, false), Some("Arme"));
-        assert_eq!(worn_legend(arm, None, true), Some("Viser"));
-        assert_eq!(worn_legend(PadControl::Circle, None, true), Some("Saut"));
     }
 
     #[test]

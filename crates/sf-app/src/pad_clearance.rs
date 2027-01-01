@@ -159,6 +159,7 @@ pub(crate) struct Staging<'a> {
     pub bounded: bool,
     pub obstacles: Vec<Rect>,
     pub covered: Vec<Rect>,
+    pub chips: Vec<Rect>,
     pub pupil: &'a Unit,
     pub targets: Vec<&'a Unit>,
     pub marked: Vec<(IRect, i32)>,
@@ -289,7 +290,20 @@ impl Staging<'_> {
                 .flatten()
                 .filter(|piece| self.hidden(std::slice::from_ref(piece), moved))
                 .count(),
+            self.under_chips(seen, moved),
         )
+    }
+
+    pub(crate) fn veiled(&self, view: StageView) -> usize {
+        self.under_chips(&self.seen(view), (0, 0))
+    }
+
+    fn under_chips(&self, seen: &Seen, (dx, dy): (i32, i32)) -> usize {
+        std::iter::once(&seen.pupil)
+            .chain(&seen.targets)
+            .map(|[body, ..]| body.shifted(dx, dy))
+            .filter(|body| self.chips.iter().any(|chip| chip.intersects(body)))
+            .count()
     }
 
     fn seen(&self, view: StageView) -> Seen {
@@ -325,6 +339,12 @@ impl Staging<'_> {
                 down.extend([rect.y - piece.y - piece.h, rect.y + rect.h - piece.y]);
             }
         }
+        for [body, ..] in std::iter::once(&seen.pupil).chain(&seen.targets) {
+            for chip in &self.chips {
+                across.extend([chip.x - body.x - body.w, chip.x + chip.w - body.x]);
+                down.extend([chip.y - body.y - body.h, chip.y + chip.h - body.y]);
+            }
+        }
         for axis in [&mut across, &mut down] {
             axis.sort_unstable();
             axis.dedup();
@@ -343,7 +363,7 @@ impl Staging<'_> {
             .collect();
         let mut best = (self.cost(view, &seen), (0, 0));
         self.improve(view, &seen, from, single, &mut best);
-        if best.0.0 || best.0.2 > 0 {
+        if best.0.0 || best.0.2 > 0 || best.0.3 > 0 {
             let pairs = across
                 .iter()
                 .flat_map(|dx| down.iter().map(|dy| (*dx, *dy)))
@@ -435,9 +455,9 @@ impl Staging<'_> {
     }
 }
 
-type Cost = (bool, bool, usize);
+type Cost = (bool, bool, usize, usize);
 
-const CLEAR: Cost = (false, false, 0);
+const CLEAR: Cost = (false, false, 0, 0);
 
 struct Seen {
     anchor: (i32, i32),

@@ -296,8 +296,11 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
         names: ctx.key_names,
         pad: &ctx.settings.gamepad,
     };
+    if tutorial && ctx.touch.shown() {
+        return hatch;
+    }
     let sentence_hint = hatch
-        .filter(|_| hatch_bubble_shown(plan.pad_worded, tutorial, help))
+        .filter(|_| hatch_bubble_shown(tutorial, help))
         .map(|hatch| controls.hatch_sentence(hatch));
     let missile = hatch
         .filter(|_| tutorial || help)
@@ -365,7 +368,7 @@ fn draw_hatch(d: &mut impl RaylibDraw, ctx: &mut HudCtx<'_>) -> Option<Hatch> {
     };
     let mut plain = 0;
     if let (Some(said), Some(hint), Some(chip)) = (&said, hints.first(), chips.first()) {
-        ctx.ui.draw_sentence(d, hint, said, chip, scale);
+        ctx.ui.draw_sentence(d, hint, said, chip, (1.0, scale));
         plain = 1;
     }
     ctx.ui

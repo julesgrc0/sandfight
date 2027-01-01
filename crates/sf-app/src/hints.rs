@@ -61,8 +61,8 @@ impl Hatch {
     }
 }
 
-pub fn hatch_bubble_shown(worded: bool, tutorial: bool, help: bool) -> bool {
-    !worded && (tutorial || help)
+pub fn hatch_bubble_shown(tutorial: bool, help: bool) -> bool {
+    tutorial || help
 }
 
 pub fn reminder_hints(pad: &PadLayout) -> Vec<Hint> {
@@ -404,22 +404,6 @@ pub fn hints_in_view(game: &Game, hints: Vec<Hint>) -> Vec<Hint> {
     hints
 }
 
-pub fn told_hints(hints: Vec<Hint>, shown: Option<PadParts>) -> Vec<Hint> {
-    let Some(shown) = shown else {
-        return hints;
-    };
-    let worn = |cap: &Cap| match cap {
-        Cap::Dpad(_) => shown.contains(PadPart::Dpad),
-        Cap::Button(control) => shown.contains(PadPart::Button(*control)),
-        Cap::Text(_) | Cap::Icon(_) => false,
-    };
-    let charge = tr("Maintenir puis lâcher");
-    hints
-        .into_iter()
-        .filter(|hint| hint.label == charge || hint.caps.is_empty() || !hint.caps.iter().all(worn))
-        .collect()
-}
-
 pub fn touch_parts(tips: &[Tip]) -> PadParts {
     let mut parts = PadParts::default();
     for cap in tips.iter().flat_map(|tip| touch_caps(*tip)) {
@@ -467,19 +451,17 @@ mod tests {
     }
 
     #[test]
-    fn the_bubble_never_repeats_the_word_on_the_button() {
-        for (worded, tutorial, help, shown) in [
-            (false, true, false, true),
-            (false, true, true, true),
-            (false, false, true, true),
-            (false, false, false, false),
-            (true, true, true, false),
-            (true, false, true, false),
+    fn the_bubble_speaks_in_a_lesson_or_when_help_is_on() {
+        for (tutorial, help, shown) in [
+            (true, false, true),
+            (true, true, true),
+            (false, true, true),
+            (false, false, false),
         ] {
             assert_eq!(
-                hatch_bubble_shown(worded, tutorial, help),
+                hatch_bubble_shown(tutorial, help),
                 shown,
-                "{worded} {tutorial} {help}"
+                "{tutorial} {help}"
             );
         }
     }

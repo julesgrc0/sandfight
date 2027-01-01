@@ -53,8 +53,7 @@ use crate::setup_layout::{
 };
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
 use crate::time_view::{BUTTON_LABELS, PROMPT, WAITING, choice_buttons, prompt_rect};
-use crate::touch::{FACE_CONTROLS, PadControl};
-use crate::touch_view::{face_plan, face_words_fit};
+use crate::touch_view::symbol_reach;
 use crate::tutorial::{
     VEHICLES, end_content, lesson_end_content, lessons, level_total, limit_text, mission_status,
     short_limit_text, short_status,
@@ -1625,81 +1624,13 @@ fn every_blast_prompt_fits() {
 
 #[test]
 fn every_face_button_keeps_its_symbol_in_place() {
-    let mut audit = Audit::new();
-    let line = audit.font.height() as i32;
-    let states = [
-        None,
-        Some(Hatch::Board),
-        Some(Hatch::Leave),
-        Some(Hatch::Quit),
-        Some(Hatch::Land),
-        Some(Hatch::Waiting),
-        Some(Hatch::Detonate),
-    ];
-    in_every_language(|| {
-        for (screen, coarse) in TEST_SCREENS {
-            let scale = ui_scale(screen, coarse);
-            audit.scale = 1;
-            let safe = SafeScreen::new(screen, Insets::default(), scale);
-            let radius = safe.pad().face.radius;
-            let mut places = Vec::new();
-            for control in FACE_CONTROLS {
-                let sights: &[bool] = if control == PadControl::Triangle {
-                    &[false, true]
-                } else {
-                    &[false]
-                };
-                for (hatch, &sights_only) in states
-                    .into_iter()
-                    .flat_map(|hatch| sights.iter().map(move |only| (hatch, only)))
-                {
-                    let plan = face_plan(
-                        radius,
-                        scale,
-                        control,
-                        (hatch, sights_only),
-                        line,
-                        |text, size| audit.width(text) * size,
-                    );
-                    places.push((plan.symbol_drop, plan.baseline));
-                    let what = format!("{screen:?} {} {control:?} {hatch:?}", current().code());
-                    let written =
-                        face_words_fit(radius, scale, line, |text, size| audit.width(text) * size);
-                    let worded = control != PadControl::Cross
-                        || matches!(hatch, None | Some(Hatch::Detonate));
-                    let Some(legend) = plan.legend else {
-                        if written && worded {
-                            audit.failures.push(format!("{what}: no word"));
-                        }
-                        continue;
-                    };
-                    if !written {
-                        audit.failures.push(format!(
-                            "{what}: {} while the others are silent",
-                            legend.text
-                        ));
-                    }
-                    if legend.size != scale {
-                        audit
-                            .failures
-                            .push(format!("{what}: {} at {}", legend.text, legend.size));
-                    }
-                    let across = legend.width as f32 / 2.0;
-                    let down = plan.baseline as f32;
-                    if across.hypot(down) > plan.radius - 2.0 {
-                        audit
-                            .failures
-                            .push(format!("{what}: {} leaves the disc", legend.text));
-                    }
-                }
-            }
-            assert!(
-                places.windows(2).all(|pair| pair[0] == pair[1]),
-                "{screen:?} {places:?}"
-            );
-        }
-    });
-    audit.assert_clean();
+    for (screen, coarse) in TEST_SCREENS {
+        let scale = ui_scale(screen, coarse);
+        let safe = SafeScreen::new(screen, Insets::default(), scale);
+        let radius = safe.pad().face.radius;
+        let body = radius * 0.9;
+        assert!(symbol_reach(radius) < body - 2.0, "{screen:?} {radius}");
+    }
 }
 
 #[test]
