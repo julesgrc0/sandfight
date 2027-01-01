@@ -598,11 +598,15 @@ pub fn hint_zone(safe: &SafeScreen, pad: Option<&PadLayout>, widest: i32) -> Rec
 
 fn face_floor(safe: &SafeScreen, pad: Option<&PadLayout>) -> i32 {
     let weapons = PadPart::Button(PadControl::Triangle);
-    let resting = pad.map(|pad| PadLayout {
-        shown: pad.shown.without(weapons),
+    let lower = pad.map(|pad| PadLayout {
+        shown: if pad.sights_only {
+            pad.shown.without(weapons)
+        } else {
+            pad.shown
+        },
         ..pad.clone()
     });
-    resting.map_or(safe.area.y + safe.area.h, |pad| pad_gap(safe, &pad).top)
+    lower.map_or(safe.area.y + safe.area.h, |pad| pad_gap(safe, &pad).top)
 }
 
 pub fn clear_rects(safe: &SafeScreen, pad: Option<&PadLayout>, top: i32, band: i32) -> Vec<Rect> {

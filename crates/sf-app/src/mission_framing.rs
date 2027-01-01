@@ -250,6 +250,7 @@ pub fn mission_framing(
         let mut pad = safe.pad();
         pad.shown = parts;
         mission_layout(&mut pad, mission_offers_weapons(course.mission()));
+        pad.sights_only = !course.mission().swaps_weapons();
         pad
     });
     let weapon = course.game().selected_weapon();
