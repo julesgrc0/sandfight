@@ -1,7 +1,5 @@
-use crate::hud::{player_name, round_title};
-use crate::layout::{Rect, TEXT_ROWS};
-use crate::menu_plan::{EDGE, MENU_WIDTH, MenuMetrics};
-use sf_lang::{fill, tr};
+use crate::layout::Rect;
+use crate::menu_plan::{EDGE, MenuMetrics};
 
 const BACK_WIDTH: i32 = 80;
 const ACTION_WIDTH: i32 = 88;
@@ -10,63 +8,16 @@ const COMPACT_WIDTH: i32 = 360;
 
 const ROOMY_HEIGHT: i32 = 360;
 
-const LAST_PLAYER: u8 = 7;
-const LONGEST_ROUND: u32 = 99;
+const WIDEST_BAR_TITLE: i32 = 72;
 
-const BAR_TITLES: [&str; 5] = [
-    "Apparence",
-    "Réglages",
-    "Partie locale",
-    "Salon",
-    "Tutoriel",
-];
-
-const MENU_TITLES: [&str; 10] = [
-    "Sand Fight",
-    "Jouer",
-    "En ligne",
-    "Pause",
-    "Développement",
-    "Rejoindre",
-    "À proximité",
-    "Fin de la partie",
-    "Erreur",
-    "Bluetooth",
-];
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScreenTitles {
-    pub bar: Vec<String>,
-    pub menu: Vec<String>,
-}
-
-pub fn screen_titles() -> ScreenTitles {
-    let named = |titles: &[&'static str]| -> Vec<String> {
-        titles.iter().map(|&title| tr(title).to_string()).collect()
-    };
-    let turn = fill(tr("Tour de {0}"), &[&player_name(LAST_PLAYER)]);
-    let mut menu = named(&MENU_TITLES);
-    menu.extend([turn, round_title(LONGEST_ROUND)]);
-    ScreenTitles {
-        bar: named(&BAR_TITLES),
-        menu,
+pub fn screen_title_scale(screen: (i32, i32), metrics: MenuMetrics) -> i32 {
+    let double = 2 * metrics.scale;
+    let room = compact_plan(screen, metrics, false, true).title.w;
+    if WIDEST_BAR_TITLE * double <= room {
+        double
+    } else {
+        metrics.scale
     }
-}
-
-pub fn screen_title_scale(
-    screen: (i32, i32),
-    metrics: MenuMetrics,
-    widest_bar: i32,
-    widest_menu: i32,
-) -> i32 {
-    let scale = metrics.scale;
-    let bar = compact_plan(screen, metrics, false, true).title;
-    let menu = (MENU_WIDTH * scale).min(screen.0 - 2 * EDGE * scale);
-    let double = 2 * scale;
-    let fits = widest_bar * double <= bar.w
-        && widest_menu * double <= menu
-        && TEXT_ROWS * double <= bar.h + metrics.gap() * scale;
-    if fits { double } else { scale }
 }
 
 pub fn compact_button(screen: (i32, i32), metrics: MenuMetrics) -> i32 {
@@ -186,15 +137,13 @@ mod tests {
     }
 
     #[test]
-    fn a_screen_title_is_double_unless_the_widest_one_does_not_fit() {
+    fn a_screen_title_is_double_unless_the_screen_is_too_narrow() {
         let phone = MenuMetrics {
             scale: 1,
             coarse: true,
         };
-        assert_eq!(screen_title_scale((568, 320), phone, 70, 90), 2);
-        assert_eq!(screen_title_scale((568, 320), phone, 10_000, 90), 1);
-        assert_eq!(screen_title_scale((568, 320), phone, 70, 101), 1);
-        assert_eq!(screen_title_scale((320, 568), phone, 70, 90), 1);
+        assert_eq!(screen_title_scale((568, 320), phone), 2);
+        assert_eq!(screen_title_scale((320, 568), phone), 1);
     }
 
     fn inside(rect: &Rect, screen: (i32, i32)) -> bool {

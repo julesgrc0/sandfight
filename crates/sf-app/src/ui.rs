@@ -1,7 +1,7 @@
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brief_tap::BriefTap;
 use crate::brush::{MAX_RADIUS, MIN_RADIUS};
-use crate::compact_plan::{screen_title_scale, screen_titles};
+use crate::compact_plan::screen_title_scale;
 use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::general_settings::{GENERAL_OPTIONS, GeneralOption, value_room};
@@ -657,13 +657,7 @@ impl UiResources {
     }
 
     pub(crate) fn title_size(&self, area: (i32, i32), scale: i32) -> i32 {
-        let titles = screen_titles();
-        let widest = |texts: &[String]| {
-            let widths = texts.iter().map(|title| self.text_width(title, 1));
-            widths.max().unwrap_or(0)
-        };
-        let (bar, menu) = (widest(&titles.bar), widest(&titles.menu));
-        screen_title_scale(area, self.metrics(scale), bar, menu)
+        screen_title_scale(area, self.metrics(scale))
     }
 
     pub(crate) fn text_width(&self, text: &str, scale: i32) -> i32 {
