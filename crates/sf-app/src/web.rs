@@ -1,5 +1,6 @@
 use crate::app::App;
 use crate::deeplink::link_from_hash;
+use crate::haptics::Buzz;
 use crate::hardware::Hardware;
 use crate::layout::Insets;
 use crate::resize::{ResizeGate, SizedWindow, apply_size, resize_target};
@@ -28,6 +29,8 @@ unsafe extern "C" {
     fn sf_resume_take(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_profile_save(bytes: *const u8, length: c_int, name: *const c_char);
     fn sf_pointer_coarse() -> c_int;
+    fn sf_vibration_available() -> c_int;
+    fn sf_vibrate(millis: c_int);
     fn sf_user_gestured() -> c_int;
     fn sf_online() -> c_int;
     fn sf_language_request(choice: *const c_char);
@@ -301,6 +304,14 @@ pub fn copy_text(text: &str) -> bool {
 
 pub fn share_base() -> Option<String> {
     Some(page_base())
+}
+
+pub fn vibration_available() -> bool {
+    unsafe { sf_vibration_available() != 0 }
+}
+
+pub fn vibrate(buzz: Buzz) {
+    unsafe { sf_vibrate(c_int::from(buzz.millis())) };
 }
 
 pub fn pointer_coarse() -> bool {

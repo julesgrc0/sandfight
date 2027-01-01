@@ -1,3 +1,4 @@
+use crate::haptics::Buzz;
 use std::collections::VecDeque;
 
 const UNKNOWN_KEYBOARD: u32 = 0;
@@ -24,6 +25,16 @@ pub enum Injection {
     Text(char),
     Press(Key),
     Release(Key),
+}
+
+pub const IMPACT_STYLES: usize = 3;
+
+pub fn impact_style(buzz: Buzz) -> usize {
+    match buzz {
+        Buzz::Press => 0,
+        Buzz::Toggle | Buzz::Shot => 1,
+        Buzz::Hurt | Buzz::Blast => 2,
+    }
 }
 
 pub fn soft_key(keyboard: u32, scancode: i32) -> SoftKey {
@@ -202,6 +213,20 @@ mod tests {
         dismissal.hidden(true);
         dismissal.clear();
         assert!(!dismissal.take());
+    }
+
+    #[test]
+    fn a_stronger_buzz_takes_a_heavier_impact() {
+        let styles = [
+            Buzz::Press,
+            Buzz::Toggle,
+            Buzz::Shot,
+            Buzz::Hurt,
+            Buzz::Blast,
+        ]
+        .map(impact_style);
+        assert_eq!(styles, [0, 1, 1, 2, 2]);
+        assert!(styles.iter().all(|style| *style < IMPACT_STYLES));
     }
 
     #[test]

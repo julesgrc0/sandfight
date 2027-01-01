@@ -489,6 +489,8 @@ pub struct TouchFrame {
     pub arm_ring: Option<f32>,
     pub arm_dark: bool,
     pub sights_hint: bool,
+    pub tapped: bool,
+    pub toggled: bool,
 }
 
 fn merge_actions(target: &mut Vec<Action>, extra: &[Action]) {
@@ -690,6 +692,14 @@ impl TouchTracker {
             pressed.push(fuse_action(next_fuse(context.fuse_seconds)));
         }
         frame.options_pressed = newly(PadControl::Options, &self.previous_controls);
+        let idle = context.layout.idle;
+        let pushed_button = controls.iter().any(|control| {
+            !idle.contains(PadPart::Button(*control)) && !self.previous_controls.contains(control)
+        });
+        let pushed_arm = !idle.contains(PadPart::Dpad)
+            && dpad.actions().iter().any(|action| pressed.contains(action));
+        frame.tapped = pushed_button || pushed_arm;
+        frame.toggled = arm.toggled;
         self.previous_actions.clone_from(&down);
         self.previous_controls.clone_from(&controls);
         frame.actions_down = down;
@@ -1150,6 +1160,42 @@ mod tests {
             for area in [hud.top_bar, hud.timer, hud.wind, hud.season, hud.teams] {
                 assert!(!chat.intersects(&area), "{screen:?} {area:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_button_or_an_arm_taps_once_when_pushed_and_never_at_rest() {
+        let mut layout = layout();
+        let fire = at(&layout, PadControl::Cross);
+        let mut tracker = TouchTracker::default();
+        let down = [touch(1, fire.0, fire.1)];
+        assert!(run(&mut tracker, &layout, &down).tapped);
+        assert!(!run(&mut tracker, &layout, &down).tapped);
+        assert!(!run(&mut tracker, &layout, &[]).tapped);
+        let left = off_center(&layout, -0.4, 0.0);
+        let up = off_center(&layout, 0.0, -0.4);
+        assert!(run(&mut tracker, &layout, &[touch(2, left.0, left.1)]).tapped);
+        assert!(run(&mut tracker, &layout, &[touch(2, up.0, up.1)]).tapped);
+        assert!(!run(&mut tracker, &layout, &[touch(2, up.0, up.1)]).tapped);
+        layout.idle.insert(PadPart::Button(PadControl::Cross));
+        layout.idle.insert(PadPart::Dpad);
+        let mut tracker = TouchTracker::default();
+        assert!(!run(&mut tracker, &layout, &down).tapped);
+        assert!(!run(&mut tracker, &layout, &[touch(2, left.0, left.1)]).tapped);
+    }
+
+    #[test]
+    fn the_long_press_toggles_exactly_once_each_way() {
+        let mut layout = layout();
+        layout.fine = true;
+        let arm = at(&layout, PadControl::Triangle);
+        let mut tracker = TouchTracker::default();
+        for finger in [1, 2] {
+            let toggles = (0..60)
+                .filter(|_| run(&mut tracker, &layout, &[touch(finger, arm.0, arm.1)]).toggled)
+                .count();
+            assert_eq!(toggles, 1, "{finger}");
+            assert!(!run(&mut tracker, &layout, &[]).toggled);
         }
     }
 

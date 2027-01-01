@@ -1,11 +1,12 @@
 use crate::bindings::{ALL_ACTIONS, Action, SLOTS, displayable_glyph};
 use crate::compact_plan::{compact_plan, is_compact};
-use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
+use crate::general_settings::{GENERAL_OPTIONS, GeneralOption, general_options};
 use crate::graphics::{PRESETS, Preset, options};
 use crate::input::Key;
 use crate::layout::Rect;
 use crate::list_scroll::ListScroll;
 use crate::menu_plan::MenuMetrics;
+use crate::platform;
 use crate::zoom_sensitivity::{SliderDrag, slider_parts};
 use sf_lang::{fill, tr};
 
@@ -73,7 +74,7 @@ impl SettingsTab {
 
     pub fn row_count(self, web: bool) -> usize {
         match self {
-            SettingsTab::General => GENERAL_OPTIONS.len(),
+            SettingsTab::General => general_options(platform::vibration_available()).len(),
             SettingsTab::Graphics => options(web).len(),
             SettingsTab::Keyboard | SettingsTab::Gamepad => ALL_ACTIONS.len(),
         }

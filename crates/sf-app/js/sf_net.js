@@ -393,6 +393,22 @@ addToLibrary({
   sf_pointer_coarse__sig: 'i',
   sf_pointer_coarse: () => (window.matchMedia('(pointer: coarse)').matches ? 1 : 0),
 
+  sf_vibration_available__sig: 'i',
+  sf_vibration_available: () =>
+    typeof navigator.vibrate === 'function' && window.matchMedia('(pointer: coarse)').matches ? 1 : 0,
+
+  sf_vibrate__sig: 'vi',
+  sf_vibrate: (millis) => {
+    if (typeof navigator.vibrate !== 'function' || document.hidden) {
+      return;
+    }
+    try {
+      navigator.vibrate(millis);
+    } catch {
+      return;
+    }
+  },
+
   sf_online__sig: 'i',
   sf_online: () => (navigator.onLine ? 1 : 0),
 

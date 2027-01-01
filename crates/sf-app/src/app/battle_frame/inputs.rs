@@ -291,6 +291,7 @@ impl App {
         if self.touch.frame().sights_hint {
             run.fine_aim.hint(run.clock);
         }
+        run.haptics.note_touch(self.touch.frame());
         let reminded = run.mission.is_none()
             && self.settings.game_help
             && self.touch.shown()

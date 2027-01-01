@@ -58,9 +58,10 @@ impl App {
                 .any(|projectile| projectile.load == Load::Shell);
             let fire_held = given.buttons.contains(Buttons::FIRE);
             let game = source.game()?;
+            let own_turn = local_human_turn(&run.seats, source, game);
             run.fine_aim.observe(
                 given.buttons.contains(Buttons::PRECISE),
-                local_human_turn(&run.seats, source, game) && sight_of(game).is_some(),
+                own_turn && sight_of(game).is_some(),
                 run.clock,
             );
             source.advance(given);
@@ -116,6 +117,15 @@ impl App {
             run.reactions.observe(&events[visible..], source.game()?);
             run.director.observe(&events[visible..], source.game()?);
             let events = &events[visible..];
+            let locals = local_players(&run.seats, source);
+            let units = source.game()?.units();
+            for event in events {
+                run.haptics.note(event_buzz(event, own_turn, |unit| {
+                    units
+                        .get(usize::from(unit))
+                        .is_some_and(|unit| locals.contains(&unit.player))
+                }));
+            }
             let moment = EventMoment {
                 game: source.game()?,
                 events,

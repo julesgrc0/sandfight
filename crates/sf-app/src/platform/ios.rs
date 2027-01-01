@@ -1,5 +1,8 @@
-use super::ios_rules::{Dismissal, Injection, Key, Silence, SoftKey, Typing, soft_key};
+use super::ios_rules::{
+    Dismissal, IMPACT_STYLES, Injection, Key, Silence, SoftKey, Typing, impact_style, soft_key,
+};
 use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
+use crate::haptics::Buzz;
 use crate::layout::{Insets, Rect};
 use crate::touch::{TouchPoint, remember_tap};
 use raylib::ffi;
@@ -24,6 +27,18 @@ static DISMISSAL: Mutex<Dismissal> = Mutex::new(Dismissal::new());
 static LAUNCH_LINK: Mutex<Option<String>> = Mutex::new(None);
 static TYPED_TEXT: Mutex<[u8; 8]> = Mutex::new([0; 8]);
 static TOUCH_DOWNS: Mutex<Vec<TouchPoint>> = Mutex::new(Vec::new());
+
+type Message = unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void;
+type StyledMessage = unsafe extern "C" fn(*mut c_void, *mut c_void, isize) -> *mut c_void;
+
+static GENERATORS: Mutex<[usize; IMPACT_STYLES]> = Mutex::new([0; IMPACT_STYLES]);
+
+#[link(name = "objc")]
+unsafe extern "C" {
+    fn objc_getClass(name: *const c_char) -> *mut c_void;
+    fn sel_registerName(name: *const c_char) -> *mut c_void;
+    fn objc_msgSend();
+}
 
 unsafe extern "C" {
     fn glBindFramebuffer(target: u32, framebuffer: u32);
@@ -430,6 +445,44 @@ pub fn safe_insets(screen: (i32, i32)) -> Insets {
         top: safe.y,
         right: screen.0 - safe.x - safe.w,
         bottom: screen.1 - safe.y - safe.h,
+    }
+}
+
+fn new_generator(style: usize) -> *mut c_void {
+    unsafe {
+        let send = objc_msgSend as *const c_void;
+        let message = std::mem::transmute::<*const c_void, Message>(send);
+        let styled = std::mem::transmute::<*const c_void, StyledMessage>(send);
+        let class = objc_getClass(c"UIImpactFeedbackGenerator".as_ptr());
+        if class.is_null() {
+            return ptr::null_mut();
+        }
+        let allocated = message(class, sel_registerName(c"alloc".as_ptr()));
+        let initialise = sel_registerName(c"initWithStyle:".as_ptr());
+        styled(allocated, initialise, style as isize)
+    }
+}
+
+pub fn vibration_available() -> bool {
+    !unsafe { SDL_IsTablet() }
+}
+
+pub fn vibrate(buzz: Buzz) {
+    if SUSPENDED.load(Ordering::Relaxed) {
+        return;
+    }
+    let style = impact_style(buzz);
+    let mut generators = locked(&GENERATORS);
+    if generators[style] == 0 {
+        generators[style] = new_generator(style) as usize;
+    }
+    let generator = generators[style] as *mut c_void;
+    if generator.is_null() {
+        return;
+    }
+    unsafe {
+        let message = std::mem::transmute::<*const c_void, Message>(objc_msgSend as *const c_void);
+        message(generator, sel_registerName(c"impactOccurred".as_ptr()));
     }
 }
 

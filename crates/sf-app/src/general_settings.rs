@@ -11,17 +11,38 @@ pub enum GeneralOption {
     Volume,
     ZoomSensitivity,
     Touch(TouchOption),
+    Vibration,
     PlayerBubbles,
     GameHelp,
     ShowStats,
 }
 
-pub const GENERAL_OPTIONS: [GeneralOption; 8] = [
+const SILENT_GENERAL_OPTIONS: [GeneralOption; 8] = [
     GeneralOption::Language,
     GeneralOption::Volume,
     GeneralOption::ZoomSensitivity,
     GeneralOption::Touch(TouchOption::Controls),
     GeneralOption::Touch(TouchOption::Opacity),
+    GeneralOption::PlayerBubbles,
+    GeneralOption::GameHelp,
+    GeneralOption::ShowStats,
+];
+
+pub fn general_options(vibrates: bool) -> &'static [GeneralOption] {
+    if vibrates {
+        &GENERAL_OPTIONS
+    } else {
+        &SILENT_GENERAL_OPTIONS
+    }
+}
+
+pub const GENERAL_OPTIONS: [GeneralOption; 9] = [
+    GeneralOption::Language,
+    GeneralOption::Volume,
+    GeneralOption::ZoomSensitivity,
+    GeneralOption::Touch(TouchOption::Controls),
+    GeneralOption::Touch(TouchOption::Opacity),
+    GeneralOption::Vibration,
     GeneralOption::PlayerBubbles,
     GeneralOption::GameHelp,
     GeneralOption::ShowStats,
@@ -34,6 +55,7 @@ impl GeneralOption {
             GeneralOption::Volume => "Volume",
             GeneralOption::ZoomSensitivity => "Sensibilité du zoom",
             GeneralOption::Touch(option) => option.label(),
+            GeneralOption::Vibration => "Vibrations",
             GeneralOption::PlayerBubbles => "Bulles des joueurs",
             GeneralOption::GameHelp => "Aides en jeu",
             GeneralOption::ShowStats => "Afficher les performances",
@@ -46,6 +68,7 @@ impl GeneralOption {
             GeneralOption::Volume => "Niveau sonore de tous les effets",
             GeneralOption::ZoomSensitivity => "Vitesse du zoom à la molette et au pincement",
             GeneralOption::Touch(option) => option.help(),
+            GeneralOption::Vibration => "Le téléphone vibre aux appuis, aux tirs et aux dégâts.",
             GeneralOption::PlayerBubbles => {
                 "Répliques au-dessus des joueurs humains. Les bots parlent toujours."
             }
@@ -111,6 +134,7 @@ impl Settings {
             GeneralOption::Volume => tr(self.volume.label()).to_string(),
             GeneralOption::ZoomSensitivity => self.zoom_sensitivity.label(),
             GeneralOption::Touch(option) => tr(self.touch.value_label(option)).to_string(),
+            GeneralOption::Vibration => yes_no(self.vibration),
             GeneralOption::PlayerBubbles => yes_no(self.player_bubbles),
             GeneralOption::GameHelp => yes_no(self.game_help),
             GeneralOption::ShowStats => yes_no(self.graphics.show_stats),
@@ -139,6 +163,7 @@ impl Settings {
                 self.zoom_sensitivity = self.zoom_sensitivity.stepped(direction);
             }
             GeneralOption::Touch(option) => self.touch.step(option, direction),
+            GeneralOption::Vibration => self.vibration = !self.vibration,
             GeneralOption::PlayerBubbles => self.player_bubbles = !self.player_bubbles,
             GeneralOption::GameHelp => self.game_help = !self.game_help,
             GeneralOption::ShowStats => self.graphics.show_stats = !self.graphics.show_stats,
@@ -150,6 +175,7 @@ impl Settings {
         self.volume = Default::default();
         self.zoom_sensitivity = Default::default();
         self.touch = Default::default();
+        self.vibration = true;
         self.player_bubbles = false;
         self.game_help = true;
         self.graphics.show_stats = false;
@@ -183,6 +209,7 @@ mod tests {
                 "Sensibilité du zoom",
                 "Commandes tactiles",
                 "Opacité",
+                "Vibrations",
                 "Bulles des joueurs",
                 "Aides en jeu",
                 "Afficher les performances"
@@ -193,6 +220,36 @@ mod tests {
                 .iter()
                 .all(|option| !option.help().is_empty())
         );
+    }
+
+    #[test]
+    fn the_vibration_row_needs_a_device_that_vibrates() {
+        let option = GeneralOption::Vibration;
+        assert!(general_options(true).contains(&option));
+        let silent = general_options(false);
+        assert!(!silent.contains(&option));
+        assert_eq!(silent.len() + 1, general_options(true).len());
+        assert_eq!(
+            general_options(true)
+                .iter()
+                .filter(|other| **other != option)
+                .collect::<Vec<_>>(),
+            silent.iter().collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn vibrations_start_on_and_step_off() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.general_value(GeneralOption::Vibration), "Oui");
+        settings.step_general(GeneralOption::Vibration, 1);
+        assert_eq!(settings.general_value(GeneralOption::Vibration), "Non");
+        settings.reset_general();
+        assert!(settings.vibration);
+        let old = Settings::parse(r#"{"version":1,"game_help":false}"#).expect("old save");
+        assert!(old.vibration && !old.game_help);
+        let kept = Settings::parse(r#"{"version":1,"vibration":false}"#).expect("save");
+        assert!(!kept.vibration);
     }
 
     #[test]

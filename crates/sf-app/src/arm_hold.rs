@@ -30,6 +30,7 @@ pub struct ArmOutcome {
     pub fine: bool,
     pub ring: Option<f32>,
     pub dark: bool,
+    pub toggled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -58,6 +59,7 @@ impl ArmHold {
                 let seconds = seconds + sample.seconds;
                 if sample.fine && seconds >= ARM_HOLD_SECONDS - ARM_HOLD_SLACK {
                     self.fine = !self.fine;
+                    outcome.toggled = true;
                     ArmPress::Spent
                 } else {
                     ArmPress::Holding { finger, seconds }
