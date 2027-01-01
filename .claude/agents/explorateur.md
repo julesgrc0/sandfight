@@ -28,7 +28,9 @@ Passe cette liste de contrôle sur TOUTE capture du jeu, même quand le brief ne
 5. deux marques sur la même unité ; marque décalée de l'unité, sous ses pieds ou sur son nombre de vie ;
 6. texte coupé, minuscule (moins de 1,5 % de la hauteur) ou peu contrasté ;
 7. élément qui change de place ou de taille d'un niveau à l'autre sans raison ;
-8. aide qui répète un bouton déjà visible.
+8. aide qui répète un bouton déjà visible ;
+9. texte d'une autre taille que ses semblables (mesure la hauteur des majuscules : texte courant, ou double pour un titre) ;
+10. texte à moins de 3 px de son cadre.
 
 Termine par un rapport "Défauts vus" : une ligne par défaut avec élément, image, x, y, largeur, hauteur et gravité ; écris "aucun" si la liste ne relève rien.
 
