@@ -187,6 +187,7 @@ impl TrialStage {
                 ripples: &self.ripples,
                 readout: None,
                 fine: None,
+                pad_covers: &[],
                 sight: None,
                 scale,
             },

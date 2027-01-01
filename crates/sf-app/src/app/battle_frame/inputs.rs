@@ -224,6 +224,11 @@ impl App {
         } else {
             run.controls.menu_open().then_some(hud.weapon_menu)
         };
+        let pad_covers = if self.touch.shown() && !ending {
+            pad.parts().into_iter().map(|(_, rect)| rect).collect()
+        } else {
+            Vec::new()
+        };
         FrameLayout {
             plan: FramePlan {
                 screen,
@@ -233,6 +238,7 @@ impl App {
                 hud,
                 bar,
                 pad,
+                pad_covers,
                 blocked,
                 chat_layout,
                 playground_layout,

@@ -49,7 +49,7 @@ use crate::setup_layout::{
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
 use crate::time_view::{BUTTON_LABELS, PROMPT, WAITING, choice_buttons, prompt_rect};
 use crate::touch::{FACE_CONTROLS, PadControl};
-use crate::touch_view::face_plan;
+use crate::touch_view::{face_plan, face_words_fit};
 use crate::tutorial::{
     VEHICLES, end_content, lesson_end_content, lessons, level_total, limit_text, mission_status,
     short_limit_text, short_status,
@@ -1465,22 +1465,30 @@ fn every_face_button_keeps_its_symbol_in_place() {
                     );
                     places.push((plan.symbol_drop, plan.baseline));
                     let what = format!("{screen:?} {} {control:?} {hatch:?}", current().code());
+                    let written =
+                        face_words_fit(radius, scale, line, |text, size| audit.width(text) * size);
+                    let worded = control != PadControl::Cross
+                        || matches!(hatch, None | Some(Hatch::Detonate));
                     let Some(legend) = plan.legend else {
-                        let worded = match control {
-                            PadControl::Cross => hatch == Some(Hatch::Detonate),
-                            PadControl::Square => {
-                                hatch.is_some_and(|hatch| hatch != Hatch::Detonate)
-                            }
-                            _ => false,
-                        };
-                        if worded {
+                        if written && worded {
                             audit.failures.push(format!("{what}: no word"));
                         }
                         continue;
                     };
+                    if !written {
+                        audit.failures.push(format!(
+                            "{what}: {} while the others are silent",
+                            legend.text
+                        ));
+                    }
+                    if legend.size != scale {
+                        audit
+                            .failures
+                            .push(format!("{what}: {} at {}", legend.text, legend.size));
+                    }
                     let across = legend.width as f32 / 2.0;
                     let down = plan.baseline as f32;
-                    if across.hypot(down) > plan.radius {
+                    if across.hypot(down) > plan.radius - 2.0 {
                         audit
                             .failures
                             .push(format!("{what}: {} leaves the disc", legend.text));

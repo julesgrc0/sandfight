@@ -30,7 +30,10 @@ const RIPPLE_ALPHA: f32 = 0.6;
 const PIXEL_UNIT: i32 = 2;
 const TILT_UNIT: i32 = 2;
 const ICON_SIZE: i32 = 16;
-const LEGEND_WIDTH: f32 = 1.5;
+const SYMBOL_REACH: f32 = 0.32;
+const LONE_SYMBOL_REACH: f32 = 0.45;
+const SYMBOL_LIFT: f32 = 0.25;
+const WORD_MARGIN: i32 = 2;
 const FACE_BODY: f32 = 0.9;
 const BODY_LIFT: f32 = 0.15;
 const FILLED_REST_LIFT: f32 = 0.4;
@@ -82,6 +85,7 @@ impl PadSlot {
 pub struct PadAnim {
     slots: [PadSlot; SLOTS],
     arm_ring: Option<f32>,
+    arm_dark: bool,
 }
 
 impl PadAnim {
@@ -97,6 +101,8 @@ impl PadAnim {
             slot.update(held, dt);
         }
         self.arm_ring = frame.arm_ring;
+        let weapon_held = frame.held_controls.contains(&PadControl::Triangle);
+        self.arm_dark = frame.arm_dark || (self.arm_dark && !weapon_held);
     }
 
     fn press(&self, slot: usize) -> f32 {
@@ -811,39 +817,22 @@ fn worn_legend(
     sights_only: bool,
 ) -> Option<&'static str> {
     if control == PadControl::Triangle && sights_only {
-        return Some(tr("Visée"));
+        return Some(tr("Viser"));
     }
     face_legend(control, hatch)
 }
 
-fn face_labels() -> impl Iterator<Item = &'static str> {
-    FACE_CONTROLS
-        .into_iter()
-        .flat_map(|control| {
-            [
-                None,
-                Some(Hatch::Board),
-                Some(Hatch::Leave),
-                Some(Hatch::Detonate),
-            ]
-            .into_iter()
-            .filter_map(move |hatch| face_legend(control, hatch))
-        })
-        .chain(worn_legend(PadControl::Triangle, None, true))
-}
-
-fn resting_labels() -> impl Iterator<Item = &'static str> {
-    FACE_CONTROLS
-        .into_iter()
-        .filter_map(|control| face_legend(control, None))
-        .chain(worn_legend(PadControl::Triangle, None, true))
-}
-
-fn hatch_word(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
-    hatch
-        .filter(|&hatch| (hatch == Hatch::Detonate) == (control == PadControl::Cross))
-        .filter(|_| matches!(control, PadControl::Cross | PadControl::Square))
-        .and_then(|_| face_legend(control, hatch))
+fn face_words() -> [&'static str; 8] {
+    [
+        tr("Saut"),
+        tr("Salto"),
+        tr("Tir"),
+        tr("Arme"),
+        tr("Viser"),
+        tr("Entrer"),
+        tr("Sortir"),
+        tr("Boum"),
+    ]
 }
 
 fn body_radius(radius: f32) -> f32 {
@@ -854,14 +843,45 @@ fn ink_width(text: &str, size: i32, width_of: &impl Fn(&str, i32) -> i32) -> i32
     width_of(text, size) - size
 }
 
-fn legend_fits(radius: f32, size: i32, text: &str, width_of: &impl Fn(&str, i32) -> i32) -> bool {
-    ink_width(text, size, width_of) as f32 <= radius * LEGEND_WIDTH
+fn words_top(
+    radius: f32,
+    scale: i32,
+    line: i32,
+    width_of: &impl Fn(&str, i32) -> i32,
+) -> Option<i32> {
+    let disc = Disc {
+        center: (0, 0),
+        radius,
+        pixel: PIXEL_UNIT * scale,
+    };
+    let inner = radius - border(scale) as f32;
+    let reach = radius * SYMBOL_REACH;
+    let height = line * scale;
+    let mut shared = i32::MAX;
+    for word in face_words() {
+        let width = ink_width(word, scale, width_of);
+        if (width + 1) as f32 / 2.0 + WORD_MARGIN as f32 > inner {
+            return None;
+        }
+        shared = shared.min(legend_top(
+            &disc,
+            border(scale),
+            WORD_MARGIN,
+            (width, height),
+        ));
+    }
+    let lifted = (-radius * SYMBOL_LIFT).min(shared as f32 - reach - scale as f32);
+    (lifted - reach >= WORD_MARGIN as f32 - inner).then_some(shared)
 }
 
-fn legend_scale(radius: f32, scale: i32, width_of: impl Fn(&str, i32) -> i32) -> Option<i32> {
-    (1..=scale)
-        .rev()
-        .find(|&size| resting_labels().all(|text| legend_fits(radius, size, text, &width_of)))
+#[cfg(test)]
+pub(crate) fn face_words_fit(
+    radius: f32,
+    scale: i32,
+    line: i32,
+    width_of: impl Fn(&str, i32) -> i32,
+) -> bool {
+    words_top(body_radius(radius), scale, line, &width_of).is_some()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -889,42 +909,26 @@ pub(crate) fn face_plan(
     width_of: impl Fn(&str, i32) -> i32,
 ) -> FacePlan {
     let radius = body_radius(radius);
-    let disc = Disc {
-        center: (0, 0),
-        radius,
-        pixel: PIXEL_UNIT * scale,
+    let Some(top) = words_top(radius, scale, line, &width_of) else {
+        return FacePlan {
+            radius,
+            symbol_drop: 0.0,
+            reach: radius * LONE_SYMBOL_REACH,
+            baseline: 0,
+            legend: None,
+        };
     };
-    let shared = legend_scale(radius, scale, &width_of);
-    let size = shared.unwrap_or(1);
-    let top = face_labels()
-        .filter(|text| legend_fits(radius, size, text, &width_of))
-        .map(|text| {
-            let extent = (ink_width(text, size, &width_of), line * size);
-            legend_top(&disc, border(scale), scale, extent)
-        })
-        .min()
-        .unwrap_or(0);
-    let baseline = top + line * size;
-    let spoken = hatch_word(control, hatch).is_some() || shared.is_some();
-    let legend = worn_legend(control, hatch, sights_only)
-        .filter(|_| spoken)
-        .map(|text| {
-            let own = (1..=size)
-                .rev()
-                .find(|&own| legend_fits(radius, own, text, &width_of))
-                .unwrap_or(1);
-            Legend {
-                text,
-                size: own,
-                width: ink_width(text, own, &width_of),
-            }
-        });
-    let reach = radius * 0.32;
+    let reach = radius * SYMBOL_REACH;
+    let legend = worn_legend(control, hatch, sights_only).map(|text| Legend {
+        text,
+        size: scale,
+        width: ink_width(text, scale, &width_of),
+    });
     FacePlan {
         radius,
-        symbol_drop: (-radius * 0.25).min(top as f32 - reach - scale as f32),
+        symbol_drop: (-radius * SYMBOL_LIFT).min(top as f32 - reach - scale as f32),
         reach,
-        baseline,
+        baseline: top + line * scale,
         legend,
     }
 }
@@ -961,7 +965,9 @@ fn draw_face_button(
     let press = view.press(part, slot);
     let filled = control == PadControl::Cross
         || (control == PadControl::Square && view.hatch == Some(Hatch::Waiting));
-    let look = view.look(filled, press, view.presence(part));
+    let dark = control == PadControl::Triangle && view.anim.arm_dark;
+    let tone = if dark { 0.0 } else { press };
+    let look = view.look(filled, tone, view.presence(part));
     let shadow = button_shadow(view.scale);
     let offset = sink_offset(press, shadow);
     let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
@@ -1482,15 +1488,37 @@ mod tests {
         let hatch = Some(Hatch::Detonate);
         assert_eq!(face_legend(PadControl::Cross, hatch), Some("Boum"));
         assert_eq!(face_legend(PadControl::Square, hatch), Some("Salto"));
-        assert_eq!(hatch_word(PadControl::Cross, hatch), Some("Boum"));
-        assert_eq!(hatch_word(PadControl::Square, hatch), None);
     }
 
     #[test]
-    fn face_legends_share_the_largest_scale_that_fits() {
-        assert_eq!(legend_scale(27.4, 2, legend_width), Some(1));
-        assert_eq!(legend_scale(82.0, 2, legend_width), Some(2));
-        assert_eq!(legend_scale(10.0, 2, legend_width), None);
+    fn face_buttons_write_every_word_at_the_interface_size_or_none() {
+        for (radius, scale, written) in [(27.4, 2, false), (82.0, 2, true), (10.0, 2, false)] {
+            assert_eq!(
+                face_words_fit(radius, scale, 10, legend_width),
+                written,
+                "{radius} {scale}"
+            );
+            for control in FACE_CONTROLS {
+                let plan = face_plan(radius, scale, control, (None, false), 10, legend_width);
+                assert_eq!(
+                    plan.legend.map(|legend| legend.size),
+                    written.then_some(scale)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_wide_word_silences_every_face_button() {
+        let wide = |text: &str, size: i32| {
+            let width = if text == "Entrer" { 200 } else { 10 };
+            width * size
+        };
+        assert!(!face_words_fit(82.0, 2, 10, wide));
+        let plan = face_plan(82.0, 2, PadControl::Circle, (None, false), 10, wide);
+        assert!(plan.legend.is_none());
+        assert_eq!(plan.symbol_drop, 0.0);
+        assert!(plan.reach > plan.radius * SYMBOL_REACH);
     }
 
     #[test]
@@ -1506,11 +1534,11 @@ mod tests {
     }
 
     #[test]
-    fn face_legends_stay_off_the_bottom_edge() {
-        for height in [360, 375, 390, 430, 600, 768, 1024] {
+    fn face_words_stay_off_the_bottom_edge() {
+        for height in [360, 375, 390, 430, 600, 768, 1024, 1440] {
             for scale in [1, 2] {
                 let radius = body_radius(pad_layout((height * 2, height), 22, 36).face.radius);
-                let Some(size) = legend_scale(radius, scale, legend_width) else {
+                let Some(top) = words_top(radius, scale, 10, &legend_width) else {
                     continue;
                 };
                 let disc = Disc {
@@ -1518,14 +1546,13 @@ mod tests {
                     radius,
                     pixel: PIXEL_UNIT * scale,
                 };
-                for text in ["Tir", "Saut", "Salto", "Arme"] {
-                    let width = legend_width(text, size);
-                    let text_height = 10 * size;
-                    let top = legend_top(&disc, border(scale), scale, (width, text_height));
+                for text in face_words() {
+                    let width = legend_width(text, scale) - scale;
+                    let text_height = 10 * scale;
                     for (x, _, inner) in disc.columns(border(scale)) {
                         if x < (width + 1) / 2 && x + disc.pixel > -(width / 2) {
                             assert!(
-                                top + text_height + scale <= inner,
+                                top + text_height + WORD_MARGIN <= inner,
                                 "{height} {scale} {text} {top} {inner}"
                             );
                         }
@@ -1651,7 +1678,7 @@ mod tests {
     fn the_weapon_button_says_what_is_left_of_it() {
         let arm = PadControl::Triangle;
         assert_eq!(worn_legend(arm, None, false), Some("Arme"));
-        assert_eq!(worn_legend(arm, None, true), Some("Visée"));
+        assert_eq!(worn_legend(arm, None, true), Some("Viser"));
         assert_eq!(worn_legend(PadControl::Circle, None, true), Some("Saut"));
     }
 
@@ -1664,6 +1691,21 @@ mod tests {
         };
         anim.update(&frame, motion_dt(FRAME, false));
         assert_eq!(anim.arm_ring, Some(0.5));
+    }
+
+    #[test]
+    fn the_press_that_turned_fine_aim_off_never_colours_the_disc() {
+        let mut anim = PadAnim::default();
+        let held = |dark| TouchFrame {
+            held_controls: vec![PadControl::Triangle],
+            arm_dark: dark,
+            ..TouchFrame::default()
+        };
+        anim.update(&held(true), motion_dt(FRAME, true));
+        anim.update(&TouchFrame::default(), motion_dt(FRAME, true));
+        assert!(anim.arm_dark);
+        anim.update(&held(false), motion_dt(FRAME, true));
+        assert!(!anim.arm_dark);
     }
 
     #[test]

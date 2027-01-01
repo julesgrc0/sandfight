@@ -79,6 +79,7 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
                 .as_ref()
                 .and_then(|mission| mission.readout(game.tick())),
             fine: run.fine_aim.marks(game, local_turn, run.clock),
+            pad_covers: &inputs.plan.pad_covers,
             sight: camera.mission.as_ref().map(|mission| Sight {
                 works: &mission.works,
                 targets: &mission.targets,

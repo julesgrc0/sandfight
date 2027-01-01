@@ -85,7 +85,7 @@ impl BattleView {
             &readout,
             sizes,
             (fine, note),
-            covers,
+            (covers, frame.pad_covers),
             &view,
             &mut placed.clone(),
         );

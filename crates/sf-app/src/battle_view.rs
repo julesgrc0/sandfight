@@ -258,6 +258,7 @@ pub struct WorldFrame<'a> {
     pub ripples: &'a Ripples,
     pub readout: Option<Readout>,
     pub fine: Option<FineMarks>,
+    pub pad_covers: &'a [ViewRect],
     pub sight: Option<Sight<'a>>,
     pub scale: i32,
 }
