@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { creditedPackages, creditSections } from './credits';
@@ -13,7 +13,9 @@ const webDependencies = (): string[] => {
 
 const rustDependencies = (): string[] => {
 	const manifests = [
-		...readdirSync(join(repoRoot, 'crates')).map((name) => join(repoRoot, 'crates', name, 'Cargo.toml')),
+		...readdirSync(join(repoRoot, 'crates'))
+			.map((name) => join(repoRoot, 'crates', name, 'Cargo.toml'))
+			.filter((manifest) => existsSync(manifest)),
 		join(repoRoot, 'tools', 'xtask', 'Cargo.toml')
 	];
 	const names = new Set<string>();
