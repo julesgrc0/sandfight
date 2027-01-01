@@ -10,6 +10,7 @@ use sf_assets::Icon;
 use sf_core::IRect;
 
 const MARGIN: i32 = 3;
+const NEAREST_EDGE: i32 = 2;
 const EDGE: i32 = 6;
 const PAD: i32 = 5;
 const ICON: i32 = 16;
@@ -204,10 +205,12 @@ pub fn wind_box(safe: &SafeScreen, panel: &Rect, label: (i32, i32)) -> WindBox {
 
 fn panel_room(safe: &SafeScreen) -> Rect {
     let scale = safe.scale;
-    let room = safe.area.w / scale - 2 * MARGIN;
-    let w = room.min(PANEL_WIDTH);
+    let width = safe.area.w / scale;
+    let side = MARGIN.max((card_shadow(scale) + 3 * scale - 1) / scale);
+    let lead = (2 * MARGIN - side).max(NEAREST_EDGE);
+    let w = (width - lead - side).min(PANEL_WIDTH);
     Rect {
-        x: safe.area.x / scale + (safe.area.w / scale - w) / 2,
+        x: safe.area.x / scale + ((width - w) / 2).min(width - side - w),
         y: safe.area.y / scale + MARGIN,
         w,
         h: 0,
@@ -941,6 +944,7 @@ mod tests {
     use crate::layout::{Insets, mission_scale};
     use crate::safe_layout::{NOTCHES, within};
     use crate::setup_layout::TEST_SCREENS;
+    use crate::widget_style::card_shadow;
 
     fn safes() -> Vec<(SafeScreen, bool)> {
         TEST_SCREENS
@@ -982,6 +986,23 @@ mod tests {
             label: (40, 8),
         };
         hatch_chip(&zone, 1, &[size], bodies, 52, buttons)[0].frame
+    }
+
+    #[test]
+    fn the_panel_shadow_stays_clear_of_the_right_edge() {
+        for (safe, _) in safes() {
+            let scale = safe.scale;
+            for steps in [1, 4] {
+                let panel = mission_panel(&safe, content(scale, steps, true));
+                let shadow = panel.frame.x + panel.frame.w + card_shadow(scale);
+                assert!(
+                    shadow <= safe.area.x + safe.area.w - 2 * scale,
+                    "{:?} {:?}",
+                    safe.screen,
+                    panel.frame
+                );
+            }
+        }
     }
 
     #[test]

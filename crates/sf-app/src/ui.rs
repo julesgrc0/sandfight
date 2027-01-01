@@ -1,6 +1,7 @@
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brief_tap::BriefTap;
 use crate::brush::{MAX_RADIUS, MIN_RADIUS};
+use crate::compact_plan::screen_title_scale;
 use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::general_settings::{GENERAL_OPTIONS, GeneralOption, value_room};
@@ -655,6 +656,10 @@ impl UiResources {
         self.font.base_size() * scale
     }
 
+    pub(crate) fn title_size(&self, area: (i32, i32), scale: i32) -> i32 {
+        screen_title_scale(area, self.metrics(scale))
+    }
+
     pub(crate) fn text_width(&self, text: &str, scale: i32) -> i32 {
         self.font
             .measure_text(text, self.text_size(scale) as f32, 0.0)
@@ -1261,17 +1266,18 @@ impl UiResources {
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title_rect = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, title.0, &title_rect, scale * 2, title.1);
+        let size = self.title_size(self.menu_size(screen), scale);
+        self.draw_title(d, title.0, &title_rect, size, title.1);
         if let Some(icon) = title.2 {
-            let side = TITLE_ICON * scale * 2;
-            let text = self.text_width(title.0, scale * 2);
+            let side = TITLE_ICON * size;
+            let text = self.text_width(title.0, size);
             let mark = ViewRect {
                 x: title_rect.x + (title_rect.w - text) / 2 - side - TITLE_ICON_GAP * scale,
                 y: title_rect.y + (title_rect.h - side) / 2,
                 w: side,
                 h: side,
             };
-            self.draw_glyph(d, &mark, icon, title.1, scale * 2);
+            self.draw_glyph(d, &mark, icon, title.1, size);
         }
         let mut field = ViewRect::default();
         match subtitle {
@@ -1388,7 +1394,8 @@ impl UiResources {
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title_rect = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, card.title, &title_rect, scale * 2, colors.accent);
+        let size = self.title_size(self.menu_size(screen), scale);
+        self.draw_title(d, card.title, &title_rect, size, colors.accent);
         let headline_rect = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_title(
             d,
@@ -1614,7 +1621,8 @@ impl UiResources {
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, tr("Rejoindre"), &title, scale, colors.accent);
+        let size = self.title_size(self.menu_size(screen), scale);
+        self.draw_title(d, tr("Rejoindre"), &title, size, colors.accent);
         let fields = [
             (tr("Code ou lien"), view.code),
             (tr("Votre nom"), view.name),
@@ -1723,7 +1731,8 @@ impl UiResources {
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, tr("Rejoindre"), &title, scale, colors.accent);
+        let size = self.title_size(self.menu_size(screen), scale);
+        self.draw_title(d, tr("Rejoindre"), &title, size, colors.accent);
         if view.connecting {
             let status = plan.take().cell(&metrics, 1, 0, 1);
             self.draw_centered(d, tr("Connexion..."), &status, scale, colors.text);
@@ -1923,7 +1932,10 @@ impl UiResources {
             let title = shifted(&layout.title, title_rise);
             match status {
                 Some((text, tint)) => self.draw_centered(d, text, &title, scale, tint),
-                None => self.draw_title(d, tr("Réglages"), &title, scale, colors.accent),
+                None => {
+                    let size = self.title_size(self.menu_size(screen), scale);
+                    self.draw_title(d, tr("Réglages"), &title, size, colors.accent);
+                }
             }
             let defaults = MenuButton::new(tr("Par défaut"));
             if self.menu_button(d, &shifted(&layout.defaults, title_rise), &defaults) {
@@ -1937,7 +1949,8 @@ impl UiResources {
             );
             self.draw_card(d, &shifted(&card, title_rise));
             let title = shifted(&layout.title, title_rise);
-            self.draw_title(d, tr("Réglages"), &title, scale * 2, colors.accent);
+            let size = self.title_size(self.menu_size(screen), scale);
+            self.draw_title(d, tr("Réglages"), &title, size, colors.accent);
         }
         let rise = self.begin_row(d, 1, scale);
         for (tab, rect) in SETTINGS_TABS

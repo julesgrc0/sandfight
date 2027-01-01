@@ -101,6 +101,7 @@ pub fn safe_area(screen: (i32, i32), insets: Insets) -> Rect {
 
 pub const PANEL_WIDTH: i32 = 176;
 pub const PAD: i32 = 4;
+pub const TEXT_ROWS: i32 = 11;
 pub const ROW: i32 = 14;
 
 pub const COARSE_MIN_SIDE: i32 = 340;

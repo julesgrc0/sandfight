@@ -1,6 +1,7 @@
 use crate::gfx::{color, faded};
 use crate::layout::Rect;
 use crate::theme::theme;
+use crate::time_view::panel_text_area;
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_game::Season;
@@ -77,7 +78,7 @@ pub fn draw_banner(
     ui.draw_centered(
         d,
         tr(season.name_fr()),
-        &rect,
+        &panel_text_area(&rect, scale),
         scale * 2,
         faded(theme().text, alpha),
     );

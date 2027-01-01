@@ -40,7 +40,8 @@ impl UiResources {
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, tr("À proximité"), &title, scale, colors.accent);
+        let size = self.title_size(self.menu_size(screen), scale);
+        self.draw_title(d, tr("À proximité"), &title, size, colors.accent);
         let list = self
             .nearby_name_list(screen, scale, view.places.len())
             .shifted(0, rise);
