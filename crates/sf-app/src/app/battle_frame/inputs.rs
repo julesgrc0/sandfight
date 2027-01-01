@@ -1,7 +1,6 @@
 use super::*;
 use crate::hint_bulb::keep_press_off_the_field;
 use crate::layout::Rect;
-use crate::touch_view::face_words_fit;
 use sf_game::tutorial::Course;
 
 pub(super) struct FrameInputs {
@@ -230,12 +229,6 @@ impl App {
         } else {
             Vec::new()
         };
-        let pad_worded = self.touch.shown() && {
-            let line = self.ui.text_size(1);
-            face_words_fit(pad.face.radius, scale, line, |text, size| {
-                self.ui.text_width(text, size)
-            })
-        };
         FrameLayout {
             plan: FramePlan {
                 screen,
@@ -246,7 +239,6 @@ impl App {
                 bar,
                 pad,
                 pad_covers,
-                pad_worded,
                 blocked,
                 chat_layout,
                 playground_layout,
@@ -302,7 +294,6 @@ impl App {
         let reminded = run.mission.is_none()
             && self.settings.game_help
             && self.touch.shown()
-            && !plan.pad_worded
             && !ending
             && run.source.as_ref().is_some_and(|source| {
                 source.game().is_some_and(|game| {

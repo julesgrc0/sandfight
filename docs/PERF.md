@@ -34,8 +34,10 @@ Gzip de `sandfight.js` et `sandfight.wasm` sur M4.
 | tutoriel fluide, armes dessinées et panneau de mission (+19 509), visée fine et boutons tactiles (+3 962), poids des engins (+4 638) | 858 860 |
 | appui long de la visée fine et son cercle, textes à une seule taille, mots de la manette, aides en jeu en phrases et réglage, dans les 5 langues (+6 105) | 864 965 |
 | message de visée fine à l'écart des unités et des engins (+270) | 865 235 |
+| toutes les consignes du tutoriel au doigt, boutons sans mot (+4 861) | 870 096 |
+| consignes tenues à l'écart des points de vie et des flèches (+1 050) | 871 146 |
 
-- Budget : 865 235 ; ranger les fonctions retire 27 Ko à lui seul, sans changer une instruction.
+- Budget : 871 146 ; ranger les fonctions retire 27 Ko à lui seul, sans changer une instruction.
 - Écartés : `sf-game` en `s` (Immense 634 -> 902 ms), inlining (+9 à +17 %), serde en `s`, emmalloc.
 - À remesurer au repos : la carte Immense, x1,10 à x1,22 plus lente qu'avec la std complète.
 

@@ -2,16 +2,16 @@ use super::*;
 use crate::aim_readout::{AimReadout, Readout};
 use crate::follow::{followed_projectile, is_loaded_attacker};
 use crate::hint_bulb::{HintBubble, Hinting, hint_cap, hint_toggled};
-use crate::hints::{Cap, Controls, Device, Hint, HintFade, hints_in_view, told_hints, touch_parts};
+use crate::hints::{
+    Cap, Controls, Device, Hint, HintFade, hatch_action, hints_in_view, touch_parts,
+};
 use crate::hud::HudLayout;
 use crate::input::Key;
 use crate::mission_framing::{
-    current_step, hint_sizes, keep_weapon_button_for_sights, mission_framing, mission_layout,
-    mission_offers_weapons, mission_parts,
+    LessonZone, current_step, keep_weapon_button_for_sights, lesson_chips, lesson_hints,
+    mission_framing, mission_layout, mission_offers_weapons,
 };
-use crate::mission_layout::{
-    EndCard, HintChip, MissionPanel, WindBox, hint_chips, shadowed, union,
-};
+use crate::mission_layout::{EndCard, HintChip, MissionPanel, Sentence, WindBox, shadowed, union};
 use crate::pad_clearance::HeldShift;
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
@@ -83,7 +83,7 @@ pub(super) struct MissionScene {
     pub hud: HudLayout,
     pub view: StageView,
     hints: Vec<Hint>,
-    zone: ViewRect,
+    zone: LessonZone,
     one_row: bool,
     bubble: Option<HintBubble>,
     hint_cap: Option<Cap>,
@@ -117,6 +117,7 @@ pub(super) struct MissionFrame {
     pub targets: Vec<IRect>,
     pub works: Vec<IRect>,
     hints: Vec<Hint>,
+    said: Option<Sentence>,
     pub chips: Vec<HintChip>,
     alpha: f32,
     end: Option<(EndCard, EndContent)>,
@@ -215,14 +216,24 @@ impl App {
         let held = mission.held.as_ref();
         let framing = mission_framing(base, course, touch, &controls, &text, hinting, held);
         mission.held = framing.held;
-        let tips = course
-            .tips()
-            .into_iter()
-            .map(|tip| controls.mission_hint(tip, course.game()))
+        let tips = course.tips();
+        let every = tips
+            .iter()
+            .map(|tip| controls.mission_hint(*tip, course.game()))
             .collect();
-        let shown =
-            touch.map(|parts| mission_parts(parts, mission_offers_weapons(course.mission())));
-        let hints = told_hints(tips, shown);
+        let own_turn = course.game().active_player() == Some(PUPIL)
+            && course.outcome().is_none()
+            && !run.controls.menu_open()
+            && !run.chat.is_open();
+        let spoken = hatch_action(course.game())
+            .filter(|_| touch.is_some() && own_turn)
+            .map(|hatch| {
+                std::iter::once(controls.hatch_sentence(hatch))
+                    .chain(controls.missile(course.game()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let hints = lesson_hints(&tips, every, spoken);
         let empty = ViewRect {
             x: 0,
             y: 0,
@@ -376,7 +387,7 @@ impl App {
         let hints = hints_in_view(course.game(), shown.to_vec());
         let measure = |line: &str| self.ui.text_width(line, scale);
         let text = self.ui.text_metrics(scale, &measure);
-        let sizes = hint_sizes(&hints, scene.zone.w, scene.one_row, &text);
+        let (said, chips) = lesson_chips(&hints, &scene.zone, scene.one_row, &text);
         let steps = course.mission().steps;
         let step = &steps[current_step(course)];
         let subject = course.mission().subject;
@@ -468,7 +479,8 @@ impl App {
             marks,
             targets,
             works,
-            chips: hint_chips(&scene.zone, scale, &sizes),
+            chips,
+            said,
             hints,
             alpha,
             end,
@@ -534,7 +546,20 @@ impl MissionFrame {
         if let Some((wind, strength)) = &self.wind {
             ui.draw_mission_wind(d, wind, *strength, scale);
         }
-        ui.draw_hints(d, &self.hints, &self.chips, self.alpha, scale);
+        let mut plain = 0;
+        if let (Some(said), Some(hint), Some(chip)) =
+            (&self.said, self.hints.first(), self.chips.first())
+        {
+            ui.draw_sentence(d, hint, said, chip, (self.alpha, scale));
+            plain = 1;
+        }
+        ui.draw_hints(
+            d,
+            &self.hints[plain..],
+            &self.chips[plain..],
+            self.alpha,
+            scale,
+        );
         if let Some(bubble) = &self.bubble {
             ui.draw_hint_bubble(d, bubble, scale);
         }

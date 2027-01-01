@@ -773,7 +773,7 @@ pub fn edge_arrow(
     Some((card, icon))
 }
 
-fn hint_rows(widths: &[i32], room: i32, gap: i32) -> Vec<Vec<usize>> {
+pub(crate) fn hint_rows(widths: &[i32], room: i32, gap: i32) -> Vec<Vec<usize>> {
     let mut rows: Vec<Vec<usize>> = Vec::new();
     let mut used = 0;
     for (index, width) in widths.iter().enumerate() {

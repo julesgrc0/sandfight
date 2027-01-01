@@ -53,6 +53,10 @@ impl SafeScreen {
         }
     }
 
+    pub fn head(&self) -> i32 {
+        self.head
+    }
+
     fn size(&self) -> (i32, i32) {
         (self.area.w, self.area.h)
     }

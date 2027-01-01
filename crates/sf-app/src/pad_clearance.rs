@@ -147,9 +147,16 @@ pub struct HeldShift {
     staged: i32,
     level: i32,
     obstacles: Vec<Rect>,
+    chips: Vec<Rect>,
     shift: (i32, i32),
     hidden: bool,
     spill: i32,
+}
+
+impl HeldShift {
+    pub(crate) fn chips(&self) -> &[Rect] {
+        &self.chips
+    }
 }
 
 pub(crate) struct Staging<'a> {
@@ -159,6 +166,7 @@ pub(crate) struct Staging<'a> {
     pub bounded: bool,
     pub obstacles: Vec<Rect>,
     pub covered: Vec<Rect>,
+    pub chips: Vec<Rect>,
     pub pupil: &'a Unit,
     pub targets: Vec<&'a Unit>,
     pub marked: Vec<(IRect, i32)>,
@@ -289,7 +297,21 @@ impl Staging<'_> {
                 .flatten()
                 .filter(|piece| self.hidden(std::slice::from_ref(piece), moved))
                 .count(),
+            self.under_chips(seen, moved),
         )
+    }
+
+    pub(crate) fn veiled(&self, view: StageView) -> usize {
+        self.under_chips(&self.seen(view), (0, 0))
+    }
+
+    fn under_chips(&self, seen: &Seen, (dx, dy): (i32, i32)) -> usize {
+        std::iter::once(&seen.pupil)
+            .chain(&seen.targets)
+            .flatten()
+            .map(|piece| piece.shifted(dx, dy))
+            .filter(|piece| self.chips.iter().any(|chip| chip.intersects(piece)))
+            .count()
     }
 
     fn seen(&self, view: StageView) -> Seen {
@@ -325,6 +347,12 @@ impl Staging<'_> {
                 down.extend([rect.y - piece.y - piece.h, rect.y + rect.h - piece.y]);
             }
         }
+        for body in std::iter::once(&seen.pupil).chain(&seen.targets).flatten() {
+            for chip in &self.chips {
+                across.extend([chip.x - body.x - body.w, chip.x + chip.w - body.x]);
+                down.extend([chip.y - body.y - body.h, chip.y + chip.h - body.y]);
+            }
+        }
         for axis in [&mut across, &mut down] {
             axis.sort_unstable();
             axis.dedup();
@@ -343,7 +371,7 @@ impl Staging<'_> {
             .collect();
         let mut best = (self.cost(view, &seen), (0, 0));
         self.improve(view, &seen, from, single, &mut best);
-        if best.0.0 || best.0.2 > 0 {
+        if best.0.0 || best.0.2 > 0 || best.0.3 > 0 {
             let pairs = across
                 .iter()
                 .flat_map(|dx| down.iter().map(|dy| (*dx, *dy)))
@@ -404,6 +432,7 @@ impl Staging<'_> {
                 && held.screen == self.screen
                 && held.staged == staged
                 && held.obstacles == self.obstacles
+                && held.chips == self.chips
         });
         let kept = held.and_then(|held| {
             let view = views.iter().find(|view| view.level == held.level)?;
@@ -427,6 +456,7 @@ impl Staging<'_> {
             staged,
             level: view.level,
             obstacles: self.obstacles.clone(),
+            chips: self.chips.clone(),
             shift,
             hidden,
             spill,
@@ -435,9 +465,9 @@ impl Staging<'_> {
     }
 }
 
-type Cost = (bool, bool, usize);
+type Cost = (bool, bool, usize, usize);
 
-const CLEAR: Cost = (false, false, 0);
+const CLEAR: Cost = (false, false, 0, 0);
 
 struct Seen {
     anchor: (i32, i32),

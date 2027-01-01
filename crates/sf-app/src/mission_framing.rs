@@ -1,25 +1,27 @@
 use crate::camera::MIN_ZOOM;
 use crate::fit::fit_text;
 use crate::hint_bulb::{HintBubble, Hinting, hint_bubble, hint_cap, hint_cap_width};
-use crate::hints::{Cap, Controls, Hint, told_hints};
+use crate::hints::{Cap, Controls, Hatch, Hint};
 use crate::layout::Rect;
 use crate::mission_layout::{
-    CHIP_GAP, ChipSize, MissionPanel, PanelContent, SHORT_STAR, WindBox, cap_width, clear_rects,
-    hint_chips, hint_zone, mission_panel, wind_box,
+    CHIP_GAP, ChipSize, HintChip, MissionPanel, PanelContent, SHORT_STAR, Sentence, WindBox,
+    cap_width, clear_rects, hint_chips, hint_rows, hint_zone, mission_panel, sentence,
+    sentence_room, wind_box,
 };
 use crate::pad_clearance::{HeldShift, Staging, Stamp};
 use crate::safe_layout::SafeScreen;
 use crate::stage_camera::{StageView, chosen_room, core_of, stage_view, stage_view_at};
 use crate::touch::{PadControl, PadLayout, PadPart, PadParts};
 use crate::tutorial::{limit_text, mission_status, short_limit_text, short_status};
+use crate::widget_style::card_shadow;
 use sf_core::IRect;
-use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, MarkKind, Mission, Par, Subject};
-use sf_game::{Aiming, Unit, VehicleKind};
+use sf_game::tutorial::{Course, Goal, Level, MAX_STARS, MarkKind, Mission, Par, Subject, Tip};
+use sf_game::{Aiming, Unit, VehicleKind, WeaponKind};
 use sf_lang::tr;
 
 pub const WIND_LABEL: &str = "Vent";
 const LABEL_LINES: usize = 2;
-
+const LESSON_ROWS: usize = 2;
 pub struct TextMetrics<'a> {
     pub scale: i32,
     pub line: i32,
@@ -31,7 +33,7 @@ pub struct MissionFraming {
     pub wind: Option<WindBox>,
     pub bubble: Option<HintBubble>,
     pub safe: SafeScreen,
-    pub zone: Rect,
+    pub zone: LessonZone,
     pub one_row: bool,
     pub clear: Vec<Rect>,
     pub staged: StageView,
@@ -181,29 +183,15 @@ pub fn wrapped_size(hint: &Hint, width: i32, text: &TextMetrics) -> ChipSize {
     chip_size(hint, Some(room.max(1)), text)
 }
 
-pub fn hint_sizes(hints: &[Hint], room: i32, one_row: bool, text: &TextMetrics) -> Vec<ChipSize> {
-    let single: Vec<ChipSize> = hints
-        .iter()
-        .map(|hint| chip_size(hint, None, text))
-        .collect();
-    let widths = single.iter().map(|size| size.width(text.scale));
-    let count = hints.len() as i32;
-    let gaps = CHIP_GAP * text.scale * (count - 1).max(0);
-    let share = if one_row && widths.clone().sum::<i32>() + gaps > room {
-        (room - gaps) / count.max(1)
-    } else if widths.clone().any(|width| width > room) {
-        room
-    } else {
-        return single;
-    };
+pub fn hint_sizes(hints: &[Hint], room: i32, text: &TextMetrics) -> Vec<ChipSize> {
     hints
         .iter()
-        .zip(single)
-        .map(|(hint, size)| {
-            if size.width(text.scale) > share {
-                wrapped_size(hint, share, text)
+        .map(|hint| {
+            let single = chip_size(hint, None, text);
+            if single.width(text.scale) > room {
+                wrapped_size(hint, room, text)
             } else {
-                size
+                single
             }
         })
         .collect()
@@ -212,6 +200,240 @@ pub fn hint_sizes(hints: &[Hint], room: i32, one_row: bool, text: &TextMetrics) 
 pub fn row_width(sizes: &[ChipSize], scale: i32) -> i32 {
     let gaps = CHIP_GAP * scale * (sizes.len() as i32 - 1).max(0);
     sizes.iter().map(|size| size.width(scale)).sum::<i32>() + gaps
+}
+
+pub fn lesson_hints(tips: &[Tip], hints: Vec<Hint>, spoken: Vec<Hint>) -> Vec<Hint> {
+    if spoken.is_empty() {
+        return hints;
+    }
+    let others = tips
+        .iter()
+        .zip(hints)
+        .filter(|(tip, _)| !matches!(tip, Tip::Board | Tip::Leave))
+        .map(|(_, hint)| hint);
+    spoken.into_iter().chain(others).collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LessonZone {
+    pub rows: Rect,
+    pub aside: Option<Rect>,
+}
+
+impl From<Rect> for LessonZone {
+    fn from(rows: Rect) -> LessonZone {
+        LessonZone { rows, aside: None }
+    }
+}
+
+pub fn lesson_zone(
+    told: &[Vec<Hint>],
+    safe: &SafeScreen,
+    pad: Option<&PadLayout>,
+    text: &TextMetrics,
+) -> LessonZone {
+    let Some(pad) = pad else {
+        let widest = told
+            .iter()
+            .flatten()
+            .map(|hint| chip_size(hint, None, text).width(text.scale))
+            .max()
+            .unwrap_or(0);
+        return hint_zone(safe, None, widest).into();
+    };
+    let fuse = PadPart::Button(PadControl::Fuse);
+    let fused = told
+        .iter()
+        .flatten()
+        .any(|hint| hint.caps.contains(&Cap::Button(PadControl::Fuse)));
+    let buttons: Vec<Rect> = pad
+        .parts()
+        .into_iter()
+        .filter(|(part, _)| fused || *part != fuse)
+        .map(|(_, rect)| rect)
+        .collect();
+    let between = hint_zone(safe, Some(pad), 0);
+    let fits = |zone: &LessonZone| {
+        told.iter()
+            .all(|hints| lesson_fits(hints, zone, &buttons, text))
+    };
+    if fits(&between.into()) {
+        return between.into();
+    }
+    let above = hint_zone(safe, Some(pad), i32::MAX);
+    let top = safe.area.y + safe.head();
+    let rows = Rect {
+        y: top,
+        h: above.y + above.h - top,
+        ..above
+    };
+    let stacked = LessonZone::from(rows);
+    let split = LessonZone {
+        rows,
+        aside: Some(between),
+    };
+    let sentences = || {
+        told.iter()
+            .filter(|hints| hints.first().is_some_and(spoken))
+    };
+    let crowded = sentences().any(|hints| !lesson_fits(hints, &stacked, &buttons, text));
+    if crowded && sentences().all(|hints| lesson_fits(hints, &split, &buttons, text)) {
+        split
+    } else {
+        stacked
+    }
+}
+
+fn lesson_fits(hints: &[Hint], zone: &LessonZone, buttons: &[Rect], text: &TextMetrics) -> bool {
+    let (said, chips) = lesson_chips(hints, zone, true, text);
+    let mut tops: Vec<i32> = chips.iter().map(|chip| chip.frame.y).collect();
+    tops.dedup();
+    let spoken = usize::from(said.is_some());
+    tops.len() <= LESSON_ROWS
+        && said.is_none_or(|said| said.lines <= LABEL_LINES as i32)
+        && chips.iter().all(|chip| {
+            chip.frame.x >= zone.rows.x
+                && chip.frame.x + chip.frame.w <= zone.rows.x + zone.rows.w
+                && chip.frame.y >= zone.rows.y
+                && !buttons.iter().any(|button| chip.frame.intersects(button))
+        })
+        && hints.iter().zip(&chips).skip(spoken).all(|(hint, chip)| {
+            !fit_text(hint.label, chip.label.w, LABEL_LINES, text.measure).truncated
+        })
+}
+
+pub fn lesson_chips(
+    hints: &[Hint],
+    zone: &LessonZone,
+    one_row: bool,
+    text: &TextMetrics,
+) -> (Option<Sentence>, Vec<HintChip>) {
+    let rows = &zone.rows;
+    if !one_row {
+        let sizes = hint_sizes(hints, rows.w, text);
+        return (None, hint_chips(rows, text.scale, &sizes));
+    }
+    if let Some(aside) = &zone.aside
+        && let Some((first, others)) = hints.split_first()
+        && spoken(first)
+    {
+        let ((said, size), _) = squeezed(first, None, aside, text);
+        let mut chips = hint_chips(aside, text.scale, &[size]);
+        let (sizes, _, _) = shared_row(others, rows, text);
+        let sizes: Vec<ChipSize> = sizes.into_iter().map(|(_, size)| size).collect();
+        chips.extend(hint_chips(rows, text.scale, &sizes));
+        return (said, chips);
+    }
+    let placed = two_rows(hints, rows, text);
+    let said = placed.iter().find_map(|(said, _)| said.clone());
+    let sizes: Vec<ChipSize> = placed.into_iter().map(|(_, size)| size).collect();
+    (said, stacked_chips(rows, text.scale, &sizes))
+}
+
+fn stacked_chips(zone: &Rect, scale: i32, sizes: &[ChipSize]) -> Vec<HintChip> {
+    let gap = CHIP_GAP * scale;
+    let widths: Vec<i32> = sizes.iter().map(|size| size.width(scale)).collect();
+    let mut bottom = zone.y + zone.h;
+    let mut placed = Vec::new();
+    for members in hint_rows(&widths, zone.w, gap).iter().rev() {
+        let row: Vec<ChipSize> = members.iter().map(|index| sizes[*index].clone()).collect();
+        let below = Rect {
+            h: bottom - zone.y,
+            ..*zone
+        };
+        let chips = hint_chips(&below, scale, &row);
+        bottom = chips.first().map_or(bottom, |chip| chip.frame.y - gap);
+        placed.push(chips);
+    }
+    placed.into_iter().rev().flatten().collect()
+}
+
+type Placed = (Option<Sentence>, ChipSize);
+
+fn spoken(hint: &Hint) -> bool {
+    hint.label.contains("{}")
+}
+
+fn squeezed(hint: &Hint, width: Option<i32>, zone: &Rect, text: &TextMetrics) -> (Placed, bool) {
+    if spoken(hint) {
+        let caps = chip_size(hint, None, text).caps;
+        let widest = sentence_room(zone, text.scale);
+        let padding = zone.w - widest;
+        let room = width.map_or(widest, |width| width - padding);
+        let said = sentence(hint.label, &caps, room, text);
+        let whole = said.lines <= LABEL_LINES as i32 && said.size.0 <= room;
+        let size = said.chip_size();
+        return ((Some(said), size), whole);
+    }
+    let size = match width {
+        Some(width) => wrapped_size(hint, width, text),
+        None => chip_size(hint, None, text),
+    };
+    let whole = !fit_text(hint.label, size.label.0, LABEL_LINES, text.measure).truncated;
+    ((None, size), whole)
+}
+
+fn share(widths: &[i32], room: i32) -> i32 {
+    let mut rising = widths.to_vec();
+    sf_core::sort_by_rank(&mut rising, |width| [i64::from(*width), 0, 0, 0]);
+    let mut left = room;
+    for (index, width) in rising.iter().enumerate() {
+        let share = left / (rising.len() - index) as i32;
+        if *width > share {
+            return share;
+        }
+        left -= width;
+    }
+    i32::MAX
+}
+
+fn shared_row(hints: &[Hint], zone: &Rect, text: &TextMetrics) -> (Vec<Placed>, bool, i32) {
+    let widths: Vec<i32> = hints
+        .iter()
+        .map(|hint| squeezed(hint, None, zone, text).0.1.width(text.scale))
+        .collect();
+    let gaps = CHIP_GAP * text.scale * (hints.len() as i32 - 1).max(0);
+    let share = share(&widths, zone.w - gaps);
+    let mut whole = true;
+    let placed = hints
+        .iter()
+        .zip(widths)
+        .map(|(hint, width)| {
+            let (placed, fits) = squeezed(hint, (width > share).then_some(share), zone, text);
+            whole &= fits;
+            placed
+        })
+        .collect();
+    (placed, whole, share)
+}
+
+fn two_rows(hints: &[Hint], zone: &Rect, text: &TextMetrics) -> Vec<Placed> {
+    let natural: Vec<Placed> = hints
+        .iter()
+        .map(|hint| squeezed(hint, None, zone, text).0)
+        .collect();
+    let widths: Vec<i32> = natural
+        .iter()
+        .map(|(_, size)| size.width(text.scale))
+        .collect();
+    if hint_rows(&widths, zone.w, CHIP_GAP * text.scale).len() <= LESSON_ROWS {
+        return natural;
+    }
+    let mut best: Option<((bool, bool, i32), Vec<Placed>)> = None;
+    for split in 1..hints.len() {
+        let (mut first, upper, wide) = shared_row(&hints[..split], zone, text);
+        let (second, lower, narrow) = shared_row(&hints[split..], zone, text);
+        first.extend(second);
+        let said = first
+            .iter()
+            .filter_map(|(said, _)| said.as_ref())
+            .all(|said| said.lines <= LABEL_LINES as i32);
+        let rank = (said, upper && lower, wide.min(narrow));
+        if best.as_ref().is_none_or(|(kept, _)| rank > *kept) {
+            best = Some((rank, first));
+        }
+    }
+    best.map_or(natural, |(_, placed)| placed)
 }
 
 pub fn mission_framing(
@@ -223,7 +445,6 @@ pub fn mission_framing(
     hinting: Hinting,
     held: Option<&HeldShift>,
 ) -> MissionFraming {
-    let scale = base.scale;
     let cap = hint_cap(controls);
     let panel = mission_panel(
         &base,
@@ -254,46 +475,55 @@ pub fn mission_framing(
         pad
     });
     let weapon = course.game().selected_weapon();
-    let tips = course.mission().steps[current_step(course)]
-        .tips
-        .iter()
-        .map(|tip| controls.hint(*tip, weapon))
-        .collect();
-    let every = told_hints(tips, pad.as_ref().map(|pad| pad.shown));
-    let natural: Vec<ChipSize> = every
-        .iter()
-        .map(|hint| chip_size(hint, None, text))
-        .collect();
-    let one_row = pad.is_some();
-    let wanted = if one_row {
-        row_width(&natural, scale)
-    } else {
-        natural
+    let tips = course.mission().steps[current_step(course)].tips;
+    let every: Vec<Hint> = tips.iter().map(|tip| controls.hint(*tip, weapon)).collect();
+    let mut spoken = Vec::new();
+    if touch.is_some() {
+        if tips
             .iter()
-            .map(|size| size.width(scale))
-            .max()
-            .unwrap_or(0)
-    };
-    let zone = hint_zone(&safe, pad.as_ref(), wanted);
-    let sizes = hint_sizes(&every, zone.w, one_row, text);
-    let band = hint_chips(&zone, scale, &sizes)
-        .iter()
-        .map(|chip| chip.frame.y)
-        .min()
-        .unwrap_or(zone.y + zone.h);
-    let clear = clear_rects(&safe, pad.as_ref(), bottom, band);
+            .any(|tip| matches!(tip, Tip::Board | Tip::Leave))
+        {
+            spoken.extend([Hatch::Board, Hatch::Leave]);
+        }
+        if course.mission().subject == Subject::Weapon(WeaponKind::Sheep) {
+            spoken.push(Hatch::Detonate);
+        }
+    }
+    let mut told: Vec<Vec<Hint>> = spoken
+        .into_iter()
+        .map(|hatch| lesson_hints(tips, every.clone(), vec![controls.hatch_sentence(hatch)]))
+        .collect();
+    told.push(every);
+    let one_row = pad.is_some();
     let center = course.pupil().center();
-    let staged = stage_view(
-        course.stage(),
-        (center.x as f32, center.y as f32),
-        safe.screen,
-        &clear,
-        safe.world_scale,
-    );
-    let (view, held) = if clear.is_empty() {
-        (staged, None)
-    } else {
-        let core = core_of(course.stage(), (center.x as f32, center.y as f32));
+    let at = (center.x as f32, center.y as f32);
+    let placed = |zone: &LessonZone| -> Vec<Rect> {
+        told.iter()
+            .flat_map(|hints| lesson_chips(hints, zone, one_row, text).1)
+            .map(|chip| chip.frame)
+            .collect()
+    };
+    let staged_under = |zone: LessonZone, (under, floor): (i32, i32)| {
+        let chips = placed(&zone);
+        let band = chips
+            .iter()
+            .filter(|_| !one_row)
+            .map(|chip| chip.y)
+            .min()
+            .unwrap_or(floor);
+        let clear = clear_rects(&safe, pad.as_ref(), under, band);
+        let staged = stage_view(course.stage(), at, safe.screen, &clear, safe.world_scale);
+        if clear.is_empty() {
+            return Framed {
+                zone,
+                clear,
+                staged,
+                view: staged,
+                held: None,
+                veiled: 0,
+            };
+        }
+        let core = core_of(course.stage(), at);
         let (fitting, room) = chosen_room(core, &clear, safe.screen);
         let kept = (fitting >= staged.level).then_some((core, room));
         let stamp = Stamp {
@@ -304,6 +534,7 @@ pub fn mission_framing(
         let scene = PadScene {
             stamp,
             core: kept,
+            chips: if one_row { chips } else { Vec::new() },
             pad: pad.as_ref(),
             covered: std::iter::once(covered)
                 .chain(wind.map(|wind| wind.frame))
@@ -314,20 +545,73 @@ pub fn mission_framing(
             .chain(
                 (safe.world_scale.max(MIN_ZOOM)..staged.level)
                     .rev()
-                    .map(|level| {
-                        stage_view_at(
-                            course.stage(),
-                            (center.x as f32, center.y as f32),
-                            safe.screen,
-                            &clear,
-                            level,
-                        )
-                    }),
+                    .map(|level| stage_view_at(course.stage(), at, safe.screen, &clear, level)),
             )
             .collect();
-        let (view, held) = clear_of_pad(course, scene, text, &views, held);
-        (view, Some(held))
+        let (view, held, veiled) = clear_of_pad(course, scene, text, &views, held);
+        Framed {
+            zone,
+            clear,
+            staged,
+            view,
+            held: Some(held),
+            veiled,
+        }
     };
+    let zone = lesson_zone(&told, &safe, pad.as_ref(), text);
+    let floor = zone.rows.y + zone.rows.h;
+    let others = || {
+        let buttons: Vec<Rect> = pad
+            .iter()
+            .flat_map(PadLayout::parts)
+            .map(|(_, rect)| rect)
+            .collect();
+        other_zones(zone.rows, bottom, &safe, pad.as_ref(), &placed, text)
+            .into_iter()
+            .filter_map(|(other, hung)| {
+                let chips = placed(&other);
+                let covers = chips
+                    .iter()
+                    .any(|chip| buttons.iter().any(|button| chip.intersects(button)));
+                let lowest = chips.iter().map(|chip| chip.y + chip.h).max();
+                let room = match lowest.filter(|_| hung) {
+                    Some(low) => (low + card_shadow(text.scale), safe.area.y + safe.area.h),
+                    None => (bottom, floor),
+                };
+                (!covers).then_some((other, room))
+            })
+            .collect::<Vec<_>>()
+    };
+    let lowest = (zone, (bottom, floor));
+    let kept = held
+        .filter(|held| !held.chips().is_empty())
+        .and_then(|held| {
+            std::iter::once(lowest)
+                .chain(others())
+                .find(|(zone, _)| placed(zone) == held.chips())
+        });
+    let chosen = if let Some((zone, room)) = kept {
+        staged_under(zone, room)
+    } else {
+        let mut chosen = staged_under(lowest.0, lowest.1);
+        if chosen.veiled > 0 {
+            for (other, room) in others() {
+                let raised = staged_under(other, room);
+                if raised.veiled < chosen.veiled {
+                    chosen = raised;
+                }
+            }
+        }
+        chosen
+    };
+    let Framed {
+        zone,
+        clear,
+        staged,
+        view,
+        held,
+        ..
+    } = chosen;
     MissionFraming {
         panel,
         wind,
@@ -340,6 +624,43 @@ pub fn mission_framing(
         view,
         held,
     }
+}
+
+fn other_zones(
+    rows: Rect,
+    bottom: i32,
+    safe: &SafeScreen,
+    pad: Option<&PadLayout>,
+    placed: &impl Fn(&LessonZone) -> Vec<Rect>,
+    text: &TextMetrics,
+) -> [(LessonZone, bool); 3] {
+    let below = |zone: Rect| {
+        let tall = placed(&zone.into())
+            .iter()
+            .map(|chip| zone.y + zone.h - chip.y)
+            .max()
+            .unwrap_or(0);
+        Rect {
+            y: bottom + CHIP_GAP * text.scale,
+            h: tall,
+            ..zone
+        }
+    };
+    let above = hint_zone(safe, pad, i32::MAX);
+    [
+        (above.into(), false),
+        (below(rows).into(), true),
+        (below(above).into(), true),
+    ]
+}
+
+struct Framed {
+    zone: LessonZone,
+    clear: Vec<Rect>,
+    staged: StageView,
+    view: StageView,
+    held: Option<HeldShift>,
+    veiled: usize,
 }
 
 fn aimed_targets(course: &Course) -> Vec<&Unit> {
@@ -383,6 +704,7 @@ struct PadScene<'a> {
     stamp: Stamp,
     core: Option<(IRect, Rect)>,
     pad: Option<&'a PadLayout>,
+    chips: Vec<Rect>,
     covered: Vec<Rect>,
     safe: SafeScreen,
 }
@@ -393,7 +715,7 @@ fn clear_of_pad(
     text: &TextMetrics,
     views: &[StageView],
     held: Option<&HeldShift>,
-) -> (StageView, HeldShift) {
+) -> (StageView, HeldShift, usize) {
     let fused = scene.stamp.weapon.spec().uses_fuse;
     let settings = course.game().settings();
     let obstacles = scene
@@ -411,21 +733,23 @@ fn clear_of_pad(
         line: text.line / text.scale * numbers,
         measure: &measure,
     };
-    Staging {
+    let staging = Staging {
         stamp: scene.stamp,
         screen: scene.safe.screen,
         grid: settings.grid_size(),
         bounded: settings.sea_margin() > 0,
         obstacles,
         covered: scene.covered,
+        chips: scene.chips,
         pupil: course.pupil(),
         targets: aimed_targets(course),
         marked: marked_things(course),
         scale: scene.safe.scale,
         core: scene.core,
         text: &written,
-    }
-    .clear(views, held)
+    };
+    let (view, held) = staging.clear(views, held);
+    (view, held, staging.veiled(view))
 }
 
 #[cfg(test)]

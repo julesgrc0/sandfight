@@ -51,7 +51,6 @@ pub(super) struct FramePlan {
     pub(super) bar: BarLayout,
     pub(super) pad: PadLayout,
     pub(super) pad_covers: Vec<ViewRect>,
-    pub(super) pad_worded: bool,
     pub(super) blocked: Option<ViewRect>,
     pub(super) chat_layout: ChatMenuLayout,
     pub(super) playground_layout: Option<PlaygroundLayout>,
