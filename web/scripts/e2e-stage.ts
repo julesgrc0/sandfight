@@ -145,11 +145,11 @@ const PHONE_PATH_TO_JOIN = [
 	[420, 195],
 	[420, 227]
 ];
-const CODE_FIELD = { x: 422, y: 111 };
-const NAME_FIELD = { x: 422, y: 199 };
+const CODE_FIELD = { x: 422, y: 131 };
+const NAME_FIELD = { x: 422, y: 219 };
 const PHONE_BACK = { x: 522, y: 327 };
 const BACKGROUND = { x: 60, y: 200 };
-const CODE_TEXT_AREA = { x: 230, y: 91, width: 384, height: 40 };
+const CODE_TEXT_AREA = { x: 230, y: 111, width: 384, height: 40 };
 const PHONE_PATH_TO_HOST = [
 	[420, 163],
 	[420, 195],
@@ -1009,7 +1009,7 @@ async function phoneKeyboard() {
 	await resize(page, LANDSCAPE);
 	await settled(page, 700);
 	const rested = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);
-	expect('clavier ferme: scene revenue en place', rested === 171, rested);
+	expect('clavier ferme: scene revenue en place', rested === 191, rested);
 	await page.keyboard.press('Enter');
 	await settled(page, 300);
 

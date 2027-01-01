@@ -253,7 +253,7 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let tint = player_color(teams, player as u8);
-        let title = fill(tr("Au tour de {0}"), &[&player_name(player as u8)]);
+        let title = fill(tr("Tour de {0}"), &[&player_name(player as u8)]);
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);

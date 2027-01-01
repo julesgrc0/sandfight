@@ -33,7 +33,9 @@ fn the_panel_keeps_one_width_per_screen() {
         let kept = *widths.entry((screen, coarse)).or_insert((frame.x, frame.w));
         assert_eq!(kept, (frame.x, frame.w), "{screen:?}");
         assert!(frame.w <= 424 * shot.scale, "{screen:?} {frame:?}");
-        let room = shot.framing.safe.area.w / shot.scale - 6;
+        let shadowed = (card_shadow(shot.scale) + 3 * shot.scale - 1) / shot.scale;
+        let beside = shadowed.max(3);
+        let room = shot.framing.safe.area.w / shot.scale - beside - (6 - beside).max(2);
         assert_eq!(frame.w, room.min(424) * shot.scale, "{screen:?}");
     });
     assert_eq!(widths.len(), TEST_SCREENS.len());

@@ -1,6 +1,6 @@
 use crate::bindings::{Action, Bindings};
 use crate::chat_table::{QuickMessage, table};
-use crate::hud::HudLayout;
+use crate::hud::{HudLayout, weapon_card_top};
 use crate::input::{FrameInput, Key};
 use crate::layout::{PAD, ROW, Rect};
 use crate::nav::Dir;
@@ -75,7 +75,7 @@ pub fn menu_layout(scale: i32, coarse: bool, hud: &HudLayout, label_width: i32) 
     } else {
         ROW * scale
     };
-    let bottom = hud.weapon_card.y - pad;
+    let bottom = weapon_card_top(&hud.weapon_card, scale) - pad;
     let available = bottom - (hud.top_bar.h + pad) - (count + 1) * pad;
     let smallest = if coarse { COARSE_ROW } else { 1 };
     let row = wanted.min(available / count).max(smallest.min(wanted));
@@ -311,6 +311,7 @@ mod tests {
     use crate::hud::hud_layout;
     use crate::layout::ui_scale;
     use crate::reactions::Emote;
+    use crate::setup_layout::TEST_SCREENS;
     use sf_core::IVec2;
     use sf_game::Motion;
 
@@ -389,6 +390,23 @@ mod tests {
         feed(&mut chat, &pressed_keys(&[Key::T]), None, false);
         assert!(chat.is_open());
         chat
+    }
+
+    #[test]
+    fn the_message_menu_keeps_clear_of_the_weapon_card() {
+        for (screen, coarse) in TEST_SCREENS {
+            let scale = ui_scale(screen, coarse);
+            let hud = hud_layout(screen, scale);
+            let panel = menu_layout(scale, coarse, &hud, 100 * scale).panel;
+            let card = weapon_card_top(&hud.weapon_card, scale);
+            let room = card - 3 * scale - (hud.top_bar.y + hud.top_bar.h);
+            if panel.h <= room {
+                assert!(
+                    panel.y + panel.h <= card - 3 * scale,
+                    "{screen:?} {panel:?}"
+                );
+            }
+        }
     }
 
     #[test]

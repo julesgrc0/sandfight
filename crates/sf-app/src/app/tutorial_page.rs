@@ -33,6 +33,7 @@ impl App {
             battle: &self.battle,
             notice: notice.as_deref(),
             notice_row: self.tutorial_notice_row,
+            area: (area.w, area.h),
             offset: self.tutorial_scroll.offset(),
             pinned: self.tutorial_scroll.pinned(),
         };

@@ -171,11 +171,12 @@ impl UiResources {
         if let Some(card) = &layout.card {
             self.draw_card(d, &raised(card, rise));
         }
+        let size = self.title_size((area.w, area.h), scale);
         self.draw_title(
             d,
             tr("Apparence"),
             &raised(&layout.title, rise),
-            scale,
+            size,
             colors.accent,
         );
         let preview = raised(&layout.preview, rise);

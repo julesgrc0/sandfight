@@ -8,6 +8,18 @@ const COMPACT_WIDTH: i32 = 360;
 
 const ROOMY_HEIGHT: i32 = 360;
 
+const WIDEST_BAR_TITLE: i32 = 72;
+
+pub fn screen_title_scale(screen: (i32, i32), metrics: MenuMetrics) -> i32 {
+    let double = 2 * metrics.scale;
+    let room = compact_plan(screen, metrics, false, true).title.w;
+    if WIDEST_BAR_TITLE * double <= room {
+        double
+    } else {
+        metrics.scale
+    }
+}
+
 pub fn compact_button(screen: (i32, i32), metrics: MenuMetrics) -> i32 {
     if screen.1 >= ROOMY_HEIGHT * metrics.scale {
         metrics.button()
@@ -122,6 +134,16 @@ mod tests {
             scale: 2,
             coarse: true,
         }
+    }
+
+    #[test]
+    fn a_screen_title_is_double_unless_the_screen_is_too_narrow() {
+        let phone = MenuMetrics {
+            scale: 1,
+            coarse: true,
+        };
+        assert_eq!(screen_title_scale((568, 320), phone), 2);
+        assert_eq!(screen_title_scale((320, 568), phone), 1);
     }
 
     fn inside(rect: &Rect, screen: (i32, i32)) -> bool {

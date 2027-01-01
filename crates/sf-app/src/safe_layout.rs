@@ -1,4 +1,4 @@
-use crate::hud::{HudLayout, hud_layout, hud_layout_for, weapon_card_band};
+use crate::hud::{HudLayout, hud_layout, hud_layout_for, weapon_card_band, weapon_card_top};
 use crate::layout::{Insets, Rect, safe_area};
 use crate::quick_chat::{ChatMenuLayout, menu_layout};
 use crate::spectator::{BarLayout, bar_layout, speed_bar_layout};
@@ -82,7 +82,7 @@ impl SafeScreen {
 
     pub fn notice(&self, height: i32, with_speeds: bool) -> (i32, i32) {
         let bar = self.bar(with_speeds);
-        let card = self.hud().weapon_card.y;
+        let card = weapon_card_top(&self.hud().weapon_card, self.scale);
         let top = bar
             .speeds
             .into_iter()
@@ -205,15 +205,11 @@ mod tests {
                     assert_eq!(x, safe.area.x + 2 * safe.scale);
                     let bottom = y + HEIGHT * safe.scale;
                     let bar = safe.bar(with_speeds);
-                    let mut below = vec![
-                        bar.previous,
-                        bar.label,
-                        bar.next,
-                        bar.eye,
-                        safe.hud().weapon_card,
-                    ];
+                    let card = safe.hud().weapon_card;
+                    let written = weapon_card_top(&card, safe.scale);
+                    let mut below = vec![bar.previous, bar.label, bar.next, bar.eye, card];
                     below.extend(bar.speeds.into_iter().flatten());
-                    let highest = below.iter().map(|rect| rect.y).min().unwrap();
+                    let highest = below.iter().map(|rect| rect.y).min().unwrap().min(written);
                     assert_eq!(bottom, highest - 2 * safe.scale, "{screen:?} {insets:?}");
                     assert!(y >= safe.area.y, "{screen:?} {insets:?}");
                 }

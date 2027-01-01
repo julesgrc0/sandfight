@@ -1,4 +1,4 @@
-use crate::layout::{PAD, ROW, Rect};
+use crate::layout::{PAD, ROW, Rect, TEXT_ROWS};
 use crate::stack_text::StackText;
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
 use sf_assets::Icon;
@@ -64,9 +64,11 @@ const MENU_SIZES: [MenuSize; 8] = [
     },
 ];
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
+const CARD_LINE_CLEAR: i32 = 2;
+pub const CARD_LINES: i32 = 3;
 const BARS_PER_ROW: usize = 4;
 
-const NO_PLANE_UNDERGROUND: &str = "Pas d'avion sous terre";
+pub(crate) const NO_PLANE_UNDERGROUND: &str = "Pas d'avion sous terre";
 #[derive(Clone, Debug)]
 pub struct HudLayout {
     pub top_bar: Rect,
@@ -157,10 +159,17 @@ pub fn weapon_card_icon(band: &Rect, scale: i32) -> Rect {
     }
 }
 
-pub fn weapon_card_line(band: &Rect, scale: i32, line: i32, text_height: i32) -> i32 {
+pub fn weapon_card_line(band: &Rect, scale: i32, line: i32, count: i32) -> i32 {
     let text = weapon_card_text(band, scale);
-    let pitch = ((text.h - text_height) / 2).min(text_height);
-    text.y + line * pitch
+    let pitch = (TEXT_ROWS + CARD_LINE_CLEAR) * scale;
+    let block = count * pitch - CARD_LINE_CLEAR * scale;
+    let centered = text.y + (text.h - block) / 2;
+    let lowest = band.y + band.h - PAD * scale - block;
+    centered.min(lowest) + line * pitch
+}
+
+pub fn weapon_card_top(band: &Rect, scale: i32) -> i32 {
+    weapon_card_line(band, scale, 0, CARD_LINES)
 }
 
 pub fn weapon_card_text(band: &Rect, scale: i32) -> Rect {
