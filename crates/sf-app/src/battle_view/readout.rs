@@ -77,6 +77,23 @@ impl BattleView {
             .sight
             .as_ref()
             .map_or(&[][..], |sight| sight.taken.as_slice());
+        let bodies: Vec<ViewRect> = game
+            .units()
+            .iter()
+            .filter(|unit| unit.alive)
+            .map(|unit| unit.rect())
+            .chain(game.vehicles().iter().map(Vehicle::rect))
+            .map(|rect| {
+                let from = to_screen((rect.min_x, rect.min_y));
+                let to = to_screen((rect.max_x + 1, rect.max_y + 1));
+                ViewRect {
+                    x: from.0,
+                    y: from.1,
+                    w: to.0 - from.0,
+                    h: to.1 - from.1,
+                }
+            })
+            .collect();
         let FinePlaces {
             bars,
             numbers: places,
@@ -85,7 +102,7 @@ impl BattleView {
             &readout,
             sizes,
             (fine, note),
-            (covers, frame.pad_covers),
+            (covers, frame.pad_covers, &bodies),
             &view,
             &mut placed.clone(),
         );

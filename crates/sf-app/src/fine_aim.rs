@@ -10,6 +10,7 @@ pub const NOTE_SECONDS: f32 = 2.0;
 pub const RULER_BARS: usize = 11;
 const RULER_LENGTH: i32 = 3;
 const NOTE_MARGIN: i32 = 4;
+const NOTE_REACH: i32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FineMarks {
@@ -130,7 +131,7 @@ pub fn fine_places(
     readout: &Readout,
     sizes: ((i32, i32), (i32, i32)),
     (marks, note): (Option<FineMarks>, Option<NoteSize>),
-    (covers, pad): (&[ViewRect], &[ViewRect]),
+    (covers, pad, bodies): (&[ViewRect], &[ViewRect], &[ViewRect]),
     view: &ReadoutView,
     placed: &mut Vec<ViewRect>,
 ) -> FinePlaces {
@@ -163,8 +164,33 @@ pub fn fine_places(
                 w,
                 h,
             };
-            let ring = [ring_sky(&marks.sight, view)];
-            place_near(placed, &ring, wanted, note.scale, &view.screen)
+            let solid: Vec<ViewRect> = std::iter::once(ring_sky(&marks.sight, view))
+                .chain(bodies.iter().copied())
+                .collect();
+            let near = place_near(
+                &mut placed.clone(),
+                &solid,
+                wanted,
+                note.scale,
+                &view.screen,
+            );
+            let free = !placed
+                .iter()
+                .chain(&solid)
+                .any(|taken| taken.intersects(&near));
+            if free && (near.y - wanted.y).abs() <= NOTE_REACH * h {
+                return near;
+            }
+            let panel_bottom = covers
+                .first()
+                .map_or(view.screen.y, |panel| panel.y + panel.h);
+            let under = ViewRect {
+                x: view.screen.x + (view.screen.w - w) / 2,
+                y: panel_bottom + NOTE_MARGIN + note.scale,
+                w,
+                h,
+            };
+            place_near(placed, &solid, under, note.scale, &view.screen)
         });
     FinePlaces {
         bars,
@@ -340,7 +366,7 @@ mod tests {
                 &readout,
                 ((36, 22), (0, 0)),
                 (Some(marks), Some(note)),
-                (&[], pad),
+                (&[], pad, &[]),
                 &view,
                 &mut Vec::new(),
             )
@@ -350,6 +376,84 @@ mod tests {
         let moved = place(&taken);
         assert!(!moved.note.expect("note").intersects(&taken[0]));
         assert_eq!(moved.numbers.angle, free.numbers.angle);
+    }
+
+    fn crowded_note(covers: &[ViewRect], bodies: &[ViewRect]) -> ViewRect {
+        let screen = ViewRect {
+            x: 0,
+            y: 0,
+            w: 844,
+            h: 390,
+        };
+        let sight = Sight {
+            from: sf_core::IVec2 { x: 0, y: 0 },
+            degrees: 0,
+            facing: Facing::Right,
+        };
+        let to_screen = |cell: (i32, i32)| (100 + cell.0 * 4, 200 + cell.1 * 4);
+        let view = ReadoutView {
+            screen,
+            zoom: 4.0,
+            scale: 2,
+            body: ViewRect {
+                x: 88,
+                y: 184,
+                w: 24,
+                h: UNIT_HEIGHT * 4,
+            },
+            to_screen: &to_screen,
+        };
+        let readout = Readout {
+            sight: Some(sight),
+            charge: None,
+        };
+        let marks = FineMarks {
+            sight,
+            ruler: true,
+            note: Some(FineNote::Slower),
+        };
+        let note = NoteSize {
+            size: (286, 22),
+            scale: 2,
+        };
+        fine_places(
+            &readout,
+            ((36, 22), (0, 0)),
+            (Some(marks), Some(note)),
+            (covers, &[], bodies),
+            &view,
+            &mut Vec::new(),
+        )
+        .note
+        .expect("note")
+    }
+
+    #[test]
+    fn the_note_keeps_off_units_and_engines() {
+        let free = crowded_note(&[], &[]);
+        let moved = crowded_note(&[], &[free]);
+        assert!(!moved.intersects(&free), "{free:?} {moved:?}");
+    }
+
+    #[test]
+    fn the_note_goes_under_the_panel_when_nothing_is_free_near_the_sight() {
+        let panel = ViewRect {
+            x: 4,
+            y: 6,
+            w: 836,
+            h: 72,
+        };
+        let crowd = ViewRect {
+            x: 0,
+            y: 90,
+            w: 260,
+            h: 300,
+        };
+        let note = crowded_note(&[panel], &[crowd]);
+        assert_eq!(note.x, (844 - 286) / 2);
+        assert!(note.y > panel.y + panel.h, "{note:?}");
+        assert!(note.y < 100, "{note:?}");
+        assert!(!note.intersects(&crowd));
     }
 
     fn check_fine(
@@ -394,7 +498,7 @@ mod tests {
             &readout,
             ((36, 22), (0, 0)),
             (Some(marks), Some(note)),
-            (covers, &[]),
+            (covers, &[], &[]),
             &view,
             &mut Vec::new(),
         );

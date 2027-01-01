@@ -90,7 +90,7 @@ pub struct PadAnim {
 
 impl PadAnim {
     pub fn beacons(&self, parts: PadParts) -> PadParts {
-        if self.arm_dark {
+        if self.arm_dark || self.arm_ring.is_some() {
             parts.without(PadPart::Button(PadControl::Triangle))
         } else {
             parts
@@ -1712,10 +1712,15 @@ mod tests {
             ..TouchFrame::default()
         };
         anim.update(&holding, motion_dt(FRAME, true));
-        assert_eq!(
-            anim.beacons(parts),
-            parts.without(PadPart::Button(PadControl::Triangle))
-        );
+        let quiet = parts.without(PadPart::Button(PadControl::Triangle));
+        assert_eq!(anim.beacons(parts), quiet);
+        let lit = TouchFrame {
+            arm_ring: Some(1.0),
+            held_controls: vec![PadControl::Triangle],
+            ..TouchFrame::default()
+        };
+        anim.update(&lit, motion_dt(FRAME, true));
+        assert_eq!(anim.beacons(parts), quiet);
     }
 
     #[test]
