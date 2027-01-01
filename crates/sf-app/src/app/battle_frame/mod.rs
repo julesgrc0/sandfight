@@ -6,6 +6,7 @@ use crate::quick_chat::ChatMenuLayout;
 use crate::safe_layout::SafeScreen;
 use crate::spectator::BarLayout;
 use crate::touch::PadLayout;
+use crate::touch_settings::TouchControls;
 
 mod camera;
 mod effects;
@@ -80,15 +81,31 @@ fn report_scene(run: &MatchRun, camera: &Camera, viewport: &ViewRect) {
 fn report_scene(_run: &MatchRun, _camera: &Camera, _viewport: &ViewRect) {}
 
 impl App {
+    fn buzz(&mut self, run: &mut MatchRun, watching: bool, rate: u32) {
+        let hearing = Hearing {
+            enabled: self.settings.vibration,
+            pad_shown: self.settings.touch.controls != TouchControls::Never && self.touch.shown(),
+            watching,
+            hurried: rate > 1,
+        };
+        if let Some(buzz) = run.haptics.emit(self.rl.get_time(), hearing.allows()) {
+            platform::vibrate(buzz);
+        }
+    }
+
     pub(super) fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
         let mut part = sf_profile::phase(Name::Inputs);
         let inputs = match self.read_inputs(run)? {
             Ok(inputs) => inputs,
-            Err(event) => return Some(event),
+            Err(event) => {
+                self.buzz(run, watching_now(run), 1);
+                return Some(event);
+            }
         };
         let plan = &inputs.plan;
         part.next(Name::Ticks);
         let mut ticked = self.run_ticks(run, &inputs)?;
+        self.buzz(run, plan.watching, inputs.clock.rate);
         part.next(Name::Effects);
         let effects = self.advance_effects(run, &inputs)?;
         part.next(Name::Camera);

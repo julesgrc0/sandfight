@@ -47,6 +47,7 @@ pub mod gamepad;
 pub mod general_settings;
 pub mod gfx;
 pub mod graphics;
+pub mod haptics;
 pub mod hardware;
 pub mod head_turn;
 pub mod held;

@@ -2,6 +2,7 @@ use super::android_rules::{
     EVENT_KEY, EVENT_MOTION, Muting, Route, pressed_pointer, releases_back, route,
 };
 use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
+use crate::haptics::Buzz;
 use crate::layout::Insets;
 use crate::text_bridge::{decode_text, encode_fields};
 use crate::touch::{TouchPoint, remember_tap};
@@ -353,6 +354,58 @@ pub(super) fn write_line(line: &str) {
 
 pub(super) fn write_ready() {
     write_line(READY_LINE);
+}
+
+const ONE_SHOT_AMPLITUDE: i32 = -1;
+
+fn with_vibrator<T>(run: impl FnOnce(&mut JNIEnv, &JObject) -> JniResult<T>) -> Option<T> {
+    call(|env, activity| {
+        let service = env.new_string("vibrator")?;
+        let vibrator = env
+            .call_method(
+                activity,
+                "getSystemService",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                &[JValue::Object(&service)],
+            )?
+            .l()?;
+        if vibrator.is_null() {
+            return Ok(None);
+        }
+        run(env, &vibrator).map(Some)
+    })
+    .flatten()
+}
+
+pub fn vibration_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        with_vibrator(|env, vibrator| env.call_method(vibrator, "hasVibrator", "()Z", &[])?.z())
+            .unwrap_or(false)
+    })
+}
+
+pub fn vibrate(buzz: Buzz) {
+    with_vibrator(|env, vibrator| {
+        let effect = env
+            .call_static_method(
+                "android/os/VibrationEffect",
+                "createOneShot",
+                "(JI)Landroid/os/VibrationEffect;",
+                &[
+                    JValue::Long(i64::from(buzz.millis())),
+                    JValue::Int(ONE_SHOT_AMPLITUDE),
+                ],
+            )?
+            .l()?;
+        env.call_method(
+            vibrator,
+            "vibrate",
+            "(Landroid/os/VibrationEffect;)V",
+            &[JValue::Object(&effect)],
+        )?
+        .v()
+    });
 }
 
 pub fn wheel_delta(fallback: f32) -> f32 {

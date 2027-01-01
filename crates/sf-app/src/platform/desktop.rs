@@ -1,5 +1,6 @@
 use super::{Hardware, NativeField, NativeText};
 use crate::deeplink::launch_link;
+use crate::haptics::Buzz;
 use crate::layout::Insets;
 use crate::touch::TouchPoint;
 use std::ffi::CString;
@@ -94,6 +95,12 @@ pub fn hide_text_fields() {}
 pub fn read_text_fields() -> Option<NativeText> {
     None
 }
+
+pub fn vibration_available() -> bool {
+    false
+}
+
+pub fn vibrate(_buzz: Buzz) {}
 
 pub fn wheel_delta(fallback: f32) -> f32 {
     fallback

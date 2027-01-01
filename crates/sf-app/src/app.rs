@@ -45,6 +45,7 @@ use crate::gamepad::{
 };
 use crate::gfx::{GridView, battle_grid, color, faded, rgba_texture};
 use crate::graphics::{FpsLimit, GraphicsSettings, IS_WEB, ParticleLevel, Preset};
+use crate::haptics::{Buzz, Haptics, Hearing, event_buzz};
 use crate::hardware::{Hardware, KeyboardPresence};
 use crate::hints::{Controls, Device, hatch_action};
 use crate::hotseat::{HotSeatBuild, LocalMatch};
@@ -233,7 +234,7 @@ use crate::level_scene::LevelRequest;
 use crate::showcase_scene::SceneRequest;
 use crate::touch_view::read_points;
 use battle::{
-    announce_anchor, backdrop_color, chat_sender, local_human_turn, player_label,
+    announce_anchor, backdrop_color, chat_sender, local_human_turn, local_players, player_label,
     starts_second_action, terrain_palette, watching_now,
 };
 use input::{any_key_used, read_input, screen_size, user_has_gestured};

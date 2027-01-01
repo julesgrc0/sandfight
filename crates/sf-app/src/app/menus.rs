@@ -1,4 +1,5 @@
 use super::*;
+use crate::general_settings::GeneralOption;
 use sf_lang::{fill, tr};
 
 impl App {
@@ -596,6 +597,9 @@ impl App {
                 SettingsAction::StepGeneral(option, direction) => {
                     self.settings.step_general(option, direction);
                     self.commit_settings();
+                    if option == GeneralOption::Vibration && self.settings.vibration {
+                        platform::vibrate(Buzz::Toggle);
+                    }
                 }
                 SettingsAction::Capture(action, slot) => {
                     self.settings_state.capture = Some((action, slot));

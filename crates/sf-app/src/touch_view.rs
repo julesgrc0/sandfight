@@ -571,19 +571,28 @@ fn ring_cells(
         })
 }
 
-fn draw_arm_ring(
-    d: &mut impl RaylibDraw,
-    face: &Face,
-    center: (i32, i32),
-    scale: i32,
-    progress: f32,
-) {
+fn face_disc(face: &Face, center: (f32, f32), press: f32, scale: i32, ringed: bool) -> (Disc, i32) {
+    let shadow = button_shadow(scale);
+    let offset = sink_offset(press, shadow);
+    let disc = Disc {
+        center: (center.0.round() as i32, center.1.round() as i32 + offset),
+        radius: body_radius(face.radius) * (1.0 - PRESS_SQUASH * press),
+        pixel: PIXEL_UNIT * scale,
+    };
+    (disc, if ringed { 0 } else { shadow - offset })
+}
+
+fn arm_ring_disc(face: &Face, worn: &Disc, scale: i32) -> (Disc, i32) {
     let (radius, thickness) = arm_ring_span(face, scale);
     let disc = Disc {
-        center,
+        center: worn.center,
         radius,
         pixel: PIXEL_UNIT,
     };
+    (disc, thickness)
+}
+
+fn draw_arm_ring(d: &mut impl RaylibDraw, (disc, thickness): (Disc, i32), progress: f32) {
     let track = faded(theme().background, RING_TRACK_ALPHA);
     for (cell, lit) in ring_cells(&disc, thickness, progress) {
         let tint = if lit { theme().accent } else { track };
@@ -822,23 +831,18 @@ fn draw_face_button(d: &mut impl RaylibDraw, view: &PadView, control: PadControl
     let dark = control == PadControl::Triangle && view.anim.arm_dark;
     let tone = if dark { 0.0 } else { press };
     let look = view.look(filled, tone, view.presence(part));
-    let shadow = button_shadow(view.scale);
-    let offset = sink_offset(press, shadow);
-    let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
-    let (cx, cy) = (center.0.round() as i32, center.1.round() as i32 + offset);
-    let disc = Disc {
-        center: (cx, cy),
-        radius,
-        pixel: PIXEL_UNIT * view.scale,
-    };
-    disc.shadow(d, shadow - offset, look.shadow);
+    let ringed = control == PadControl::Triangle && view.anim.arm_ring.is_some();
+    let (disc, drop) = face_disc(&view.layout.face, center, press, view.scale, ringed);
+    let (cx, cy) = disc.center;
+    let radius = disc.radius;
+    disc.shadow(d, drop, look.shadow);
     disc.ring(d, border(view.scale), look.edge);
     disc.body(d, border(view.scale), look.body);
     if control == PadControl::Triangle
         && let Some(progress) = view.anim.arm_ring
     {
-        let rest = (cx, center.1.round() as i32);
-        draw_arm_ring(d, &view.layout.face, rest, view.scale, progress);
+        let ring = arm_ring_disc(&view.layout.face, &disc, view.scale);
+        draw_arm_ring(d, ring, progress);
     }
     draw_symbol(
         d,
@@ -1408,31 +1412,94 @@ mod tests {
             let layout = pad_layout(screen, 60, 0);
             let face = layout.face;
             let triangle = face.button_center(PadControl::Triangle).expect("face");
-            let center = (triangle.0.round() as i32, triangle.1.round() as i32);
-            let (radius, thickness) = arm_ring_span(&face, scale);
-            assert!(thickness >= 2, "{screen:?}");
-            let disc = Disc {
-                center,
-                radius,
-                pixel: PIXEL_UNIT,
-            };
-            let ring = Outline::Round { center, radius };
-            for (part, rect) in layout.parts() {
-                if part == PadPart::Button(PadControl::Triangle) {
-                    continue;
-                }
-                let apart = ring.distance(&outline_of(&layout, part, rect));
-                assert!(apart >= 0.0, "{screen:?} {part:?} {apart}");
-            }
             let body = body_radius(face.radius);
-            for (cell, _) in ring_cells(&disc, thickness, 1.0) {
-                assert!(cell.x >= 0 && cell.x + cell.w <= screen.0, "{screen:?}");
-                assert!(cell.y >= 0 && cell.y + cell.h <= screen.1, "{screen:?}");
-                let x = (cell.x - center.0) as f32 + cell.w as f32 / 2.0;
-                let y = (cell.y - center.1) as f32 + cell.h as f32 / 2.0;
-                assert!(x.hypot(y) > body - PIXEL_UNIT as f32, "{screen:?}");
+            for press in [0.0, 0.5, 1.0] {
+                let (worn, _) = face_disc(&face, triangle, press, scale, true);
+                let (disc, thickness) = arm_ring_disc(&face, &worn, scale);
+                let (center, radius) = (disc.center, disc.radius);
+                assert_eq!(center, worn.center, "{screen:?} {press}");
+                assert!(thickness >= 2, "{screen:?}");
+                let ring = Outline::Round { center, radius };
+                for (part, rect) in layout.parts() {
+                    if part == PadPart::Button(PadControl::Triangle) {
+                        continue;
+                    }
+                    let apart = ring.distance(&outline_of(&layout, part, rect));
+                    assert!(apart >= 0.0, "{screen:?} {press} {part:?} {apart}");
+                }
+                for (cell, _) in ring_cells(&disc, thickness, 1.0) {
+                    assert!(cell.x >= 0 && cell.x + cell.w <= screen.0, "{screen:?}");
+                    assert!(cell.y >= 0 && cell.y + cell.h <= screen.1, "{screen:?}");
+                    let x = (cell.x - center.0) as f32 + cell.w as f32 / 2.0;
+                    let y = (cell.y - center.1) as f32 + cell.h as f32 / 2.0;
+                    assert!(x.hypot(y) > body - PIXEL_UNIT as f32, "{screen:?}");
+                }
             }
         }
+    }
+
+    fn drawn_edges(disc: &Disc, drop: i32) -> [i32; 4] {
+        let (cx, cy) = disc.center;
+        let mut edges = [i32::MAX, i32::MIN, i32::MAX, i32::MIN];
+        for (x, half) in disc_columns(disc.radius, disc.pixel) {
+            edges[0] = edges[0].min(cx + x);
+            edges[1] = edges[1].max(cx + x + disc.pixel);
+            edges[2] = edges[2].min(cy - half);
+            edges[3] = edges[3].max(cy + half + drop);
+        }
+        edges
+    }
+
+    fn inner_edges(ring: &Disc, thickness: i32, (cx, cy): (i32, i32)) -> [i32; 4] {
+        let mut edges = [i32::MIN, i32::MAX, i32::MIN, i32::MAX];
+        for (cell, _) in ring_cells(ring, thickness, 1.0) {
+            if cell.y <= cy && cy < cell.y + cell.h {
+                if cell.x + cell.w <= cx {
+                    edges[0] = edges[0].max(cell.x + cell.w);
+                } else if cell.x >= cx {
+                    edges[1] = edges[1].min(cell.x);
+                }
+            }
+            if cell.x <= cx && cx < cell.x + cell.w {
+                if cell.y + cell.h <= cy {
+                    edges[2] = edges[2].max(cell.y + cell.h);
+                } else if cell.y >= cy {
+                    edges[3] = edges[3].min(cell.y);
+                }
+            }
+        }
+        edges
+    }
+
+    #[test]
+    fn the_hold_ring_sits_evenly_around_its_disc() {
+        let mut uneven = Vec::new();
+        for (screen, coarse) in crate::setup_layout::TEST_SCREENS {
+            if !coarse {
+                continue;
+            }
+            let scale = crate::layout::mission_scale(screen, coarse);
+            let face = pad_layout(screen, 60, 0).face;
+            let triangle = face.button_center(PadControl::Triangle).expect("face");
+            for press in [0.0, 0.5, 1.0] {
+                let (disc, drop) = face_disc(&face, triangle, press, scale, true);
+                let (ring, thickness) = arm_ring_disc(&face, &disc, scale);
+                let worn = drawn_edges(&disc, drop);
+                let inner = inner_edges(&ring, thickness, disc.center);
+                let gaps = [
+                    worn[0] - inner[0],
+                    inner[1] - worn[1],
+                    worn[2] - inner[2],
+                    inner[3] - worn[3],
+                ];
+                let least = gaps.into_iter().min().expect("sides");
+                let most = gaps.into_iter().max().expect("sides");
+                if least < 0 || most - least > 1 {
+                    uneven.push((screen, press, gaps));
+                }
+            }
+        }
+        assert!(uneven.is_empty(), "{}: {uneven:?}", uneven.len());
     }
 
     #[test]

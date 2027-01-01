@@ -34,6 +34,7 @@ pub struct Settings {
     pub tutorial: TutorialProgress,
     pub player_bubbles: bool,
     pub game_help: bool,
+    pub vibration: bool,
     pub language: LanguageChoice,
 }
 
@@ -131,6 +132,7 @@ impl Default for Settings {
             tutorial: TutorialProgress::default(),
             player_bubbles: false,
             game_help: true,
+            vibration: true,
             language: LanguageChoice::default(),
         }
     }

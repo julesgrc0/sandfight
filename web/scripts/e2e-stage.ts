@@ -27,6 +27,7 @@ const groups = [
 		pinch,
 		servedViewport,
 		tutorial,
+		vibrations,
 		weaponSwap,
 		briefTap,
 		slowStart,
@@ -127,6 +128,7 @@ type Probe = Window & {
 	__moves?: boolean[];
 	__lifted?: string[];
 	__viewport?: number[];
+	__buzzes?: number[];
 	__padReads?: number;
 	__pad?: {
 		buttons: { pressed: boolean; touched: boolean; value: number }[];
@@ -1351,6 +1353,60 @@ async function drawnSize(page: Page, width: number, height: number, label: strin
 		drawn?.[0] === width && drawn[1] === height,
 		drawn
 	);
+}
+
+function spyVibrations(supported: boolean) {
+	const probe = window as Probe;
+	probe.__buzzes = [];
+	Object.defineProperty(Navigator.prototype, 'vibrate', {
+		configurable: true,
+		value: supported
+			? (duration: number) => {
+					probe.__buzzes!.push(duration);
+					return true;
+				}
+			: undefined
+	});
+}
+
+function muteVibrations() {
+	localStorage.setItem('sandfight.settings', JSON.stringify({ version: 1, vibration: false }));
+}
+
+async function vibrations() {
+	for (const [label, supported, muted] of [
+		['vibrations actives', true, false],
+		['vibrations coupees', true, true],
+		['sans vibreur', false, false]
+	] as const) {
+		const context = await browser.newContext({
+			locale: 'fr-FR',
+			viewport: LANDSCAPE,
+			hasTouch: true,
+			isMobile: true,
+			serviceWorkers: 'block'
+		});
+		await context.addInitScript(spyVibrations, supported);
+		if (muted) await context.addInitScript(muteVibrations);
+		const page = await context.newPage();
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		const session = await context.newCDPSession(page);
+		await loaded(page);
+		await startMatch(page, session, label);
+		await page.evaluate(() => ((window as Probe).__buzzes = []));
+		const jump = (await offered(page, 'saut'))!;
+		await hold(page, session, [{ x: jump.x + jump.width / 2, y: jump.y + jump.height / 2 }]);
+		await lift(page, session, 'touchEnd');
+		const buzzes = await page.evaluate(() => (window as Probe).__buzzes ?? []);
+		if (supported && !muted) {
+			expect(`${label}: l'appui fait vibrer`, buzzes.includes(10), buzzes);
+		} else {
+			expect(`${label}: aucune vibration`, buzzes.length === 0, buzzes);
+		}
+		expect(`${label}: aucune erreur de page`, errors.length === 0, errors);
+		await context.close();
+	}
 }
 
 async function arrivalMatch() {

@@ -134,6 +134,7 @@ Tutoriel au doigt : chaque consigne de l'étape, avec son symbole, sur deux rang
 - Un appui plus court qu'une image ou qu'un tick est retenu puis rejoué (`controls.rs`).
 - En mission : ni `+` ni `-` (pincement), la vue dégage l'élève, un bouton sur un soldat devient translucide ; le pavé est opaque.
 - Visée fine : interrupteur 4 fois plus lent (au doigt, Triangle tenu 0,5 s, cercle de progression ; Maj ou L2/R2 sinon) ; message 2 s au plus une fois par partie, effacé dès qu'elle s'éteint et posé hors de la manette, angle et graduation tant qu'elle est allumée. Appui court sur Triangle au relâchement ; s'il ne sert qu'à viser, il rappelle "Rester appuyé : visée fine".
+- Vibrations (`haptics.rs`, réglage général, ligne montrée si `platform::vibration_available`) : un buzz par image au plus, le plus fort ; rien en spectateur, pour les bots, en avance rapide ou manette cachée.
 - Les essais de la page lisent le pavé publié (`window.sandfightPads`, `pad_report.rs`) plutôt que ses pixels.
 
 ## États d'une unité

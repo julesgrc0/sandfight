@@ -4,7 +4,7 @@ use crate::brush::{MAX_RADIUS, MIN_RADIUS};
 use crate::compact_plan::screen_title_scale;
 use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
-use crate::general_settings::{GENERAL_OPTIONS, GeneralOption, value_room};
+use crate::general_settings::{GeneralOption, general_options, value_room};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
@@ -19,6 +19,7 @@ use crate::menu_plan::{
 };
 use crate::nav::{Dir, NavInput, NavState, ScrollWindow, Zone};
 use crate::online::{CONNECT_HINT_TEXT, NEARBY_HINT_TEXT};
+use crate::platform;
 use crate::reveal::Reveal;
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset};
@@ -1840,7 +1841,9 @@ pub fn option_hint<'a>(view: &SettingsView<'a>) -> Option<&'static str> {
     })?;
     let index = view.first_row + hovered;
     match view.tab {
-        SettingsTab::General => GENERAL_OPTIONS.get(index).map(|option| tr(option.help())),
+        SettingsTab::General => general_options(platform::vibration_available())
+            .get(index)
+            .map(|option| tr(option.help())),
         SettingsTab::Graphics => options(view.web).get(index).map(|option| tr(option.help())),
         SettingsTab::Keyboard | SettingsTab::Gamepad => None,
     }
@@ -2133,7 +2136,8 @@ impl UiResources {
         rise: i32,
         actions: &mut Vec<SettingsAction>,
     ) {
-        let rows = GENERAL_OPTIONS
+        let options = general_options(platform::vibration_available());
+        let rows = options
             .iter()
             .skip(view.first_row)
             .take(view.layout.visible_rows);
@@ -2157,7 +2161,7 @@ impl UiResources {
             };
             self.option_row(d, scale, view, rise, row, actions);
         }
-        self.draw_scroll_bar(d, view, rise, GENERAL_OPTIONS.len());
+        self.draw_scroll_bar(d, view, rise, options.len());
     }
 
     fn draw_graphics_rows(

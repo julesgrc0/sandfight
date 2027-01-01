@@ -53,7 +53,7 @@ pub(super) fn local_human_turn(seats: &[Seat], source: &MatchSource, game: &Game
     }
 }
 
-fn local_players(seats: &[Seat], source: &MatchSource) -> Vec<u8> {
+pub(super) fn local_players(seats: &[Seat], source: &MatchSource) -> Vec<u8> {
     match source {
         MatchSource::Local(_) => seats
             .iter()
