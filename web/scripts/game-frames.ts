@@ -62,7 +62,7 @@ const CLOCK_DATE = Date.UTC(2026, 4, 15, 12);
 const RESIZE_MILLISECONDS = 100;
 const RESIZE_FRAMES = 10;
 const RESIZE_ATTEMPTS = 30;
-const GAME_START_MILLISECONDS = 90000;
+const GAME_START_MILLISECONDS = 120000;
 
 export function serve(root: string): { origin: string; stop(): void } {
 	const folder = resolve(root);
