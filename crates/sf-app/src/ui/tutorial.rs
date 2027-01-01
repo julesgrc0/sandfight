@@ -15,7 +15,8 @@ use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
 use crate::tutorial::{Emblem, EndAction, EndButton, EndContent, TutorialProgress};
 use crate::tutorial_layout::{
-    CardTail, Entry, EntryCard, ResumeCard, Section, TutorialLayout, notice_frame, subject_name,
+    CardTail, Entry, EntryCard, ResumeCard, Section, TutorialLayout, list_window, notice_frame,
+    subject_name,
 };
 use sf_core::IRect;
 use sf_game::tutorial::{Level, MAX_STARS, Mark, MarkKind, Subject};
@@ -722,11 +723,17 @@ impl UiResources {
                 drawn.action = Some(TutorialAction::Jump(section));
             }
         }
-        self.draw_page_list(d, &layout, view, &mut drawn);
+        let height = 2 * self.text_size(scale) + 8 * scale;
+        let notice = view.notice.map(|text| {
+            let frame = notice_frame(&layout.view, view.notice_row, height, 4 * scale);
+            (text, frame)
+        });
+        let banded = notice.as_ref().map(|(_, frame)| frame);
+        let window = list_window(&layout.view, banded, 4 * scale);
+        self.draw_page_list(d, (&layout, window), view, &mut drawn);
         self.draw_page_bar(d, &layout.frame(), view.offset);
-        if let Some(notice) = view.notice {
-            let row = view.notice_row;
-            self.draw_page_notice(d, notice, (&layout.view, row), scale);
+        if let Some((text, frame)) = notice {
+            self.draw_page_notice(d, text, &frame, scale);
         }
         self.end_reveal(d);
         drawn
@@ -735,12 +742,11 @@ impl UiResources {
     fn draw_page_list(
         &self,
         d: &mut impl RaylibDraw,
-        layout: &TutorialLayout,
+        (layout, window): (&TutorialLayout, ViewRect),
         view: &TutorialView,
         drawn: &mut TutorialDrawn,
     ) {
         let scale = layout.scale;
-        let window = layout.view;
         self.clip.set(Some(window));
         let mut list = d.begin_scissor_mode(window.x, window.y, window.w, window.h);
         let placed = |rect: ViewRect| layout.placed(rect, view.offset);
@@ -982,18 +988,9 @@ impl UiResources {
         self.block(d, &frame.thumb(offset), colors.accent);
     }
 
-    fn draw_page_notice(
-        &self,
-        d: &mut impl RaylibDraw,
-        notice: &str,
-        (window, pressed_row): (&ViewRect, i32),
-        scale: i32,
-    ) {
-        let size = self.text_size(scale);
-        let height = 2 * size + 8 * scale;
-        let card = notice_frame(window, pressed_row, height, 4 * scale);
-        self.draw_card(d, &card);
-        self.draw_label(d, notice, &inset(&card, 4 * scale), scale, theme().text);
+    fn draw_page_notice(&self, d: &mut impl RaylibDraw, notice: &str, card: &ViewRect, scale: i32) {
+        self.draw_card(d, card);
+        self.draw_label(d, notice, &inset(card, 4 * scale), scale, theme().text);
     }
 
     fn draw_count(

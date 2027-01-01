@@ -1,5 +1,5 @@
 use super::*;
-use crate::hud::{clip_label, weapon_card_icon, weapon_card_line, weapon_card_text};
+use crate::hud::{CARD_LINES, clip_label, weapon_card_icon, weapon_card_line, weapon_card_text};
 use sf_lang::tr;
 
 pub(super) struct Overhead {
@@ -25,6 +25,22 @@ pub struct HudFrame<'a> {
 pub struct ChatMenuView<'a> {
     pub layout: &'a ChatMenuLayout,
     pub cursor: Option<usize>,
+}
+
+pub(super) fn draw_card_line(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    text: &str,
+    at: (i32, i32),
+    (scale, tint): (i32, Rgba),
+) {
+    let style = OutlineStyle {
+        scale,
+        gap: scale,
+        tint,
+        outline: theme().background,
+    };
+    draw_outlined(d, ui, text, at, style);
 }
 
 pub(crate) fn draw_wind_bar(d: &mut impl RaylibDraw, gauge: &ViewRect, wind: f32, scale: i32) {
@@ -221,32 +237,26 @@ impl BattleView {
         }
         self.draw_card(d, weapon, &card, None, 1.0);
         let text_x = weapon_card_text(band, scale).x;
-        let line = |index| weapon_card_line(band, scale, index, ui.text_size(scale));
-        ui.draw_text(
-            d,
-            tr(weapon.spec().name_fr),
-            (text_x, card.y),
-            scale,
-            colors.text,
-        );
+        let clip = clip_label(weapon, game.shots_left());
+        let third = clip.is_some() || asks_for_target(game) || weapon.spec().aiming.charges();
+        let count = if third { CARD_LINES } else { CARD_LINES - 1 };
+        let line = |index| (text_x, weapon_card_line(band, scale, index, count));
+        let write = |d: &mut _, text: &str, index, tint| {
+            draw_card_line(d, ui, text, line(index), (scale, tint));
+        };
+        write(d, tr(weapon.spec().name_fr), 0, colors.text);
         let ammo = ammo_label(game.ammo(unit, weapon));
-        ui.draw_text(d, ammo.as_str(), (text_x, line(1)), scale, colors.text_dim);
-        if let Some(clip) = clip_label(weapon, game.shots_left()) {
-            ui.draw_text(d, clip.as_str(), (text_x, line(2)), scale, colors.accent);
+        write(d, ammo.as_str(), 1, colors.text_dim);
+        if let Some(clip) = clip {
+            write(d, clip.as_str(), 2, colors.accent);
         }
         if asks_for_target(game) {
-            ui.draw_text(
-                d,
-                tr("Choisir une cible"),
-                (text_x, line(2)),
-                scale,
-                colors.accent,
-            );
+            write(d, tr("Choisir une cible"), 2, colors.accent);
         }
         if game.charging() && weapon.spec().aiming.charges() {
             let percent = power_label(power_percent(game.power()));
             let tint = gauge_tint(power_fraction(game.power()));
-            ui.draw_text(d, percent.as_str(), (text_x, line(2)), scale, tint);
+            write(d, percent.as_str(), 2, tint);
         }
     }
 }

@@ -44,7 +44,7 @@ const POPUP_WIDE_COLUMNS: usize = 3;
 const POPUP_WIDE_FROM: usize = 6;
 
 #[cfg(test)]
-pub(crate) const TEST_SCREENS: [((i32, i32), bool); 20] = [
+pub(crate) const TEST_SCREENS: [((i32, i32), bool); 22] = [
     ((640, 360), false),
     ((800, 600), false),
     ((1280, 600), false),
@@ -65,6 +65,8 @@ pub(crate) const TEST_SCREENS: [((i32, i32), bool); 20] = [
     ((390, 844), true),
     ((360, 800), true),
     ((320, 568), true),
+    ((784, 331), true),
+    ((932, 430), true),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -476,7 +478,7 @@ fn wide_layout(
     let height = available.min(column + LEFT_SURPLUS * scale).max(map_min);
     let extra = (MAX_EXTRA_GAP * scale).min((height - column) / 10);
     let block = row + 2 * gap + height;
-    let top = ((size.1 - block) / 2).max(edge);
+    let top = ((size.1 - shadow - block) / 2).max(edge);
     let cards = top + row + 2 * gap;
     let (back, title, action) = sizes.top_bar(left, left + width, top);
 
@@ -1112,6 +1114,30 @@ mod tests {
         assert_eq!(shared_widths(336, [96, 122, 106]), [100, 126, 110]);
         assert_eq!(shared_widths(336, [96, 100, 106]), [112, 112, 112]);
         assert_eq!(shared_widths(300, [96, 122, 106]), [100, 100, 100]);
+    }
+
+    #[test]
+    fn panels_leave_room_below_their_shadow() {
+        for case in cases() {
+            let layout = &case.layout;
+            if case.screen.0 < case.screen.1 {
+                continue;
+            }
+            let scale = layout.scale;
+            let cards = [
+                layout.map.as_ref().and_then(|map| map.card),
+                layout.people.as_ref().and_then(|people| people.card),
+                layout.rules.as_ref().and_then(|rules| rules.card),
+            ];
+            for card in cards.into_iter().flatten() {
+                let foot = card.y + card.h + card_shadow(scale);
+                assert!(
+                    foot <= case.screen.1 - 3 * scale,
+                    "{} {card:?}",
+                    case.name()
+                );
+            }
+        }
     }
 
     #[test]

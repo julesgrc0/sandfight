@@ -13,12 +13,15 @@ use crate::hint_bulb::{
     HINT_TITLE, Hinting, hint_bubble, hint_cap_width, hint_lines, most_hint_lines,
 };
 use crate::hints::{Cap, Controls, Device, Hatch};
-use crate::hud::{hud_layout, weapon_card_line, weapon_card_text};
+use crate::hud::{
+    NO_PLANE_UNDERGROUND, ammo_label, clip_label, hud_layout, player_name, power_label,
+    vehicle_readout, weapon_card_icon, weapon_card_line, weapon_card_text, weapon_card_top,
+};
 use crate::key_names::KeyNames;
 use crate::language::LanguageChoice;
 use crate::layout::safe_area;
 use crate::layout::{
-    Insets, PAD, PanelView, Rect, SCROLLBAR_HIT, SWATCH_INSET, SWATCH_MARGIN,
+    Insets, PAD, PanelView, Rect, SCROLLBAR_HIT, SWATCH_INSET, SWATCH_MARGIN, TEXT_ROWS,
     fitted_material_label, layout, material_label_rect, mission_scale, skyline_layout, ui_scale,
 };
 use crate::lesson_layout::{LessonTools, SAMPLE, lesson_content, lesson_screen, tool_text};
@@ -58,12 +61,13 @@ use crate::tutorial_layout::{
     CardTail, Entry, LEVEL_HEIGHT, LEVEL_WIDTH, PageText, Section, TutorialLayout, subject_name,
     tutorial_layout,
 };
+use crate::vehicle_view::ridden_icon_places;
 use crate::waiting_view::waiting_label;
 use sf_assets::skin::{Canopy, Skin};
-use sf_assets::{FONT_CHARS, Font};
+use sf_assets::{FONT_CHARS, Font, SpriteId};
 use sf_game::tutorial::{Defeat, Level, MAX_STARS, Mission, Outcome, Par, Subject};
 use sf_game::tutorial::{LESSONS, Workshop};
-use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
+use sf_game::{MapSize, Season, TerrainMode, VehicleKind, WeaponCategory, WeaponKind};
 use sf_lang::{Lang, current, fill, set, tr};
 use sf_session::{MAX_NAME_CHARS, NO_IDENTITY};
 use sf_sim::Material;
@@ -1355,23 +1359,93 @@ fn every_battle_prompt_fits() {
 }
 
 #[test]
-fn the_three_lines_of_the_weapon_card_keep_its_margin() {
+fn the_lines_of_the_weapon_card_keep_apart() {
     let audit = Audit::new();
+    assert_eq!(audit.font.height() as i32, TEXT_ROWS);
     for (screen, coarse) in TEST_SCREENS {
         let scale = ui_scale(screen, coarse);
         let hud = SafeScreen::new(screen, Insets::default(), scale).hud();
         let band = hud.weapon_card;
-        let height = audit.font.height() as i32 * scale;
-        let lines = [0, 1, 2].map(|line| weapon_card_line(&band, scale, line, height));
-        assert!(
-            lines[2] + height <= band.y + band.h - PAD * scale,
-            "{screen:?}"
-        );
-        assert!(
-            lines.windows(2).all(|pair| pair[1] - pair[0] >= 8 * scale),
-            "{screen:?}"
-        );
+        let height = TEXT_ROWS * scale;
+        for count in [2, 3] {
+            let lines: Vec<i32> = (0..count)
+                .map(|line| weapon_card_line(&band, scale, line, count))
+                .collect();
+            assert!(
+                lines[lines.len() - 1] + height <= band.y + band.h - PAD * scale,
+                "{screen:?}"
+            );
+            assert!(
+                lines
+                    .windows(2)
+                    .all(|pair| pair[1] - pair[0] >= height + 2 * scale),
+                "{screen:?}"
+            );
+            assert!(lines[0] >= weapon_card_top(&band, scale), "{screen:?}");
+        }
+        assert!(weapon_card_line(&band, scale, 0, 2) >= band.y, "{screen:?}");
     }
+}
+
+#[test]
+fn every_battle_card_text_fits() {
+    let mut audit = Audit::new();
+    let catalog = sf_assets::Catalog::load();
+    let width_of = |id: SpriteId| catalog.sprite(id).width as i32 / id.density();
+    in_every_language(|| {
+        for (screen, coarse) in TEST_SCREENS {
+            audit.screen = screen;
+            audit.scale = ui_scale(screen, coarse);
+            let scale = audit.scale;
+            let what = format!("{screen:?}");
+            let hud = SafeScreen::new(screen, Insets::default(), scale).hud();
+            let band = hud.weapon_card;
+            let room = weapon_card_text(&band, scale).w;
+            for weapon in WeaponKind::ALL {
+                let mut texts = vec![
+                    tr(weapon.spec().name_fr).to_string(),
+                    ammo_label(-1).as_str().to_string(),
+                    ammo_label(99).as_str().to_string(),
+                    power_label(100).as_str().to_string(),
+                    tr("Choisir une cible").to_string(),
+                ];
+                texts.extend(clip_label(weapon, 99).map(|clip| clip.as_str().to_string()));
+                for text in texts {
+                    audit.check_lines(&what, &text, room, 1);
+                }
+                let menu = hud.weapon_menu.w - 2 * scale;
+                audit.check_lines(&what, tr(NO_PLANE_UNDERGROUND), menu, 1);
+            }
+            let icon = weapon_card_icon(&band, scale);
+            for kind in [
+                VehicleKind::Tank,
+                VehicleKind::Helicopter,
+                VehicleKind::Borer,
+                VehicleKind::Submarine,
+            ] {
+                let (_, text_x) = ridden_icon_places(kind, &icon, scale, width_of);
+                let room = band.x + band.w - PAD * scale - text_x;
+                let readout = vehicle_readout(kind, false, 9);
+                audit.check_lines(&what, readout.name, room, 1);
+                audit.check_lines(&what, &readout.stock, room, 1);
+            }
+            let cell = hud.weapon_cells[0].w - 6 * scale;
+            audit.check_lines(&what, "99", cell, 1);
+            for season in Season::ALL {
+                let banner = screen.0 - 16 * scale;
+                let wide = 2 * audit.width(tr(season.name_fr()));
+                if wide > banner {
+                    audit.fail(format!("{what}: {} ({wide})", tr(season.name_fr())));
+                }
+            }
+            let name = player_name(7);
+            for message in table().messages() {
+                let line = fill(tr("{0} : {1}"), &[&name, &tr(message.text)]);
+                audit.check_lines(&what, &line, screen.0 - 4 * scale, 1);
+            }
+        }
+    });
+    audit.assert_clean();
 }
 
 #[test]

@@ -277,6 +277,27 @@ impl BarLayout {
             recenters: mode != CameraMode::Auto,
             ..self
         }
+        .centered()
+    }
+
+    fn centered(self) -> BarLayout {
+        if self.speeds.is_some() {
+            return self;
+        }
+        let left = if self.cycles {
+            self.previous
+        } else {
+            self.label
+        };
+        let right = if self.recenters {
+            self.eye
+        } else if self.cycles {
+            self.next
+        } else {
+            self.label
+        };
+        let full = self.previous.x + self.eye.x + self.eye.w;
+        self.shifted((full - left.x - right.x - right.w) / 2, 0)
     }
 
     pub fn hit(&self, point: (f32, f32)) -> Option<BarHit> {
@@ -633,6 +654,7 @@ mod tests {
     fn a_bar_button_without_a_use_ignores_clicks_but_keeps_the_field_still() {
         let center = |rect: Rect| ((rect.x + rect.w / 2) as f32, (rect.y + rect.h / 2) as f32);
         let full = speed_bar_layout((844, 390), 2);
+        assert!(full.speeds.is_some());
         let cases = [
             (2, CameraMode::Auto, true, false),
             (2, CameraMode::Free, true, true),
@@ -663,6 +685,29 @@ mod tests {
             }
             assert_eq!((bar.previous, bar.eye), (full.previous, full.eye));
             assert_eq!(bar.speeds, full.speeds);
+        }
+    }
+
+    #[test]
+    fn a_bar_without_speeds_centers_the_buttons_it_shows() {
+        let full = bar_layout((568, 320), 1);
+        for (living, mode) in [
+            (2, CameraMode::Auto),
+            (2, CameraMode::Free),
+            (1, CameraMode::Auto),
+            (1, CameraMode::Free),
+        ] {
+            let bar = full.offering(living, mode);
+            let left = if bar.cycles { bar.previous } else { bar.label };
+            let right = if bar.recenters {
+                bar.eye
+            } else if bar.cycles {
+                bar.next
+            } else {
+                bar.label
+            };
+            let off = left.x + right.x + right.w - 568;
+            assert!(off.abs() <= 1, "{living} {mode:?} {off}");
         }
     }
 

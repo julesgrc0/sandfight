@@ -1,4 +1,6 @@
+use super::hud::draw_card_line;
 use super::*;
+use crate::hud::{CARD_LINES, weapon_card_line};
 use crate::staging::split_slide;
 use crate::vehicle_view::ridden_icon_places;
 
@@ -461,17 +463,18 @@ impl BattleView {
             ridden_icon_places(vehicle.kind, card, scale, |id| self.sprite_size(id).0);
         self.draw_dropped_vehicle(d, vehicle.kind, origin, scale as f32);
         let readout = vehicle_readout(vehicle.kind, frame.game.shot_fired(), vehicle.rounds);
-        ui.draw_text(d, readout.name, (text_x, card.y), scale, colors.text);
-        ui.draw_text(
-            d,
-            &readout.stock,
-            (text_x, card.y + ui.text_size(scale)),
-            scale,
-            colors.text_dim,
-        );
-        if vehicle.kind == sf_game::VehicleKind::Submarine {
-            let under = card.y + 2 * ui.text_size(scale);
-            self.draw_missile_stock(d, vehicle.rounds, (text_x, under), scale);
+        let submarine = vehicle.kind == sf_game::VehicleKind::Submarine;
+        let count = if submarine {
+            CARD_LINES
+        } else {
+            CARD_LINES - 1
+        };
+        let band = &frame.layout.weapon_card;
+        let line = |index| (text_x, weapon_card_line(band, scale, index, count));
+        draw_card_line(d, ui, readout.name, line(0), (scale, colors.text));
+        draw_card_line(d, ui, &readout.stock, line(1), (scale, colors.text_dim));
+        if submarine {
+            self.draw_missile_stock(d, vehicle.rounds, line(2), scale);
         }
     }
 

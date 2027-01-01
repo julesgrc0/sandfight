@@ -19,7 +19,8 @@ use sf_lang::{fill, tr};
 
 const GAP: i32 = 4;
 const PROMPT_WIDTH: i32 = 228;
-const PROMPT_HEIGHT: i32 = 24;
+const PROMPT_HEIGHT: i32 = 30;
+const PANEL_EDGE: i32 = 2;
 const BUTTON_WIDTH: i32 = 52;
 const BUTTON_HEIGHT: i32 = 22;
 pub(crate) const BUTTON_LABELS: [&str; 3] = ["Futur 1", "Futur 2", "Garder"];
@@ -57,13 +58,20 @@ pub fn choice_buttons(screen: (i32, i32), scale: i32, top: i32) -> [Rect; 3] {
     })
 }
 
+pub fn panel_text_area(rect: &Rect, scale: i32) -> Rect {
+    Rect {
+        h: rect.h - scale * PANEL_EDGE,
+        ..*rect
+    }
+}
+
 pub fn draw_panel(d: &mut impl RaylibDraw, rect: &Rect, edge: Rgba, scale: i32) {
     d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(theme().panel));
     d.draw_rectangle(
         rect.x,
-        rect.y + rect.h - scale * 2,
+        rect.y + rect.h - scale * PANEL_EDGE,
         rect.w,
-        scale * 2,
+        scale * PANEL_EDGE,
         color(edge),
     );
 }
@@ -96,17 +104,20 @@ pub fn draw_time_overlay(d: &mut impl RaylibDraw, ui: &UiResources, view: &TimeO
                 h: ui.text_size(scale * 2) + scale * 8,
             };
             draw_panel(d, &banner, look.color(), scale);
-            ui.draw_centered(d, tr(look.label), &banner, scale * 2, theme().text);
+            let area = panel_text_area(&banner, scale);
+            ui.draw_centered(d, tr(look.label), &area, scale * 2, theme().text);
         }
         TimeOverlay::Waiting => {
             draw_panel(d, &prompt, look.color(), scale);
             let text = fill(tr("{0} : {1}"), &[&tr(WAITING), &tr(look.label)]);
-            ui.draw_centered(d, &text, &prompt, scale, theme().text);
+            let area = panel_text_area(&prompt, scale);
+            ui.draw_centered(d, &text, &area, scale, theme().text);
         }
         TimeOverlay::Choosing { shown, seconds } => {
             draw_panel(d, &prompt, look.color(), scale);
             let text = fill(tr("{0} ({1} s)"), &[&tr(PROMPT), &seconds]);
-            ui.draw_centered(d, &text, &prompt, scale, theme().text);
+            let area = panel_text_area(&prompt, scale);
+            ui.draw_centered(d, &text, &area, scale, theme().text);
             let colors = theme();
             for (index, button) in choices.iter().enumerate() {
                 let selected = index == usize::from(shown);
@@ -184,6 +195,7 @@ mod tests {
     use crate::hud::{hud_layout, weapon_card_band};
     use crate::hud_anim::HudAnim;
     use crate::interp::Motion;
+    use crate::layout::TEXT_ROWS;
     use crate::layout::{Rect, ui_scale};
     use crate::particles::Particles;
     use crate::reactions::{Mood, Reactions};
@@ -195,6 +207,17 @@ mod tests {
     use sf_assets::Rgba;
     use sf_core::Fx;
     use sf_game::{AimGuide, GameEvent, TimeStage};
+
+    #[test]
+    fn two_lines_keep_equal_margins_inside_the_prompt() {
+        for scale in 1..=3 {
+            let prompt = prompt_rect((1280, 720), scale, 0);
+            let area = panel_text_area(&prompt, scale);
+            assert_eq!((area.y, area.h), (prompt.y, prompt.h - 2 * scale));
+            let margin = (area.h - 2 * TEXT_ROWS * scale) / 2;
+            assert!(margin >= 3 * scale, "{scale} {margin}");
+        }
+    }
 
     #[test]
     fn choice_buttons_fit_every_screen() {

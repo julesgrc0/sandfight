@@ -534,6 +534,26 @@ pub fn notice_frame(window: &Rect, pressed_row: i32, height: i32, margin: i32) -
     }
 }
 
+pub fn list_window(window: &Rect, notice: Option<&Rect>, margin: i32) -> Rect {
+    let Some(notice) = notice else {
+        return *window;
+    };
+    let bottom = window.y + window.h;
+    if notice.y < window.y + window.h / 2 {
+        let top = (notice.y + notice.h + margin).min(bottom);
+        Rect {
+            y: top,
+            h: bottom - top,
+            ..*window
+        }
+    } else {
+        Rect {
+            h: (notice.y - margin - window.y).max(0),
+            ..*window
+        }
+    }
+}
+
 pub fn tutorial_layout(
     screen: (i32, i32),
     metrics: &MenuMetrics,
@@ -743,6 +763,28 @@ mod tests {
                 "{screen:?} {}",
                 page.view.h
             );
+        }
+    }
+
+    #[test]
+    fn the_list_gives_its_room_to_the_notice_and_its_shadow() {
+        let window = Rect {
+            x: 10,
+            y: 100,
+            w: 300,
+            h: 300,
+        };
+        assert_eq!(list_window(&window, None, 4), window);
+        for row in [120, 380] {
+            let notice = notice_frame(&window, row, 40, 4);
+            let list = list_window(&window, Some(&notice), 4);
+            let banded = Rect {
+                y: notice.y - 4,
+                h: notice.h + 8,
+                ..notice
+            };
+            assert!(!list.intersects(&banded), "{row} {list:?} {notice:?}");
+            assert_eq!(list.h, window.h - 48);
         }
     }
 
