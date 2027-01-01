@@ -80,19 +80,25 @@ jobs:
           stage=$!
           nice -n 19 bun run test:draws > "$RUNNER_TEMP/draws.log" 2>&1 &
           draws=$!
-          status=0
-          wait "$leave" || status=1
-          wait "$audio" || status=1
-          wait "$stage" || status=1
-          bun run test:online > "$RUNNER_TEMP/online.log" 2>&1 || status=1
-          bun run test:bluetooth > "$RUNNER_TEMP/bluetooth.log" 2>&1 || status=1
-          wait "$draws" || status=1
+          failed=""
+          wait "$leave" || failed="$failed leave"
+          wait "$audio" || failed="$failed audio"
+          wait "$stage" || failed="$failed stage"
+          bun run test:online > "$RUNNER_TEMP/online.log" 2>&1 || failed="$failed online"
+          bun run test:bluetooth > "$RUNNER_TEMP/bluetooth.log" 2>&1 || failed="$failed bluetooth"
+          wait "$draws" || failed="$failed draws"
           for log in leave audio stage online bluetooth draws; do
             echo "::group::$log"
             cat "$RUNNER_TEMP/$log.log"
             echo "::endgroup::"
           done
-          exit "$status"
+          marks='^(ECHEC|FAIL) |^error: |^[A-Za-z]*Error: |^page errors: |^no running AudioContext|still (defined|running)$|kept alive$|hors limites|^https?://[^ ]+ : |^[A-Za-z0-9_-]+ : '
+          for name in $failed; do
+            lines=$(grep -E "$marks" "$RUNNER_TEMP/$name.log" | grep -Ev ' : [0-9.]+ s$' | head -n 5 || true)
+            [ -n "$lines" ] || lines=$(grep -v '^[[:space:]]*$' "$RUNNER_TEMP/$name.log" | tail -n 1 || true)
+            printf '%s\n' "$lines" | sed "s/%/%25/g; s/^/::error title=$name::/"
+          done
+          [ -z "$failed" ]
       - name: preview log
         if: failure()
         run: cat "$RUNNER_TEMP/preview.log"
